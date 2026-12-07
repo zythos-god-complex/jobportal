@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import html
-import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -12,20 +11,25 @@ from bs4 import BeautifulSoup
 from ..errors import ParseError
 from ..fetch.types import HttpResponse
 
-_BLOCK_TAGS = ("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "tr", "section", "table", "blockquote")
+_BLOCK_TAGS = ("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "section", "blockquote")
+_BLOCK_EDGE = re.compile(r"\s*(</?(?:p|div|h[1-6]|ul|ol|li|tr|section|table|blockquote)\b[^>]*>)\s*", re.IGNORECASE)
 
 
 def html_to_text(raw: str) -> str:
     """HTML (possibly entity-escaped as a whole, as Greenhouse does) -> plain text with paragraph breaks."""
     if "<" not in raw and "&lt;" in raw:
         raw = html.unescape(raw)
-    soup = BeautifulSoup(raw, "lxml")
+    soup = BeautifulSoup(_BLOCK_EDGE.sub(r"\1", raw), "lxml")
+    for text in soup.find_all(string=True):
+        if "\n" in text:  # source line wrapping is not a paragraph break
+            text.replace_with(text.replace("\n", " "))
     for br in soup.find_all("br"):
         br.replace_with("\n")
     for li in soup.find_all("li"):
         li.insert(0, "- ")
     for tag in soup.find_all(_BLOCK_TAGS):
-        tag.append("\n")
+        if not (tag.name in ("p", "div") and tag.find_parent("li")):  # a bullet is one line, however its markup nests
+            tag.append("\n")
     return clean_text(soup.get_text())
 
 
@@ -40,7 +44,7 @@ BS Bahamas|BH Bahrain|BD Bangladesh|BB Barbados|BY Belarus|BE Belgium|BZ Belize|
 BW Botswana|BR Brazil|BN Brunei|BG Bulgaria|BF Burkina Faso|BI Burundi|KH Cambodia|CM Cameroon|CA Canada|CV Cape Verde|CF Central African Republic
 TD Chad|CL Chile|CN China|CO Colombia|KM Comoros|CG Congo|CD Democratic Republic of the Congo|CR Costa Rica|CI Cote d'Ivoire|HR Croatia|CU Cuba
 CY Cyprus|CZ Czech Republic|DK Denmark|DJ Djibouti|DO Dominican Republic|EC Ecuador|EG Egypt|SV El Salvador|GQ Equatorial Guinea|ER Eritrea
-EE Estonia|SZ Eswatini|ET Ethiopia|FJ Fiji|FI Finland|FR France|GA Gabon|GM Gambia|GE Georgia|DE Germany|GH Ghana|GR Greece|GT Guatemala
+EE Estonia|SZ Eswatini|ET Ethiopia|FJ Fiji|FI Finland|FR France|GA Gabon|GM Gambia|DE Germany|GH Ghana|GR Greece|GT Guatemala
 GN Guinea|GY Guyana|HT Haiti|HN Honduras|HK Hong Kong|HU Hungary|IS Iceland|IN India|ID Indonesia|IR Iran|IQ Iraq|IE Ireland|IL Israel|IT Italy
 JM Jamaica|JP Japan|JO Jordan|KZ Kazakhstan|KE Kenya|KW Kuwait|KG Kyrgyzstan|LA Laos|LV Latvia|LB Lebanon|LS Lesotho|LR Liberia|LY Libya
 LI Liechtenstein|LT Lithuania|LU Luxembourg|MO Macau|MG Madagascar|MW Malawi|MY Malaysia|MV Maldives|ML Mali|MT Malta|MR Mauritania|MU Mauritius
@@ -139,17 +143,17 @@ def parse_iso(value: Any) -> datetime | None:
     if not value:
         return None
     try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(value))
     except ValueError as e:
         raise ParseError(f"bad date {value!r}") from e
-    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def parse_epoch_ms(value: Any) -> datetime | None:
     if value in (None, ""):
         return None
     try:
-        return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
+        return datetime.fromtimestamp(int(value) / 1000, tz=UTC)
     except (TypeError, ValueError, OverflowError, OSError) as e:
         raise ParseError(f"bad epoch {value!r}") from e
 

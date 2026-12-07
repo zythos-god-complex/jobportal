@@ -76,6 +76,3 @@ class HostLimiter:
         """Do not start another request to this host for at least `seconds`."""
         lane = self._lane(host)
         lane.next_at = max(lane.next_at, self._clock() + seconds)
-
-    def is_slowed(self, host: str) -> bool:
-        return self._clock() < self._lane(host).slow_until

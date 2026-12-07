@@ -1,0 +1,34 @@
+{
+ "total": 0,
+ "jobPostings": [
+  {
+   "title": "Enterprise Technical Account Executive",
+   "externalPath": "/job/California---San-Francisco/Enterprise-Technical-Account-Executive_JR322911-1",
+   "locationsText": "10 Locations",
+   "postedOn": "Posted 30+ Days Ago",
+   "bulletFields": [
+    "JR322911"
+   ]
+  },
+  {
+   "title": "Small, Medium and Growth Business - Account Executive - Irvine",
+   "externalPath": "/job/California---Irvine/Small--Medium-and-Growth-Business---Account-Executive---Irvine_JR292908-1",
+   "locationsText": "California - Irvine",
+   "postedOn": "Posted 30+ Days Ago",
+   "bulletFields": [
+    "JR292908"
+   ]
+  },
+  {
+   "title": "Small, Medium and Growth Business - Account Executive - Toronto",
+   "externalPath": "/job/Canada---Toronto/Small--Medium-and-Growth-Business---Account-Executive---Toronto_JR283075",
+   "locationsText": "Canada - Toronto",
+   "postedOn": "Posted 30+ Days Ago",
+   "bulletFields": [
+    "JR283075"
+   ]
+  }
+ ],
+ "facets": [],
+ "userAuthenticated": false
+}

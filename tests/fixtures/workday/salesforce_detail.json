@@ -1,0 +1,51 @@
+{
+ "jobPostingInfo": {
+  "id": "9b9078e230291000deacbc2edfd00000",
+  "title": "Product Security Architect",
+  "jobDescription": "<p style=\"text-align:left\"><i>To get the best candidate experience, please consider applying for a maximum of 3 roles within 12 months to ensure you are not duplicating efforts.</i></p><p style=\"text-align:inherit\"></p><p style=\"text-align:left\"><span class=\"emphasis-3\">Job Category</span></p>Software Engineering<p style=\"text-align:inherit\"></p><p style=\"text-align:left\"><span class=\"emphasis-3\">Job Details</span></p><p style=\"text-align:inherit\"></p><p style=\"text-align:left\"><span class=\"emphasis-3\"><b><b>About Salesforce</b></b></span></p><p>Salesforce is the #1 AI CRM, where humans with agents drive customer success together. Here, ambition meets action. Tech meets trust. And innovation isn’t a buzzword — it’s a way of life. The world of work as we know it is changing and we&#39;re looking for Trailblazers who are passionate about bettering business and the world through AI, driving innovation, and keeping Salesforce&#39;s core values at the heart of it all.</p><p></p><p>Ready to level-up your career at the company leading workforce transformation in the agentic era? You’re in the right place! Agentforce is the future of AI, and you are the future of Salesforce.</p><p></p><p></p><p></p><p><span style=\"color:#1d1c1d\"><b>What You&#39;ll Be Doing &amp; Why It Matters</b><br /><br />Trust is Salesforce’s number one value.<br /><br />As a Product Security Architect, you will serve as a premier technical authority safeguarding the global ecosystem powering our Core Clouds, Agentforce AI platforms, and multi-cloud infrastructure.<br /><br />You will bridge the gap between complex security engineering and our product/engineering strategy. In this role, you will lead threat modeling, design secure “paved paths,” and collaborate directly with key engineering, product and security leaders to bake robust security natively into the Salesforce product fabric.<br /><br /><b>Core Responsibilities &amp; Scope</b><br /></span></p><ul><li style=\"color:#1d1c1d !important\"><span style=\"color:#1d1c1d\">Secure Design &amp; Blueprinting: Define the overarching security architecture patterns for complex, distributed cloud systems, microservices, and AI pipelines (including Agentforce integrations).</span></li><li style=\"color:#1d1c1d !important\"><span style=\"color:#1d1c1d\">Threat Modeling: Lead deep-dive threat modeling sessions and architectural risk assessments on high-impact products, providing actionable, risk-prioritized remediation guidance.</span></li><li style=\"color:#1d1c1d !important\"><span style=\"color:#1d1c1d\">Paved Paths &amp; Guardrails: Collaborate with Infrastructure and Engineering teams to architect and drive automated, secure-by-default templates, Policy-as-Code and secure CI/CD pipelines.</span></li><li style=\"color:#1d1c1d !important\"><span style=\"color:#1d1c1d\">Trusted Advisor: Act as a trusted advisor for product, engineering and security leaders on critical security issues and forward facing challenges</span></li><li style=\"color:#1d1c1d !important\"><span style=\"color:#1d1c1d\">Cross-Functional Collaboration: Partner with compliance, legal, data privacy, and incident response teams to ensure architectural alignment with global certifications (FedRAMP, SOC2, GDPR).</span></li><li style=\"color:#1d1c1d !important\"><span style=\"color:#1d1c1d\">Community &amp; Mentorship: Mentor senior and staff security engineers, fostering a culture of technical excellence and builder mentality across the product security organization.</span></li></ul><p>",
+  "location": "Washington - Bellevue",
+  "additionalLocations": [
+   "California - San Francisco"
+  ],
+  "postedOn": "Posted Today",
+  "startDate": "2026-12-07",
+  "timeType": "Full time",
+  "jobReqId": "JR370690",
+  "jobPostingId": "Product-Security-Architect_JR370690",
+  "jobPostingSiteId": "External_Career_Site",
+  "country": {
+   "descriptor": "United States of America",
+   "id": "bc33aa3152ec42d4995f4791a106ed09"
+  },
+  "canApply": true,
+  "posted": true,
+  "includeResumeParsing": true,
+  "jobRequisitionLocation": {
+   "descriptor": "Washington - Bellevue",
+   "country": {
+    "descriptor": "United States of America",
+    "id": "bc33aa3152ec42d4995f4791a106ed09",
+    "alpha2Code": "US"
+   }
+  },
+  "remoteType": "Office Tech-Flexible",
+  "externalUrl": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/Washington---Bellevue/Product-Security-Architect_JR370690",
+  "questionnaireId": "96555e5bb83a1001f0d93bcd5dbc0000"
+ },
+ "hiringOrganization": {
+  "name": "100 Salesforce, Inc.",
+  "url": ""
+ },
+ "similarJobs": [
+  {
+   "title": "Senior Staff Prototyping Engineer, iOS",
+   "externalPath": "/job/California---San-Francisco-Metro---Remote/Senior-Staff-Prototyping-Engineer--iOS_JR360080-1",
+   "timeType": "Full time",
+   "locationsText": "5 Locations",
+   "postedOn": "Posted 25 Days Ago",
+   "startDate": "2026-11-12",
+   "remoteType": "Office Tech-Flexible"
+  }
+ ],
+ "userAuthenticated": false
+}

@@ -1,0 +1,261 @@
+"""PoliteFetcher: the real Fetcher. robots.txt, per-host lanes, concurrency cap, retries, block detection."""
+from __future__ import annotations
+
+import asyncio
+import http.cookiejar
+import random
+import time
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from types import TracebackType
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from ..errors import (
+    BlockedError,
+    NetworkError,
+    RateLimitedError,
+    RobotsDisallowedError,
+    ServerError,
+)
+from .challenge import detect_block
+from .limiter import HostLimiter, HostProfile
+from .robots import (
+    MAX_ROBOTS_BYTES,
+    ROBOTS_RETRY_SECONDS,
+    ROBOTS_TTL_SECONDS,
+    RobotsRules,
+    parse_robots,
+)
+from .types import HttpResponse
+
+DEFAULT_USER_AGENT = "JobPortalLocal/1.0 (personal single-user job reader; checks every 15 min)"
+BACKOFF_SECONDS = (2.0, 8.0, 30.0)
+MAX_WAIT_SECONDS = 120.0  # cap for one Retry-After or Crawl-delay wait
+MAX_ROBOTS_REDIRECTS = 5
+
+
+def parse_retry_after(value: str | None) -> float | None:
+    """Seconds from a Retry-After header (delta-seconds or HTTP date); None if absent or unparseable."""
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+class _RobotsEntry:
+    """Cached robots.txt outcome for one origin. rules=None means the fetch failed (treated as disallow)."""
+
+    def __init__(self, rules: RobotsRules | None, expires_at: float, failure: str = "") -> None:
+        self.rules, self.expires_at, self.failure = rules, expires_at, failure
+
+
+class _NoCookies(http.cookiejar.DefaultCookiePolicy):
+    def set_ok(self, cookie: http.cookiejar.Cookie, request: Any) -> bool:
+        return False
+
+    def return_ok(self, cookie: http.cookiejar.Cookie, request: Any) -> bool:
+        return False
+
+
+class PoliteFetcher:
+    def __init__(
+        self,
+        user_agent: str = DEFAULT_USER_AGENT,
+        *,
+        max_concurrency: int = 16,
+        profiles: Mapping[str, HostProfile] | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        rand: Callable[[], float] = random.random,
+        timeout: float = 30.0,
+    ) -> None:
+        self.user_agent = user_agent
+        self._clock = clock
+        self._limiter = HostLimiter(clock=clock, sleep=sleep, rand=rand, profiles=profiles)
+        self._sem = asyncio.Semaphore(max_concurrency)
+        self._client = httpx.AsyncClient(
+            transport=transport,
+            timeout=timeout,
+            follow_redirects=False,
+            headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate, br"},
+        )
+        self._client.cookies.jar.set_policy(_NoCookies())
+        self._robots: dict[str, _RobotsEntry] = {}
+        self._robots_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._totals = {"requests": 0, "not_modified": 0, "bytes": 0, "retries": 0, "errors": 0}
+        self._hosts: dict[str, dict[str, int]] = defaultdict(
+            lambda: {"requests": 0, "not_modified": 0, "bytes": 0, "rate_limited": 0, "errors": 0}
+        )
+
+    async def __aenter__(self) -> PoliteFetcher:
+        return self
+
+    async def __aexit__(self, et: type[BaseException] | None, ev: BaseException | None, tb: TracebackType | None) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    def stats(self) -> dict[str, Any]:
+        """Counters for the run record. requests includes robots.txt fetches; bytes is decoded body size."""
+        return {**self._totals, "hosts": {h: dict(s) for h, s in self._hosts.items()}}
+
+    # ---- public API -------------------------------------------------------------------------------------------
+
+    async def get(self, url: str, **kw: Any) -> HttpResponse:
+        return await self.request("GET", url, **kw)
+
+    async def post(self, url: str, **kw: Any) -> HttpResponse:
+        return await self.request("POST", url, **kw)
+
+    async def ai_use_allowed(self, url: str) -> bool:
+        """False when the host's robots.txt says ai-input=no (or robots.txt is currently unavailable)."""
+        rules = await self._rules_for(url)
+        return rules is not None and rules.ai_input_allowed
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any | None = None,
+        headers: dict[str, str] | None = None,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        expect_json: bool = False,
+        allow_ai_use: bool = True,
+    ) -> HttpResponse:
+        full_url = str(httpx.URL(url, params=params))
+        await self._check_robots(full_url)
+        host = urlsplit(url).hostname or ""
+        send_headers = self._request_headers(headers, etag, last_modified, expect_json)
+        backoffs = iter(BACKOFF_SECONDS)
+        while True:
+            resp = await self._send(method, url, params=params, json=json, headers=send_headers)
+            reason = detect_block(resp.status, resp.headers, resp.content, expect_json=expect_json)
+            if reason:
+                raise BlockedError(reason, url=url, status=resp.status)
+            if resp.status != 429 and resp.status < 500:
+                return resp
+            retry_after = parse_retry_after(resp.headers.get("retry-after"))
+            if resp.status == 429:
+                self._limiter.penalize(host)
+                self._hosts[host]["rate_limited"] += 1
+            delay = next(backoffs, None)
+            if delay is None:
+                self._raise_exhausted(resp, url, retry_after)
+            self._totals["retries"] += 1
+            self._limiter.defer(host, min(retry_after if retry_after is not None else delay, MAX_WAIT_SECONDS))
+
+    # ---- internals --------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _raise_exhausted(resp: HttpResponse, url: str, retry_after: float | None) -> None:
+        if resp.status == 429:
+            raise RateLimitedError("HTTP 429 persisted after backoff", retry_after=retry_after, url=url, status=429)
+        raise ServerError(f"HTTP {resp.status} persisted after backoff", url=url, status=resp.status)
+
+    @staticmethod
+    def _request_headers(
+        extra: dict[str, str] | None, etag: str | None, last_modified: str | None, expect_json: bool
+    ) -> dict[str, str]:
+        out = {"Accept": "application/json" if expect_json else "*/*"}
+        if etag:
+            out["If-None-Match"] = etag
+        if last_modified:
+            out["If-Modified-Since"] = last_modified
+        out.update(extra or {})
+        return out
+
+    async def _send(self, method: str, url: str, **kw: Any) -> HttpResponse:
+        """One politeness-controlled HTTP exchange; a single quick retry on connection trouble."""
+        try:
+            return await self._send_once(method, url, **kw)
+        except NetworkError:
+            return await self._send_once(method, url, **kw)
+
+    async def _send_once(self, method: str, url: str, **kw: Any) -> HttpResponse:
+        host = urlsplit(url).hostname or ""
+        stats = self._hosts[host]
+        async with self._limiter.lane(host), self._sem:
+            self._totals["requests"] += 1
+            stats["requests"] += 1
+            try:
+                r = await self._client.request(method, url, **kw)
+            except httpx.HTTPError as exc:
+                self._totals["errors"] += 1
+                stats["errors"] += 1
+                raise NetworkError(f"{type(exc).__name__}: {exc}", url=url) from exc
+        resp = HttpResponse(r.status_code, str(r.url), {k.lower(): v for k, v in r.headers.items()}, r.content)
+        self._totals["bytes"] += len(resp.content)
+        stats["bytes"] += len(resp.content)
+        if resp.not_modified:
+            self._totals["not_modified"] += 1
+            stats["not_modified"] += 1
+        return resp
+
+    async def _check_robots(self, url: str) -> None:
+        rules = await self._rules_for(url)
+        if rules is None:
+            entry = self._robots[self._origin(url)]
+            raise RobotsDisallowedError(f"robots.txt unavailable ({entry.failure}); treated as disallowed", url=url)
+        parts = urlsplit(url)
+        if not rules.allowed(parts.path + (f"?{parts.query}" if parts.query else "")):
+            raise RobotsDisallowedError("robots.txt disallows this URL", url=url)
+
+    @staticmethod
+    def _origin(url: str) -> str:
+        parts = urlsplit(url)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    async def _rules_for(self, url: str) -> RobotsRules | None:
+        """Cached rules for the URL's origin; None while robots.txt is erroring."""
+        origin = self._origin(url)
+        async with self._robots_locks[origin]:
+            entry = self._robots.get(origin)
+            if entry is None or self._clock() >= entry.expires_at:
+                entry = await self._load_robots(origin)
+                self._robots[origin] = entry
+            return entry.rules
+
+    async def _load_robots(self, origin: str) -> _RobotsEntry:
+        host = urlsplit(origin).hostname or ""
+        url = f"{origin}/robots.txt"
+        retry_at = self._clock() + ROBOTS_RETRY_SECONDS
+        try:
+            for _ in range(MAX_ROBOTS_REDIRECTS + 1):
+                resp = await self._send("GET", url, headers={"Accept": "text/plain"})
+                location = resp.headers.get("location")
+                if not (300 <= resp.status < 400 and location):
+                    break
+                url = str(httpx.URL(url).join(location))
+                if self._origin(url) != origin:
+                    return _RobotsEntry(None, retry_at, "redirected to another origin")
+            else:
+                return _RobotsEntry(None, retry_at, "too many redirects")
+        except NetworkError as exc:
+            return _RobotsEntry(None, retry_at, exc.reason)
+        if resp.status == 429 or resp.status >= 500 or 300 <= resp.status < 400:
+            return _RobotsEntry(None, retry_at, f"HTTP {resp.status}")
+        if resp.status >= 400:
+            return _RobotsEntry(RobotsRules(), self._clock() + ROBOTS_TTL_SECONDS)
+        rules = parse_robots(resp.content[:MAX_ROBOTS_BYTES].decode("utf-8", errors="replace"), self.user_agent)
+        if rules.crawl_delay:
+            self._limiter.set_crawl_delay(host, min(rules.crawl_delay, MAX_WAIT_SECONDS))
+        return _RobotsEntry(rules, self._clock() + ROBOTS_TTL_SECONDS)
