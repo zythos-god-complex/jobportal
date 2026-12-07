@@ -1,0 +1,16 @@
+# Ordered fallback chain for the AI step. First healthy entry wins.
+# Groq counts limits per ORGANIZATION and per MODEL, so extra keys from one account add nothing;
+# extra capacity comes from extra models. Keys are read from .env by variable name only.
+chain:
+  - provider: groq
+    model: openai/gpt-oss-120b
+    key_env: GROQ_API_KEY
+  - provider: groq
+    model: openai/gpt-oss-20b
+    key_env: GROQ_API_KEY
+  - provider: groq
+    model: qwen/qwen3.8-27b
+    key_env: GROQ_API_KEY
+providers:
+  groq:
+    base_url: https://api.groq.com/openai/v1
