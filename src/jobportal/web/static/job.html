@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="job">
+<header><nav><a href="/" id="nav-feed">Feed</a> <a href="/settings.html" id="nav-settings">Settings</a> <a href="/health.html" id="nav-health">Health</a></nav></header>
+<main>
+<p id="msg" role="status">Loading...</p>
+<div id="job" hidden>
+  <h1 id="j-title"></h1>
+  <p id="j-link"></p>
+  <h2>Posting</h2>
+  <table class="kv" id="j-info"><tbody></tbody></table>
+  <h2>Locations</h2>
+  <ul id="j-locs"></ul>
+  <h2>Extracted facts</h2>
+  <table id="j-facts"><thead><tr><th>Fact</th><th>Value</th><th>Produced by</th><th>Sentence behind it</th></tr></thead><tbody></tbody></table>
+</div>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

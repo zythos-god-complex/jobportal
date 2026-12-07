@@ -1,0 +1,203 @@
+"""Phenom career sites: the public "widgets" search endpoint the site itself calls (POST https://<host>/widgets).
+
+Use only when the site exposes no underlying ATS: Phenom sites usually put the real ATS in each job's applyUrl (both
+sites checked pointed at Workday), and the registry should then prefer that ATS. Every listing carries the applyUrl as
+extra["apply_url"] so the registry can see it.
+
+ats_id is "host|country/lang" taken from the site's search path, e.g. "jobs.thermofisher.com|global/en" or
+"careers.hpe.com|us/en"; the request locale is "<lang>_<country>" (en_global, en_us).
+
+Verified live on jobs.thermofisher.com and careers.hpe.com (robots.txt does not disallow /widgets or /job/):
+  POST /widgets {"lang","country","ddoKey":"refineSearch","sortBy":"Most recent",
+                 "sort":{"order":"desc","field":"postedDate"},"from":N,"size":20,"jobs":true,"counts":true,
+                 "siteType":"external","keywords":"","selected_fields":{}}
+  works with no cookie, session or CSRF token (a first attempt without "sort" returned relevance order, so "sort" is
+  required for newest-first). Response: {"refineSearch": {"status": 200, "totalHits": N, "data": {"jobs": [...]}}};
+  size=20 returned 20 rows. postedDate is day-granular ("2026-12-07T00:00:00.000+0000").
+  Job fields: jobId, title, location, multi_location[], country (a name), category, type ("Full time"), postedDate,
+  applyUrl, reqId.
+  GET /<country>/<lang>/job/<jobId> returns a page with JSON-LD JobPosting (description is entity-escaped HTML).
+If a tenant starts requiring a session token the POST will fail with an HTML/403 answer, which the fetcher raises as
+BlockedError; nothing here scripts tokens or cookies.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import urlparse
+
+from ..errors import FetchError, ParseError
+from ..fetch.types import Fetcher, HttpResponse
+from ..models import (
+    ConditionalState,
+    JobDetails,
+    JobListing,
+    ListResult,
+    ProbeResult,
+    Source,
+)
+from . import register
+from ._common import (
+    country_from_location,
+    country_to_iso2,
+    expect,
+    load_json,
+    normalise_employment,
+    parse_iso,
+    require,
+    unique,
+)
+from .base import Adapter
+from .generic import extract_job_postings, posting_to_details
+
+PAGE_SIZE = 20
+MAX_PAGES = 400            # 8,000 jobs; the search index does not page past 10,000 rows anyway
+_LOCALE_SEG = ("global", "uk")
+
+
+def parse_ats_id(ats_id: str) -> tuple[str, str, str]:
+    host, sep, locale = ats_id.partition("|")
+    country, _, lang = locale.strip("/").partition("/")
+    if not sep or not host or not country or not lang:
+        raise ValueError(f"phenom ats_id must be 'host|country/lang', got {ats_id!r}")
+    return host.lower(), country.lower(), lang.lower()
+
+
+def _check_status(resp: HttpResponse, what: str) -> None:
+    if resp.status != 200:
+        raise FetchError(f"phenom {what}: HTTP {resp.status}", url=resp.url, status=resp.status)
+
+
+def _body(country: str, lang: str, offset: int, size: int) -> dict[str, Any]:
+    return {
+        "lang": f"{lang}_{country}",
+        "country": country,
+        "ddoKey": "refineSearch",
+        "sortBy": "Most recent",
+        "sort": {"order": "desc", "field": "postedDate"},
+        "from": offset,
+        "size": size,
+        "jobs": True,
+        "counts": True,
+        "siteType": "external",
+        "keywords": "",
+        "selected_fields": {},
+    }
+
+
+def _search_page(resp: HttpResponse) -> tuple[list[Any], int]:
+    body = expect(load_json(resp), dict, "response", resp.url)
+    search = expect(body.get("refineSearch"), dict, "'refineSearch'", resp.url)
+    if search.get("status") != 200:
+        raise ParseError(f"phenom search status {search.get('status')!r}", url=resp.url)
+    total = search.get("totalHits")
+    data = expect(search.get("data"), dict, "'data'", resp.url)
+    jobs = expect(data.get("jobs"), list, "'jobs'", resp.url)
+    if not isinstance(total, int):
+        raise ParseError("search has no integer 'totalHits'", url=resp.url)
+    return jobs, total
+
+
+@register
+class PhenomAdapter(Adapter):
+    family = "phenom"
+    whole_list = False
+    newest_first = True
+    has_posted_date = True      # day precision
+    description_in_list = False
+
+    @classmethod
+    def detect(cls, url: str) -> str | None:
+        """Phenom sites share one path layout: /<country>/<lang>/search-results, /<country>/<lang>/job/<id>,
+        and POST /widgets. Only those paths are fingerprinted (the cdn.phenompeople.com script address names no host)."""
+        p = urlparse(url if "//" in url else f"//{url}")
+        host = (p.hostname or "").lower()
+        segs = [s.lower() for s in p.path.split("/") if s]
+        if not host or host.endswith("phenompeople.com") or len(segs) < 3:
+            return None
+        country, lang, page = segs[0], segs[1], segs[2]
+        if len(lang) != 2 or not (country in _LOCALE_SEG or len(country) == 2) or page not in ("search-results", "job"):
+            return None
+        return f"{host}|{country}/{lang}"
+
+    async def list_jobs(
+        self,
+        fetcher: Fetcher,
+        source: Source,
+        *,
+        is_seen: Callable[[str], bool] = lambda _id: False,
+        state: ConditionalState | None = None,
+    ) -> ListResult:
+        host, country, lang = parse_ats_id(source.ats_id)
+        jobs: list[JobListing] = []
+        seen_ids: set[str] = set()
+        offset, requests = 0, 0
+        while True:
+            resp = await fetcher.post(f"https://{host}/widgets", json=_body(country, lang, offset, PAGE_SIZE), expect_json=True)
+            requests += 1
+            _check_status(resp, "list")
+            rows, total = _search_page(resp)
+            page = [_listing(r, host, country, lang, resp.url) for r in rows]
+            for job in page:
+                if job.job_id not in seen_ids:
+                    seen_ids.add(job.job_id)
+                    jobs.append(job)
+            offset += len(page)
+            if not page or offset >= total:
+                return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+            if requests >= MAX_PAGES or offset >= 10000 or all(is_seen(j.job_id) for j in page):
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
+
+    async def probe(self, fetcher: Fetcher, source: Source) -> ProbeResult:
+        host, country, lang = parse_ats_id(source.ats_id)
+        resp = await fetcher.post(f"https://{host}/widgets", json=_body(country, lang, 0, 5), expect_json=True)
+        if resp.status in (400, 404):
+            return ProbeResult(ok=False, reason=f"no Phenom widget endpoint (HTTP {resp.status})")
+        try:
+            _check_status(resp, "probe")
+            rows, total = _search_page(resp)
+        except (ParseError, FetchError) as e:
+            return ProbeResult(ok=False, reason=e.reason)
+        if total == 0 or not rows:
+            return ProbeResult(ok=False, reason="no open jobs", job_count=0)
+        titles = [r["title"] for r in rows[:5] if isinstance(r, dict) and isinstance(r.get("title"), str)]
+        applies = [r["applyUrl"] for r in rows[:3] if isinstance(r, dict) and isinstance(r.get("applyUrl"), str)]
+        note = f"; apply links point at {urlparse(applies[0]).hostname}" if applies else ""
+        return ProbeResult(ok=True, job_count=total, sample_titles=titles, evidence=f"{host} {country}/{lang}: {total} jobs{note}")
+
+    async def get_details(self, fetcher: Fetcher, source: Source, listing: JobListing) -> JobDetails:
+        resp = await fetcher.get(listing.url)
+        _check_status(resp, "details")
+        postings = extract_job_postings(resp.text)
+        if not postings:
+            raise ParseError("job page has no JobPosting structured data", url=resp.url)
+        return posting_to_details(postings[0], resp.url)
+
+
+def _listing(r: Any, host: str, country: str, lang: str, url: str) -> JobListing:
+    expect(r, dict, "job", url)
+    job_id = str(r.get("jobId") or require(r, "reqId", url))
+    raw_locs = r.get("multi_location")
+    locations = unique([x for x in raw_locs if isinstance(x, str) and x]) if isinstance(raw_locs, list) else []
+    if not locations and isinstance(r.get("location"), str) and r["location"]:
+        locations = [r["location"]]
+    codes = [country_to_iso2(r.get("country")) if isinstance(r.get("country"), str) else None]
+    codes += [country_from_location(loc) for loc in locations]
+    posted = parse_iso(r.get("postedDate"))
+    extra: dict[str, Any] = {}
+    if posted:
+        extra["posted_precision"] = "day"
+    for src, dst in (("applyUrl", "apply_url"), ("reqId", "req_id")):
+        if isinstance(r.get(src), str) and r[src]:
+            extra[dst] = r[src]
+    return JobListing(
+        job_id=job_id,
+        title=str(require(r, "title", url)),
+        url=f"https://{host}/{country}/{lang}/job/{job_id}",
+        locations=locations,
+        countries=unique([c for c in codes if c]),
+        posted_at=posted,
+        employment_type=normalise_employment(r.get("type")) if isinstance(r.get("type"), str) else None,
+        department=r.get("category") if isinstance(r.get("category"), str) and r["category"] else None,
+        extra=extra,
+    )

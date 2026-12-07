@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="feed">
+<header><nav><a href="/" id="nav-feed">Feed</a> <a href="/settings.html" id="nav-settings">Settings</a> <a href="/health.html" id="nav-health">Health</a></nav><span id="status" role="status"></span></header>
+<main>
+<form id="filters" autocomplete="off" onsubmit="return false">
+  <label>Role <select id="f-role"></select></label>
+  <label>Group <select id="f-group"></select></label>
+  <label>Company <select id="f-company"></select></label>
+  <label>Arrangement <select id="f-workplace"></select></label>
+  <label>Job type <select id="f-jobtype"></select></label>
+  <label>Min years from <input id="f-expmin" type="number" min="0" max="40" class="num"></label>
+  <label>to <input id="f-expmax" type="number" min="0" max="40" class="num"></label>
+  <label><input id="f-expunstated" type="checkbox" checked> include not stated</label>
+  <label><input id="f-nosponsor" type="checkbox"> hide no-sponsorship</label>
+  <label><input id="f-us" type="checkbox"> show US-person-flagged</label>
+  <label>Search <input id="f-search" type="search" size="24"></label>
+  <button id="b-reset" type="button">Reset</button>
+  <button id="b-seen" type="button">Mark all seen</button>
+</form>
+<p id="count" aria-live="polite"></p>
+<table id="feed">
+<thead><tr><th>Title</th><th>Company</th><th>Group</th><th>Location</th><th>Arrangement</th><th>Type</th><th>Experience</th><th>Sponsorship</th><th>First seen</th></tr></thead>
+<tbody></tbody>
+</table>
+<p><button id="b-more" type="button" hidden>Show more</button></p>
+<p id="empty" hidden>No jobs match.</p>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

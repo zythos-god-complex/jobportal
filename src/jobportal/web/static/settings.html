@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="settings">
+<header><nav><a href="/" id="nav-feed">Feed</a> <a href="/settings.html" id="nav-settings">Settings</a> <a href="/health.html" id="nav-health">Health</a></nav></header>
+<main>
+<h1>Settings</h1>
+<p id="msg" role="status">Loading...</p>
+<form id="form" autocomplete="off" hidden>
+  <h2>Roles</h2>
+  <p class="hint">One phrase per line. A role matches when an include phrase appears as whole words in the title and no exclude phrase does.</p>
+  <div id="roles"></div>
+  <h2>Experience</h2>
+  <p>
+    <label>Range from <input id="s-expmin" type="number" min="0" max="40" class="num"></label>
+    <label>to <input id="s-expmax" type="number" min="0" max="40" class="num"></label>
+  </p>
+  <p><label>Postings that give only a minimum (like "5+ years"):
+    <select id="s-expmode"></select></label></p>
+  <h2>Job types shown</h2>
+  <p id="s-types"></p>
+  <h2>Toggles</h2>
+  <p><label><input id="s-nosponsor" type="checkbox"> Hide jobs that say they will not sponsor visas</label></p>
+  <p><label><input id="s-us" type="checkbox"> Show jobs flagged "US persons only"</label></p>
+  <p><button type="submit" id="b-save">Save</button> <span id="save-msg" role="status"></span></p>
+</form>
+<h2>Files</h2>
+<table class="kv" id="info"><tbody></tbody></table>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

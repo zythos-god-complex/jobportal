@@ -19,6 +19,7 @@ as BlockedError.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -177,7 +178,7 @@ class EightfoldAdapter(Adapter):
         )
 
 
-def _posted(r: dict[str, Any]):
+def _posted(r: dict[str, Any]) -> datetime | None:
     ts = r.get("postedTs")
     if ts in (None, ""):
         return None
