@@ -150,7 +150,7 @@ def _parse_page(html: str, base_url: str, url: str) -> tuple[list[JobListing], i
     rows = soup.select("tr.data-row") or soup.select("li.job-tile")
     jobs = [_row_listing(r, base_url, url) for r in rows]
     total: int | None = None
-    m = _TOTAL_TEXT.search(soup.get_text(" "))
+    m = _TOTAL_TEXT.search(html)  # raw HTML: on the table template the count sits in an attribute (title="Results 1 to 25 of 596")
     if m:
         total = int(m.group(1).replace(",", ""))
     else:
