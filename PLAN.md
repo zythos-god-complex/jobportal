@@ -1,8 +1,8 @@
 # Local job portal: build plan
 
-Status: plan only. Nothing is built yet. Written 2026-12-07.
+Status: plan only. Nothing is built yet. Written 2026-12-07, with your answers from the same day folded in. The build waits for your go-ahead.
 
-Sections 1 to 3 are the parts you need to read and answer. Sections 4 onward are the full design, for reference and for the build.
+Sections 1 to 3 are the parts you need to read. Sections 4 onward are the full design, for reference and for the build.
 
 ---
 
@@ -29,58 +29,73 @@ Sections 1 to 3 are the parts you need to read and answer. Sections 4 onward are
 
 ---
 
-## 2. What I need from you
+## 2. Your answers, and what is still needed
 
-**To start the build (answer in chat):**
+**What you answered on 2026-12-07.**
 
-| # | Question | Default if you don't mind |
-|---|---|---|
-| 1 | Go ahead with this plan? Any decision in section 3 you want changed? | Build as written |
-| 2 | Windows 10 or 11? | Assume 11 |
-| 3 | Is the PC on and logged in most of the day? The app only checks while the PC is awake. | Assume yes |
-| 4 | Should the app's User-Agent include a contact email? It is a courtesy to site operators and it is optional. If yes, tell me which address. | No email |
-| 5 | For the final verification, can you either connect your PC folder to this session through Remote Control, or run one command and paste back a short report? | Paste the report |
+| Question | Your answer |
+|---|---|
+| Windows version | Windows 11 |
+| PC uptime | On 24/7 |
+| Contact email in the app's User-Agent | None |
+| Final check on your PC | You connect the PC folder to the session and I run the install and first cycles there |
+| Open-ended experience ("N+ years") | Every open-ended posting shows, whatever the number |
+| "US citizen or permanent resident only" wording | Counted under the US-persons flag: hidden by default, with a toggle |
+| Borderline role titles | My call. See section 10. |
+| Part-time jobs and jobs with no stated type | Both shown, each with a label |
+| VC portfolios | Private and public companies both included |
+| Groq key | Given during the build, through a secure form |
+| Next step | Update the plan only. Do not build yet. |
 
-**A Groq API key (free, about 3 minutes, needed before AI checks work):**
+**Still needed from you.**
 
-1. Go to `https://console.groq.com` and sign up. No card is required.
-2. Open **API Keys**, choose **Create API Key**, name it `jobportal`, and copy the key.
-3. Do not paste it into chat. During the build I will open a secure form for it if I need to test live. On your PC it goes in a file named `.env` in the app folder, as one line: `GROQ_API_KEY=your_key_here`.
-4. Open **Settings, then Limits** in the Groq console and tell me if the numbers for `openai/gpt-oss-120b` differ from 30 requests/minute, 1,000 requests/day, 8,000 tokens/minute, 200,000 tokens/day. The docs page did not clearly label which plan its table describes, so your account page is the authority.
+1. **Your go-ahead to build.** Say so in chat when you have read this.
 
-**At install time (exact commands come with the handover; listed so nothing surprises you):**
+2. **A Groq API key, when I reach the AI step** (free, about 3 minutes):
+   1. Go to `https://console.groq.com` and sign up. No card is required.
+   2. Open **API Keys**, choose **Create API Key**, name it `jobportal`, and copy the key.
+   3. Do not paste it into chat. I will open a secure form and you paste it there. On your PC the same key later goes in a file named `.env` in the app folder, as one line: `GROQ_API_KEY=your_key_here`.
+   4. Open **Settings, then Limits** in the Groq console and tell me if the numbers for `openai/gpt-oss-120b` differ from 30 requests/minute, 1,000 requests/day, 8,000 tokens/minute, 200,000 tokens/day. The docs page did not clearly label which plan its table describes, so your account page is the authority.
 
-1. Install Git: `winget install Git.Git`
-2. Install uv, which installs the right Python and all libraries for you: `winget install astral-sh.uv`
-3. Download the app: `git clone https://github.com/zythos-god-complex/jobportal` (a browser window asks you to sign in to GitHub once).
-4. Run `install.bat`, then `start.bat`.
+3. **Your PC folder connected, at the final-check step.**
+   1. On the PC, install Git and uv (uv installs the right Python and all libraries):
+      `winget install Git.Git`
+      `winget install astral-sh.uv`
+   2. Download the app: `git clone https://github.com/zythos-god-complex/jobportal` (a browser window asks you to sign in to GitHub once). Put it somewhere like `C:\jobportal`, not directly in your user folder.
+   3. In the Claude desktop app on that PC, open **Settings, then Claude Code, then Remote Control**, and add the `jobportal` folder.
+   4. Tell me it is ready. I ask to use the folder, you approve the request, and I run the install, the first cycles and the report there.
+
+   If the folder cannot be connected to this cloud session, there are two fallbacks: open a Claude Code session on the PC itself and continue there, or run one command and paste back the report.
 
 Nothing here costs money. No admin rights are needed.
 
 ---
 
-## 3. Decisions I will make unless you say otherwise
+## 3. Decisions
 
-| # | Topic | Default |
+"You chose" marks your answers. The rest are my defaults and stand unless you object.
+
+| # | Topic | Decision |
 |---|---|---|
 | 1 | Stack | Python 3.13, SQLite, FastAPI with uvicorn, plain HTML and JavaScript with no build step. No Docker. |
 | 2 | Address | `http://127.0.0.1:8765`, reachable only from your own PC. |
 | 3 | Autostart | A shortcut in your Windows Startup folder. No admin rights, easy to remove. |
-| 4 | VC portfolios | Include every portfolio company still operating on its own, private or public. Acquired and shut-down companies go into `config/excluded_companies.csv` with the reason, so nothing vanishes silently. |
+| 4 | VC portfolios | **You chose:** include every portfolio company still operating on its own, private or public. Acquired and shut-down companies go into `config/excluded_companies.csv` with the reason, so nothing vanishes silently. |
 | 5 | "US-hiring" unicorns | All US-headquartered unicorns, plus foreign ones that show at least one US job when the registry is built. The rest stay in the file with `enabled = no`. |
 | 6 | Benchmark | Benchmark publishes no portfolio page that I could find. I will assemble its list from public secondary sources and mark the provenance. |
 | 7 | Fully custom sites (for example Google, Apple, Meta) | Try the generic adapter only. If it fails they are marked unsupported. One-off adapters for the biggest ones are on the suggestions list. |
 | 8 | SmartRecruiters | Its API host's robots.txt disallows everyone except one named bot. I will read the hosted career pages instead, and mark the family unsupported if those are off limits too. |
 | 9 | Headless browser | Used only by the one-time registry-building tool, to see which ATS a JavaScript-heavy careers page calls. Never used by the 15-minute checker. It stops and marks the company blocked if it meets a challenge or CAPTCHA. |
-| 10 | "5+ years" | Treated as a stated minimum of 5 with no upper bound. It matches when the minimum is 3 to 6. "2+ years" does not match. "2 to 4 years" matches because the range overlaps. A setting can loosen this. |
-| 11 | Job type | Part-time is excluded because it is not on your list. A job that states no type is kept and labelled "type not stated". |
-| 12 | "US citizen or permanent resident" wording | Counted under the "US persons only" flag (hidden by default), not under "US citizens only" (always hidden). |
+| 10 | Open-ended experience | **You chose:** every posting that states only a minimum ("2+ years", "7+ years", "at least 10 years") is shown, whatever the number. Only a bounded range that misses 3 to 6 is hidden, such as "0 to 2 years" or "8 to 10 years". Consequence: senior postings like "10+ years" appear in the feed. The feed's experience filter can narrow by stated minimum at any time, and the rule itself is a setting. |
+| 11 | Job type | **You chose:** part-time jobs are shown with a "part-time" label, and jobs that state no type are shown labelled "type not stated". Internships stay excluded. |
+| 12 | "US citizen or permanent resident" wording | **You chose:** counted under the "US persons only" flag (hidden by default), not under "US citizens only" (always hidden). |
 | 13 | Clearance | "Required" and "must be able to obtain" are hidden. "Preferred" or "a plus" is shown with a label. |
-| 14 | Role keyword defaults | Product Owner counts as Product Manager. "Member of Technical Staff" counts as Software Engineer. DevOps and SRE do not. All editable in Settings. Full lists in section 10. |
+| 14 | Borderline role titles (you left this to me) | Product Owner counts as Product Manager. "Member of Technical Staff" counts as Software Engineer. Applied Scientist and Machine Learning Scientist count as AI Engineer. Not included: DevOps, SRE and Platform Engineer (a different job family from the developer roles you listed), Data Scientist, and Research Scientist. Each is a one-line add in Settings. |
 | 15 | Storage | Full description text only for jobs that currently match. For jobs that pass the title and US checks but fail another filter, I keep only the extracted facts (a few numbers and flags) so a Settings change takes effect instantly. Everything else: ID, title, first-seen time, plus the minimum bookkeeping needed to detect closure (company, last-seen time, open or closed). |
 | 16 | Closed-job detection | Every 15 minutes for sources that return their whole list in one request. For paged sources: within 6 hours for jobs in your feed, within 24 hours for the rest. Detection of new jobs is every 15 minutes for everyone. |
 | 17 | Windows testing | A free GitHub Actions job runs the test suite on a Windows machine on every change, since I am not building on Windows. It tests the code only and deploys nothing. Say no and I will drop it. |
-| 18 | AI chain order | Decided by measured accuracy on the test set, not by guesswork. Starting order in section 11. |
+| 18 | User-Agent | **You chose:** no contact email. |
+| 19 | AI chain order | Decided by measured accuracy on the test set, not by guesswork. Starting order in section 11. |
 
 ---
 
@@ -238,13 +253,13 @@ Companies covered this way are labelled "delayed source" because sitemaps often 
 6. At 13 minutes, stop starting new work. Anything unfinished goes to the front of the next cycle and is reported on the Health page.
 7. Save each company's results as it completes, record the run, and signal the dashboard to refresh.
 
-**Sleep and wake.** The scheduler compares the wall clock with the next due time every 30 seconds. After sleep it sees one overdue run, runs once, and schedules the next for 15 minutes later. Missed runs are not replayed.
+**Sleep and wake.** Your PC is on 24/7, so this should rarely matter, but it is handled. The scheduler compares the wall clock with the next due time every 30 seconds. After sleep it sees one overdue run, runs once, and schedules the next for 15 minutes later. Missed runs are not replayed.
 
 **Politeness.**
 
 | Rule | Setting |
 |---|---|
-| User-Agent | `JobPortalLocal/1.0 (personal single-user job reader; checks every 15 min)`, plus a contact address if you choose one |
+| User-Agent | `JobPortalLocal/1.0 (personal single-user job reader; checks every 15 min)`. No contact address, as you chose. |
 | Overall concurrency | 16 requests in flight at most |
 | Per host | One request at a time, at least 1 second apart, with 30% random jitter |
 | Shared ATS hosts | Lever 1 per second (its robots.txt asks for this). Greenhouse up to 3 per second and Ashby up to 2 per second, because hundreds of companies share one host and most answers are "not modified". Halved for an hour after any 429. |
@@ -290,21 +305,30 @@ All defaults below are editable on the Settings page. Checks run cheapest first,
 
 **Order:** title, then US location, then (details fetched) posted-date check, job type, extracted facts, always-hide rules, experience, toggles.
 
-**Title matching.** Titles are normalised first: lower case, punctuation removed, abbreviations expanded ("Sr." to senior, "SWE" to software engineer), and comma forms un-reversed ("Engineer, Software" to "software engineer"). A role matches when at least one include phrase appears as whole words and no exclude phrase does. A job matching two roles takes the first in this order.
+**Title matching.** Titles are normalised first: lower case, punctuation removed, abbreviations expanded ("Sr." to senior, "SWE" to software engineer), and comma forms un-reversed ("Engineer, Software" to "software engineer"). A role matches when at least one include phrase appears as whole words and no exclude phrase does. A job matching two roles takes the first in this order. Titles left out on purpose (DevOps, SRE, Platform Engineer, Data Scientist, Research Scientist) are simply absent from the include lists rather than excluded, so "Software Engineer, DevOps" still matches.
 
 | Role | Include | Exclude |
 |---|---|---|
 | Product Manager | product manager, product management, product owner, product lead, group product manager, technical product manager | project manager, program manager, product marketing, production manager |
 | Business Analyst | business analyst, business systems analyst, business analysis, IT business analyst, technical business analyst | (none) |
-| AI Engineer | AI engineer, ML engineer, machine learning engineer, GenAI engineer, generative AI engineer, LLM engineer, applied AI engineer, MLOps engineer, NLP engineer, deep learning engineer, computer vision engineer | manager, director |
+| AI Engineer | AI engineer, ML engineer, machine learning engineer, GenAI engineer, generative AI engineer, LLM engineer, applied AI engineer, MLOps engineer, NLP engineer, deep learning engineer, computer vision engineer, applied scientist, machine learning scientist, and research engineer when the title also names AI or ML | manager, director |
 | Software Engineer | software engineer, software developer, software development engineer, SDE, backend, back end, frontend, front end, full stack, fullstack, web developer, mobile engineer, iOS engineer or developer, Android engineer or developer, application developer, member of technical staff | engineering manager, director, sales engineer |
 | Cybersecurity | security engineer, security analyst, SOC, security operations, application security, AppSec, cloud security, product security, cybersecurity, information security, InfoSec, security architect, penetration tester, red team, detection engineer, incident response, threat intelligence, vulnerability management, DevSecOps | security guard, security officer (unless with "information" or "cyber"), physical security, loss prevention |
 
 **Location.** Structured country fields are used where the ATS gives them. Otherwise location text is parsed against a bundled list of US states, abbreviations, major US cities and country names. A job is kept when at least one location is in the US or the location is unclear, and dropped only when every location is positively outside the US. A bare "Remote" with no country is kept and labelled "remote, country not stated".
 
-**Experience.** Default 3 to 6 years. Matches when the stated minimum is 3 to 6, or a stated range overlaps 3 to 6. No years stated: kept, labelled "experience not stated".
+**Experience.** Default 3 to 6 years.
 
-**Job type.** Full-time, contract, contract-to-hire. Internships excluded.
+| The posting says | Result |
+|---|---|
+| Only a minimum: "2+ years", "7+ years", "at least 5 years", "minimum of 10 years", or a bare "4 years of experience" | Shown, whatever the number |
+| A bounded range that overlaps 3 to 6: "2 to 4 years", "5 to 8 years" | Shown |
+| A bounded range that misses 3 to 6: "0 to 2 years", "8 to 10 years" | Hidden |
+| No years at all | Shown, labelled "experience not stated" |
+
+The Settings page offers two stricter alternatives for the first row: show only 2+ through 6+, or show only a minimum of 3 to 6. The feed also has its own experience filter, which narrows what is on screen by stated minimum without changing this rule.
+
+**Job type.** Full-time, contract, contract-to-hire and part-time are shown, each labelled. A job that states no type is shown, labelled "type not stated". Internships are excluded.
 
 **Always hidden.** Security clearance required. US citizens only.
 
@@ -487,7 +511,7 @@ jobportal/
 
 1. All tests above pass, on Linux and on Windows.
 2. The classifier report is delivered.
-3. Three consecutive real cycles across the full registry are timed, first from the cloud, then on your PC. Each is well inside 15 minutes, or you get the real time and a tiered schedule proposal.
+3. Three consecutive real cycles across the full registry are timed, first from the cloud, then on your PC through the connected folder. Each is well inside 15 minutes, or you get the real time and a tiered schedule proposal.
 4. You have the coverage numbers from your PC: working, blocked, unsupported, needs review, in total and per group.
 5. You have the handover in section 18.
 
@@ -503,12 +527,12 @@ After you confirm, I build straight through. I stop only for a decision that cha
 | 2 | Detect and verify the ATS for every company; resolve needs-review by hand, largest first | **The final company count**, the split by ATS family, and the adapter build order it implies |
 | 3 | Database, fetch engine, scheduler, new-only logic, with Greenhouse, Workday, Ashby and Lever | |
 | 4 | Title and location filters, rules-based description reader, the labelled test set | Rules-only accuracy |
-| 5 | AI chain with fallback | Rules-plus-AI accuracy (needs your Groq key through the secure form) |
+| 5 | AI chain with fallback. I open the secure form for your Groq key here. | Rules-plus-AI accuracy, measured against the live models |
 | 6 | Dashboard: feed, detail, settings, health | |
 | 7 | Remaining adapters in coverage order, then generic | Coverage after each |
 | 8 | Windows scripts, README | |
 | 9 | Full timed runs from the cloud, tuning | Cycle time and cloud-side coverage |
-| 10 | You install and run it. I read the first-run report and fix what your PC reveals. | Real coverage and cycle time |
+| 10 | You connect the PC folder (section 2). I run the install and the first cycles there and fix what your PC reveals. I ask before installing any software on it. | Real coverage and cycle time |
 | 11 | Handover | Section 18 |
 
 **Things that would make me stop and ask:**
