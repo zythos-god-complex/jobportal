@@ -22,10 +22,12 @@ real Phenom job pages (HPE, Thermo Fisher), which carry JobPosting JSON-LD.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html as _html
 import json
 import re
+import time
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,7 +37,7 @@ from urllib.parse import parse_qsl, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from ..errors import FetchError, ParseError
+from ..errors import BlockedError, FetchError, ParseError, RateLimitedError, RobotsDisallowedError
 from ..fetch.types import Fetcher
 from ..models import (
     ConditionalState,
@@ -59,7 +61,7 @@ MAX_FETCH = 300            # job pages fetched per list call (newest lastmod fir
 MAX_SITEMAPS = 15          # sitemap documents fetched per call
 MAX_DEPTH = 2              # index -> child index -> urlset
 MAX_CANDIDATES = 20000
-MAX_XML_BYTES = 25 * 1024 * 1024
+MAX_XML_BYTES = 50 * 1024 * 1024  # the sitemap protocol's own limit
 NO_JOBS = "no machine-readable job list"
 
 _JOB_WORDS = frozenset({
@@ -73,11 +75,18 @@ _LISTING_WORDS = frozenset({
 _SITEMAP_JOBISH = re.compile(r"job|career|position|vacanc|opening|requisition|posting", re.IGNORECASE)
 _SITEMAP_LINE = re.compile(r"^\s*sitemap\s*:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
 _NEXT_PAGE = re.compile(r"""rel=["']next["']|[?&]page=\d""", re.IGNORECASE)
-_TRACKING = ("utm_", "gclid", "fbclid", "mc_", "ref")
+_TRACKING_PREFIX = "utm_"
+_TRACKING_EXACT = frozenset({"gclid", "gclsrc", "dclid", "fbclid", "msclkid", "mc_cid", "mc_eid", "ref"})
 
 # url -> lastmod seen when the page turned out not to be a job posting; spares refetching it every cycle (process-local)
 _NOT_JOB: dict[str, str | None] = {}
 _NOT_JOB_MAX = 50000
+
+# url -> (lastmod, monotonic fetch time, listing) of pages already fetched OK in this process. Wide sweeps (baseline,
+# full sweep: is_seen always False) can cover more than MAX_FETCH pages only by remembering earlier cycles' pages.
+_FETCHED: dict[str, tuple[str | None, float, JobListing]] = {}
+_FETCHED_MAX = 5000
+_FETCHED_TTL = 12 * 3600.0
 
 
 @dataclass
@@ -269,7 +278,7 @@ def job_id_for_url(url: str) -> str:
     """Stable id from the page URL: host (no www), path without trailing slash, query minus tracking parameters."""
     p = urlparse(url)
     host = (p.hostname or "").lower().removeprefix("www.")
-    query = sorted((k, v) for k, v in parse_qsl(p.query) if not k.lower().startswith(_TRACKING))
+    query = sorted((k, v) for k, v in parse_qsl(p.query) if not (k.lower().startswith(_TRACKING_PREFIX) or k.lower() in _TRACKING_EXACT))
     norm = f"{host}{p.path.rstrip('/')}?{'&'.join(f'{k}={v}' for k, v in query)}"
     return "u" + hashlib.sha1(norm.encode()).hexdigest()[:16]
 
@@ -305,6 +314,7 @@ def _origin(url: str) -> str:
 # ---------------------------------------------------------------- sitemaps
 
 def _xml_bytes(content: bytes) -> bytes | None:
+    """Decompressed sitemap bytes; None when not a sitemap. Raises ParseError when over the size limit."""
     if content[:2] == b"\x1f\x8b":
         try:
             content = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(content, MAX_XML_BYTES + 1)
@@ -315,15 +325,33 @@ def _xml_bytes(content: bytes) -> bytes | None:
     return content if (b"<urlset" in content or b"<sitemapindex" in content) else None
 
 
-def _entries(soup: BeautifulSoup, tag: str) -> list[tuple[str, str | None]]:
+_BLOCK = re.compile(r"<(url|sitemap)\b[^>]*>(.*?)</\1>", re.DOTALL)
+_LOC = re.compile(r"<loc\b[^>]*>(.*?)</loc>", re.DOTALL)  # not image:loc and the like
+_LASTMOD = re.compile(r"<lastmod\b[^>]*>(.*?)</lastmod>", re.DOTALL)
+_CDATA = re.compile(r"^<!\[CDATA\[(.*)\]\]>$", re.DOTALL)
+
+
+def _xml_text(raw: str) -> str:
+    raw = raw.strip()
+    m = _CDATA.match(raw)
+    return (m.group(1) if m else _html.unescape(raw)).strip()
+
+
+def _parse_sitemap(data: bytes, keep: Callable[[str], bool] | None) -> tuple[bool, list[tuple[str, str | None]]]:
+    """(is_index, [(loc, lastmod)]) by streaming regex (no DOM, so big files stay cheap); runs in a worker thread.
+    For a urlset only locs accepted by `keep` are returned, so unrelated pages never become objects."""
+    text = data.decode("utf-8", errors="replace")
+    is_index = "<sitemapindex" in text[:4096]
     out: list[tuple[str, str | None]] = []
-    for el in soup.find_all(tag):
-        loc = el.find("loc")
-        if loc is None or not loc.get_text(strip=True):
+    for m in _BLOCK.finditer(text):
+        lm_m = _LOC.search(m.group(2))
+        loc = _xml_text(lm_m.group(1)) if lm_m else ""
+        if not loc or (not is_index and keep is not None and not keep(loc)):
             continue
-        lm = el.find("lastmod")
-        out.append((loc.get_text(strip=True), lm.get_text(strip=True) if lm is not None and lm.get_text(strip=True) else None))
-    return out
+        lmm = _LASTMOD.search(m.group(2))
+        lastmod = _xml_text(lmm.group(1)) if lmm else ""
+        out.append((loc, lastmod or None))
+    return is_index, out
 
 
 def _lastmod(raw: str | None) -> datetime | None:
@@ -333,9 +361,13 @@ def _lastmod(raw: str | None) -> datetime | None:
         return None
 
 
-async def _sitemap_candidates(fetcher: Fetcher, source: Source, start: str, pattern: re.Pattern[str] | None) -> tuple[list[_Cand], int]:
-    """Job-looking page URLs (with lastmod) from the site's sitemaps, and the number of requests made."""
+async def _sitemap_candidates(
+    fetcher: Fetcher, source: Source, start: str, pattern: re.Pattern[str] | None
+) -> tuple[list[_Cand], int, bool]:
+    """Job-looking page URLs (with lastmod) from the site's sitemaps, the number of requests made, and whether the
+    crawl was truncated (sitemap/candidate/depth caps hit, a sitemap skipped, or a sitemap failed to load)."""
     requests = 0
+    truncated = False
     explicit = source.params.get("sitemap_urls")
     queue: list[tuple[str, int]]
     if isinstance(explicit, list) and explicit:
@@ -347,10 +379,19 @@ async def _sitemap_candidates(fetcher: Fetcher, source: Source, start: str, patt
         listed = unique(_SITEMAP_LINE.findall(resp.text)) if resp.status == 200 else []
         queue = [(u, 0) for u in listed] or [(f"{origin}/sitemap.xml", 0)]
     host = urlparse(start).hostname or ""
+
+    def keep(loc: str) -> bool:
+        return (
+            loc.startswith(("http://", "https://"))
+            and _same_site(urlparse(loc).hostname or "", host)
+            and looks_like_job_url(loc, pattern)
+        )
+
     visited: set[str] = set()
     found: dict[str, _Cand] = {}
     fetched = 0
-    while queue and fetched < MAX_SITEMAPS:
+    capped = False
+    while queue and fetched < MAX_SITEMAPS and not capped:
         url, depth = queue.pop(0)
         if url in visited:
             continue
@@ -359,25 +400,36 @@ async def _sitemap_candidates(fetcher: Fetcher, source: Source, start: str, patt
         requests += 1
         fetched += 1
         if resp.status != 200:
+            if resp.status not in (404, 410):
+                truncated = True
             continue
-        data = _xml_bytes(resp.content)
+        try:
+            data = _xml_bytes(resp.content)
+        except ParseError:
+            truncated = True  # oversize: skip this sitemap, the others may still do
+            continue
         if data is None:
             continue
-        soup = BeautifulSoup(data, "xml")
-        if soup.find("sitemapindex") is not None and depth < MAX_DEPTH:
-            children = _entries(soup, "sitemap")
-            jobish = [c for c in children if _SITEMAP_JOBISH.search(c[0])]
-            queue.extend((u, depth + 1) for u, _ in (jobish or children[:8]))
+        is_index, entries = await asyncio.to_thread(_parse_sitemap, data, keep)
+        if is_index:
+            if depth >= MAX_DEPTH:
+                truncated = True
+                continue
+            # judge the child by its path: on a careers./jobs. host every URL would match through the hostname
+            children = [u for u, _ in entries if u not in visited]
+            jobish = [u for u in children if _SITEMAP_JOBISH.search(urlparse(u).path)]
+            queue.extend((u, depth + 1) for u in (jobish or children))
             continue
-        for loc, lm in _entries(soup, "url"):
+        for loc, lm in entries:
+            if loc in found:
+                continue
             if len(found) >= MAX_CANDIDATES:
+                truncated = capped = True
                 break
-            if loc in found or not loc.startswith(("http://", "https://")):
-                continue
-            if not _same_site(urlparse(loc).hostname or "", host) or not looks_like_job_url(loc, pattern):
-                continue
             found[loc] = _Cand(loc, _lastmod(lm), lm)
-    return list(found.values()), requests
+    if any(u not in visited for u, _ in queue):
+        truncated = True
+    return list(found.values()), requests, truncated
 
 
 def _newest_first(cands: list[_Cand]) -> list[_Cand]:
@@ -445,7 +497,7 @@ class GenericAdapter(Adapter):
         start = _start_url(source)
         raw_pattern = source.params.get("job_url_pattern")
         pattern = re.compile(raw_pattern) if isinstance(raw_pattern, str) and raw_pattern else None
-        cands, requests = await _sitemap_candidates(fetcher, source, start, pattern)
+        cands, requests, truncated = await _sitemap_candidates(fetcher, source, start, pattern)
         jobs: list[JobListing] = []
         paginated = False
         if cands:
@@ -472,34 +524,65 @@ class GenericAdapter(Adapter):
             paginated = bool(_NEXT_PAGE.search(resp.text))
 
         unseen: list[_Cand] = []
+        cached: list[JobListing] = []
         skipped_seen = 0
         cache_skipped = 0
+        now = time.monotonic()
         for c in _newest_first(cands):
             if is_seen(job_id_for_url(c.url)):
                 skipped_seen += 1
-            elif c.url in _NOT_JOB and _NOT_JOB[c.url] == c.lastmod_raw:
+                continue
+            if c.url in _NOT_JOB and _NOT_JOB[c.url] == c.lastmod_raw:
                 cache_skipped += 1
+                continue
+            hit = _FETCHED.get(c.url)
+            if hit is not None and hit[0] == c.lastmod_raw and now - hit[1] < _FETCHED_TTL:
+                cached.append(hit[2])  # fetched by an earlier call of a wide sweep: no new request, still listed
             else:
                 unseen.append(c)
+        jobs.extend(cached)
         batch = unseen[:max_fetch]
         fetched = 0
+        failed = 0
+        last_error: Exception | None = None
         for c in batch:
-            resp = await fetcher.get(c.url)
-            requests += 1
             fetched += 1
-            if resp.status in (404, 410):
+            try:
+                resp = await fetcher.get(c.url)
+                requests += 1
+                if resp.status in (404, 410):
+                    _remember_not_job(c)
+                    continue
+                if resp.status != 200:
+                    raise FetchError(f"generic job page: HTTP {resp.status}", url=resp.url, status=resp.status)
+                postings = extract_job_postings(resp.text)
+                if not postings:
+                    _remember_not_job(c)
+                    continue
+                listing = listing_from_posting(postings[0], c.url, c.lastmod_raw)
+            except RobotsDisallowedError as e:  # this page only; permanent, so do not retry it every cycle
+                failed += 1
+                last_error = e
                 _remember_not_job(c)
                 continue
-            if resp.status != 200:
-                raise FetchError(f"generic job page: HTTP {resp.status}", url=resp.url, status=resp.status)
-            postings = extract_job_postings(resp.text)
-            if not postings:
+            except (BlockedError, RateLimitedError):
+                raise
+            except ParseError as e:  # e.g. JobPosting without a title: skip the page, keep the rest
+                failed += 1
+                last_error = e
                 _remember_not_job(c)
                 continue
-            jobs.append(listing_from_posting(postings[0], c.url, c.lastmod_raw))
+            except FetchError as e:  # transient or per-page: skip it, the listing is then incomplete
+                failed += 1
+                last_error = e
+                continue
+            jobs.append(listing)
+            _remember_fetched(c, listing)
+        if last_error is not None and failed == fetched and not jobs and skipped_seen == 0:
+            raise last_error
         if not jobs and skipped_seen == 0 and (fetched or cache_skipped):
             raise ParseError(NO_JOBS, url=start)
-        complete = skipped_seen == 0 and len(batch) == len(unseen) and not paginated
+        complete = skipped_seen == 0 and len(batch) == len(unseen) and failed == 0 and not paginated and not truncated
         return _Scan(jobs=jobs, complete=complete, total=total, requests=requests)
 
     async def get_details(self, fetcher: Fetcher, source: Source, listing: JobListing) -> JobDetails:
@@ -535,3 +618,10 @@ def _remember_not_job(c: _Cand) -> None:
     if len(_NOT_JOB) >= _NOT_JOB_MAX:
         _NOT_JOB.clear()
     _NOT_JOB[c.url] = c.lastmod_raw
+
+
+def _remember_fetched(c: _Cand, listing: JobListing) -> None:
+    if len(_FETCHED) >= _FETCHED_MAX:
+        for key in list(_FETCHED)[: _FETCHED_MAX // 10]:
+            del _FETCHED[key]
+    _FETCHED[c.url] = (c.lastmod_raw, time.monotonic(), listing)

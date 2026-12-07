@@ -224,7 +224,9 @@ class SuccessFactorsAdapter(Adapter):
             if not page:
                 if start == 0 and total != 0:
                     raise ParseError("search page has no job rows (layout changed, or an unexpected page)", url=resp.url)
-                return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+                # An empty later page is the end only if the reported total is reached (or none was reported).
+                done = total is None or start >= total or len(seen_ids) >= total
+                return ListResult(jobs=jobs, complete=done, total_reported=total, requests_made=requests)
             new = 0
             for job in page:
                 if ordered and job.posted_at:
@@ -236,8 +238,11 @@ class SuccessFactorsAdapter(Adapter):
                     jobs.append(job)
                     new += 1
             start += len(page)
-            if (total is not None and start >= total) or new == 0:
+            if total is not None and (start >= total or len(seen_ids) >= total):
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+            if new == 0:
+                # Page added nothing new (clamped/ignored startrow): the list is not provably complete.
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
             if ordered and all(is_seen(j.job_id) for j in page):
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
         return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)

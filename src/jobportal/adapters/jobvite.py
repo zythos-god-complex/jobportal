@@ -35,6 +35,7 @@ from ..models import (
 from . import register
 from ._common import (
     clean_text,
+    country_from_location,
     country_to_iso2,
     html_to_text,
     normalise_employment,
@@ -90,7 +91,7 @@ def _parse_list(soup: BeautifulSoup, url: str) -> list[JobListing]:
             loc_cell = row.select_one("td.jv-job-list-location")
             loc = clean_text(loc_cell.get_text(" ")) if isinstance(loc_cell, Tag) else ""
             multi = bool(loc) and loc.lower().rstrip("s").rsplit(" ", 1)[-1] == "location" and loc.split(" ", 1)[0].isdigit()
-            iso = country_to_iso2(loc.rsplit(",", 1)[-1].strip()) if loc and not multi else None
+            iso = country_from_location(loc) if loc and not multi else None
             out[job_id] = JobListing(
                 job_id=job_id,
                 title=title,

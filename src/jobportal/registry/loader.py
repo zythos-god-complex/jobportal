@@ -148,6 +148,7 @@ class RegistryLoader:
         self.path = Path(path)
         self.repo = repo
         self._signature: tuple[int, int] | None = None   # (mtime_ns, size) of the last file we acted on
+        self._acted = False                              # a load was attempted (a missing file has no signature)
         self.status: RegistryStatus | None = None
 
     def _current_signature(self) -> tuple[int, int] | None:
@@ -158,7 +159,7 @@ class RegistryLoader:
         return (st.st_mtime_ns, st.st_size)
 
     def has_changed(self) -> bool:
-        return self._signature is None or self._current_signature() != self._signature
+        return not self._acted or self._current_signature() != self._signature
 
     def reload_if_changed(self, now: datetime | None = None) -> RegistryStatus | None:
         """Sync when the file's mtime or size differs from the last attempt. Returns the status of a new
@@ -185,6 +186,7 @@ class RegistryLoader:
         # A signature is kept even for a bad file so it is not re-parsed every cycle; the next edit changes it.
         if not parsed.transient:
             self._signature = signature
+            self._acted = True
         self.status = status
         return status
 

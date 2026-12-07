@@ -65,6 +65,21 @@ def _list(text: str | None) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+def _obj(text: str | None) -> dict[str, Any]:
+    if not text:
+        return {}
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _json_safe(value: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Adapter extras must survive a JSON round trip; anything that does not (datetimes, sets) is stringified."""
+    return json.loads(json.dumps(dict(value or {}), ensure_ascii=False, default=str))
+
+
 def _chunks(items: Sequence[Any], size: int = _CHUNK) -> Iterator[Sequence[Any]]:
     for start in range(0, len(items), size):
         yield items[start:start + size]
@@ -204,6 +219,8 @@ class JobUpsert:
     ai_state: str | None = None          # None keeps the stored value (new rows: "not_needed")
     ai_model: str | None = None
     description: str | None = None       # stored (compressed) only if shown
+    extra: dict[str, Any] = field(default_factory=dict)   # JobListing.extra, needed for later detail/liveness calls
+    ats_group_key: str | None = None     # JobListing.group_key (the ATS's own shared id), not the prefixed group_key
 
     @classmethod
     def from_pipeline(cls, company_id: int, listing: JobListing, decision: Decision, group_key: str,
@@ -220,7 +237,7 @@ class JobUpsert:
             department=listing.department, posted_at=listing.posted_at, shown=decision.show,
             hidden_reasons=list(decision.hidden_reasons), labels=list(decision.labels),
             details_fetched=facts is not None, facts=facts, ai_state=facts.ai_state if facts else None,
-            description=description,
+            description=description, extra=dict(listing.extra), ats_group_key=listing.group_key,
         )
 
 
@@ -262,6 +279,8 @@ class JobRow:
     company_ats_type: str
     company_baseline_at: datetime | None
     company_is_delayed: bool
+    extra: dict[str, Any]            # the JobListing.extra stored when the job was found
+    ats_group_key: str | None
 
     @classmethod
     def from_row(cls, r: sqlite3.Row, with_description: bool) -> JobRow:
@@ -281,20 +300,23 @@ class JobRow:
             state=r["state"], closed_at=parse_ts(r["closed_at"]), company_name=r["company_name"],
             company_groups=[str(x) for x in _list(r["company_groups"])], company_ats_type=r["company_ats_type"],
             company_baseline_at=parse_ts(r["company_baseline_at"]), company_is_delayed=bool(r["company_is_delayed"]),
+            extra=_obj(r["extra"]), ats_group_key=r["ats_group_key"],
         )
 
     def to_listing(self) -> JobListing:
-        """Rebuild a JobListing (for re-running decide() after settings change). Description included if loaded."""
+        """Rebuild a JobListing from the stored row, extra included, so adapters can fetch details or check the
+        job again after a restart. Description only if it was loaded."""
         return JobListing(
             job_id=self.job_id, title=self.title, url=self.url, locations=list(self.locations),
-            countries=list(self.countries), posted_at=self.posted_at, group_key=None,
+            countries=list(self.countries), posted_at=self.posted_at, group_key=self.ats_group_key,
             employment_type=self.employment_type, workplace=self.workplace, department=self.department,
-            description=self.description,
+            description=self.description, extra=dict(self.extra),
         )
 
     def to_dict(self) -> dict[str, Any]:
         out = asdict(self)
         out["facts"] = asdict(self.facts) if self.facts else None
+        out.pop("extra", None)           # adapter internals: not for the dashboard
         for key in ("posted_at", "first_seen_at", "last_seen_at", "last_checked_at", "closed_at", "company_baseline_at"):
             value = out[key]
             out[key] = value.isoformat() if value else None
@@ -657,6 +679,12 @@ class Repository:
                 c.execute("UPDATE companies SET status = ?, status_reason = ? WHERE id = ?",
                           (status, (status_reason or "")[:500], company_id))
 
+    def set_delayed_source(self, company_id: int, delayed: bool, now: datetime) -> None:
+        """Flag (or unflag) a source whose listings lag the real posting date (sitemap based)."""
+        with self.db.write() as c:
+            c.execute("UPDATE companies SET is_delayed_source = ?, updated_at = ? WHERE id = ? AND is_delayed_source != ?",
+                      (int(delayed), ts(now), company_id, int(delayed)))
+
     def mark_probed(self, company_id: int, now: datetime) -> None:
         """Record a detection or blocked-source re-probe attempt (used for the daily/weekly spacing)."""
         with self.db.write() as c:
@@ -928,6 +956,7 @@ class Repository:
             "shown": int(job.shown), "us_person_hidden": int(_is_us_person_hidden(job.shown, job.hidden_reasons)),
             "hidden_reasons": _dumps(job.hidden_reasons), "labels": _dumps(job.labels),
             "description": _compress(job.description) if job.description and job.shown else None,
+            "extra": _dumps(_json_safe(job.extra)), "ats_group_key": job.ats_group_key,
         }
         with self.db.write() as c:
             c.execute(
@@ -935,11 +964,12 @@ class Repository:
                 "location_status, workplace, employment_type, department, posted_at, first_seen_at, last_seen_at, "
                 "updated_at, group_key, source_family, facts_json, min_years, max_years, sponsorship, us_person_only, "
                 "ai_state, ai_model, details_fetched, shown, us_person_hidden, hidden_reasons, labels, "
-                "description_compressed) VALUES (:company_id, :job_id, :url, :title, :role, :role_keyword, :locations, "
+                "description_compressed, extra, ats_group_key) VALUES (:company_id, :job_id, :url, :title, :role, :role_keyword, :locations, "
                 ":countries, :location_status, :workplace, :employment_type, :department, :posted_at, :now, :now, "
                 ":now, :group_key, :source_family, :facts_json, :min_years, :max_years, :sponsorship, "
                 "COALESCE(:us_person_only, 0), COALESCE(:ai_state, 'not_needed'), :ai_model, :details_fetched, :shown, "
-                ":us_person_hidden, :hidden_reasons, :labels, CASE WHEN :shown = 1 THEN :description ELSE NULL END) "
+                ":us_person_hidden, :hidden_reasons, :labels, CASE WHEN :shown = 1 THEN :description ELSE NULL END, "
+                ":extra, :ats_group_key) "
                 "ON CONFLICT(company_id, job_id) DO UPDATE SET url = excluded.url, title = excluded.title, "
                 "role = excluded.role, role_keyword = excluded.role_keyword, locations = excluded.locations, "
                 "countries = excluded.countries, location_status = excluded.location_status, "
@@ -959,6 +989,8 @@ class Repository:
                 "labels = excluded.labels, "
                 "description_compressed = CASE WHEN excluded.shown = 0 THEN NULL "
                 "ELSE COALESCE(excluded.description_compressed, description_compressed) END, "
+                "extra = CASE WHEN excluded.extra = '{}' THEN extra ELSE excluded.extra END, "
+                "ats_group_key = COALESCE(excluded.ats_group_key, ats_group_key), "
                 "state = 'open', closed_at = NULL", params)
             row = c.execute("SELECT id FROM jobs WHERE company_id = ? AND job_id = ?",
                             (job.company_id, job.job_id)).fetchone()
@@ -976,14 +1008,21 @@ class Repository:
             c.execute(
                 "UPDATE jobs SET facts_json = :facts, min_years = :min_y, max_years = :max_y, sponsorship = :spons, "
                 "us_person_only = :usp, ai_state = :ai_state, ai_model = COALESCE(:ai_model, ai_model), "
+                "employment_type = COALESCE(:jt, employment_type), workplace = COALESCE(:wp, workplace), "
                 "ai_attempts = ai_attempts + :bump, "
                 "details_fetched = COALESCE(:fetched, details_fetched), "
                 "description_compressed = COALESCE(:desc, description_compressed), updated_at = :now WHERE id = :id",
                 {"facts": facts.to_json(), "min_y": facts.min_years, "max_y": facts.max_years,
                  "spons": facts.sponsorship, "usp": int(facts.us_person_only), "ai_state": state,
+                 "jt": facts.job_type, "wp": facts.workplace,
                  "ai_model": ai_model, "bump": int(state in ("done", "failed")),
                  "fetched": None if fetched is None else int(fetched),
                  "desc": _compress(description) if description else None, "now": ts(now), "id": job_pk})
+
+    def request_details(self, job_pk: int, now: datetime) -> None:
+        """Ask for the description to be fetched again (a job that now shows but has no stored text)."""
+        with self.db.write() as c:
+            c.execute("UPDATE jobs SET details_fetched = 0, updated_at = ? WHERE id = ?", (ts(now), job_pk))
 
     def set_job_decision(self, job_pk: int, decision: Decision, now: datetime) -> None:
         """Apply a (re-)decision: shown flag, hidden reasons, labels, role. A job that stops matching loses its

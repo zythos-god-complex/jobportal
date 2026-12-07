@@ -145,7 +145,14 @@ class PhenomAdapter(Adapter):
             offset += len(page)
             if not page or offset >= total:
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
-            if requests >= MAX_PAGES or offset >= 10000 or all(is_seen(j.job_id) for j in page):
+            if page and all(is_seen(j.job_id) for j in page):
+                # postedDate has day precision, so rows of one day are unordered: only stop once the page has left
+                # the newest day seen so far (otherwise an unseen same-day job could sit on a later page).
+                days = [j.posted_at.date() for j in page if j.posted_at]
+                newest = max((j.posted_at.date() for j in jobs if j.posted_at), default=None)
+                if not days or newest is None or min(days) < newest:
+                    return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
+            if requests >= MAX_PAGES or offset >= 10000:
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
 
     async def probe(self, fetcher: Fetcher, source: Source) -> ProbeResult:

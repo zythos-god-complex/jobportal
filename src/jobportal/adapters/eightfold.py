@@ -19,7 +19,7 @@ as BlockedError.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -131,7 +131,15 @@ class EightfoldAdapter(Adapter):
             start += len(page)
             if not page or start >= total:
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
-            if requests >= MAX_PAGES or all(is_seen(j.job_id) for j in page):
+            if page and all(is_seen(j.job_id) for j in page):
+                # Tenants with day-granular timestamps (midnight) leave same-day rows unordered: stop only once the
+                # page has left the newest day. Exact timestamps keep the plain stop-at-seen rule.
+                stamps = [j.posted_at for j in page if j.posted_at]
+                day_granular = bool(stamps) and len(stamps) == len(page) and all(t.time() == time(0) for t in stamps)
+                newest = max((j.posted_at.date() for j in jobs if j.posted_at), default=None)
+                if not day_granular or newest is None or min(t.date() for t in stamps) < newest:
+                    return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
+            if requests >= MAX_PAGES:
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
 
     async def probe(self, fetcher: Fetcher, source: Source) -> ProbeResult:

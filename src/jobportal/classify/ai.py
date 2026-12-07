@@ -137,11 +137,12 @@ class InMemoryStateStore:
 
 @dataclass
 class AIOutcome:
-    status: str                                   # "ok" | "unavailable"
+    status: str                                   # "ok" | "unavailable" (the chain never reports "optout": that is the robots check, done by the caller)
     values: dict[str, Any] = field(default_factory=dict)   # field -> {"value", "evidence"}; only validated, requested fields
     model: str | None = None                      # model that produced the answer
     retry_after_s: float | None = None            # unavailable: seconds until the earliest cool-down ends; None = no scheduled recovery
     tokens_used: int = 0
+    invalid_answers: int = 0                      # answers received but rejected (bad JSON, failed validation, HTTP 400); 2 = gave up on this job
 
 
 @dataclass
@@ -261,12 +262,13 @@ class AIChain:
             if attempt.kind == "ok" and attempt.content is not None:
                 result = validate_answer(attempt.content, excerpt, fields)
                 if result.usable:
-                    return AIOutcome("ok", result.values, entry.model, None, tokens_used)
+                    return AIOutcome("ok", result.values, entry.model, None, tokens_used, invalid_answers)
                 self._log(logging.WARNING, f"{entry.key}: answer rejected: {'; '.join(result.problems)}")
             invalid_answers += 1
             if invalid_answers >= 2:   # one retry on the next entry, then give up on this job
-                return AIOutcome("unavailable", tokens_used=tokens_used)
-        return AIOutcome("unavailable", retry_after_s=self._earliest_retry(self._clock()), tokens_used=tokens_used)
+                return AIOutcome("unavailable", tokens_used=tokens_used, invalid_answers=invalid_answers)
+        return AIOutcome("unavailable", retry_after_s=self._earliest_retry(self._clock()), tokens_used=tokens_used,
+                         invalid_answers=invalid_answers)
 
     async def startup_check(self) -> None:
         """Ask each provider for its model list and mark chain entries whose model is gone."""
@@ -289,7 +291,10 @@ class AIChain:
             if state == STATE_HEALTHY and paced is not None and paced > now:
                 state, until, reason = STATE_COOLING, paced, "pacing to stay under the provider's per-minute limits"
             rows.append({
+                "entry_key": e.key,      # what the Health page sends back to retest()
                 "entry": e.key,
+                "provider": e.provider,
+                "model": e.model,
                 "state": state,
                 "cooldown_until": datetime.fromtimestamp(until, tz=timezone.utc).isoformat() if until else None,
                 "reason": reason,

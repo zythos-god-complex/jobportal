@@ -7,7 +7,7 @@ SELECT j.id, j.company_id, j.job_id, j.url, j.title, j.role, j.role_keyword, j.l
        j.location_status, j.workplace, j.employment_type, j.department, j.posted_at, j.first_seen_at,
        j.last_seen_at, j.last_checked_at, j.group_key, j.source_family, j.facts_json, j.ai_state, j.ai_model,
        j.ai_attempts, j.details_fetched, j.shown, j.hidden_reasons, j.labels, j.description_compressed,
-       j.state, j.closed_at,
+       j.state, j.closed_at, j.extra, j.ats_group_key,
        c.name AS company_name, c.groups AS company_groups, c.ats_type AS company_ats_type,
        c.baseline_at AS company_baseline_at, c.is_delayed_source AS company_is_delayed
 FROM jobs j JOIN companies c ON c.id = j.company_id

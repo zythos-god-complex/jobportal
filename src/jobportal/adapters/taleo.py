@@ -246,7 +246,10 @@ class TaleoAdapter(Adapter):
                 if job.job_id not in seen_ids:
                     seen_ids.add(job.job_id)
                     jobs.append(job)
-            if not page or page_no * size >= total:
+            if not page and page_no * size < total and len(seen_ids) < total:
+                # Empty page before the reported total: partial list, must not close anything.
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
+            if page_no * size >= total or len(seen_ids) >= total:
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
             if ordered and all(is_seen(j.job_id) for j in page):
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)

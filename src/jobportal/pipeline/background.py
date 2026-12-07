@@ -3,7 +3,8 @@
 1. finish detail fetches that did not complete when a job was found,
 2. continue silent baselines of paged sources,
 3. closure sweeps of paged sources (a full listing about once a day per company),
-4. liveness checks of jobs in the feed (about every 6 hours, through the optional adapter hook check_open),
+4. liveness checks of jobs in the feed from paged sources (about every 6 hours; the optional adapter hook
+   check_open, else a details request: 404/410 means gone),
 5. the once-daily quiet re-probe of blocked companies,
 6. the retention purge of long-closed jobs.
 
@@ -15,14 +16,14 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Generic, TypeVar
 
 from jobportal.adapters.base import Adapter
-from jobportal.errors import FetchError, NetworkError, ParseError, RateLimitedError, ServerError
+from jobportal.errors import BlockedError, FetchError, NetworkError, ParseError, RateLimitedError, ServerError
 from jobportal.fetch.types import Fetcher
-from jobportal.models import STATUS_NEEDS_REVIEW, STATUS_WORKING
+from jobportal.models import STATUS_NEEDS_REVIEW, STATUS_WORKING, JobListing, Source
 from jobportal.pipeline.company_check import (
     AIQueueLike,
     CheckOutcome,
@@ -31,12 +32,12 @@ from jobportal.pipeline.company_check import (
     check_company,
     extract_job_facts,
     fetch_text,
-    forget_listing,
-    recall_listing,
+    robots_unavailable,
 )
 from jobportal.pipeline.decision import decide
+from jobportal.pipeline.grouping import group_key
 from jobportal.pipeline.settings_model import FilterSettings
-from jobportal.store import CompanyRow, JobRow, Repository, utcnow
+from jobportal.store import CompanyRow, JobRow, JobUpsert, Repository, utcnow
 from jobportal.store.db import parse_ts, ts
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 R = TypeVar("R")
 
-BASELINES_PER_CYCLE = 8
+BASELINES_PER_CYCLE = 40     # only a cap: ctx.can_start() ends the step at the soft deadline anyway
 SWEEPS_PER_CYCLE = 10        # about 100 cycles a day: a few hundred paged companies are each swept daily
 REPROBES_PER_CYCLE = 25
 LIVENESS_BATCH = 500
@@ -190,7 +191,9 @@ def _paged(ctx: BackgroundContext, row: CompanyRow) -> bool:
 
 async def continue_baselines(ctx: BackgroundContext) -> None:
     """Paged sources get their whole baseline listing here, not in the main pass (it can be dozens of pages).
-    A baseline that did not finish is started again from page one: adapters have no resume point."""
+    A baseline that did not finish (deadline, page cap, error) is started again from page one: no adapter
+    supports a resume offset in Source.params, so none is passed. A source whose listing is larger than its
+    adapter's page cap therefore stays in baselining; the Health page shows it as "baselining"."""
     now = utcnow()
     rows = [r for r in ctx.repo.baselining_companies()
             if _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
@@ -249,31 +252,60 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
     for job in jobs:
         if not ctx.can_start():
             break
-        listing = recall_listing(company_id, job.job_id) or job.to_listing()
-        refined, text, transient = await fetch_text(adapter, ctx.fetcher, source, listing)
-        if transient:
+        # The stored row carries url, locations and the adapter's extra, so this works after a restart.
+        fetched = await fetch_text(adapter, ctx.fetcher, source, job.to_listing())
+        if fetched.transient:
             break
-        if text is None:
+        if fetched.gone:
+            ctx.stats.closed += ctx.repo.close_jobs(company_id, [job.job_id], utcnow())
+            continue
+        if fetched.text is None:
             _fail(job)
             continue
+        refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
         decision = decide(refined, facts, ctx.settings, job.company_baseline_at)
         wants_ai = assign_ai_state(facts, decision, ctx.ai_enabled)
+        keyed = replace(refined, description=text)
+        upsert = JobUpsert.from_pipeline(company_id, refined, decision, group_key(company.name, keyed),
+                                         adapter.family, facts, text)
         now = utcnow()
         with ctx.repo.transaction():
-            ctx.repo.set_job_facts(job.id, facts, now, ai_state=facts.ai_state, description=text, details_fetched=True)
-            ctx.repo.set_job_decision(job.id, decision, now)
-        forget_listing(company_id, job.job_id)
+            pk = ctx.repo.insert_or_update_job(upsert, now)
+            ctx.repo.mark_jobs_checked([pk], now)
         done += 1
         if wants_ai and ctx.ai_queue is not None:
             ctx.ai_queue.notify()
     return done
 
 
+async def probe_open(adapter: Adapter, fetcher: Fetcher, source: Source, listing: JobListing) -> bool | None:
+    """Is the posting still there? True/False, or None when the answer is inconclusive.
+
+    Uses the adapter's optional hook check_open(fetcher, source, listing) when it has one (no adapter does
+    today). Otherwise asks for the posting's details: success means alive, HTTP 404/410 means gone, anything
+    else (parse trouble, no detail support) is inconclusive and never closes a job."""
+    hook = getattr(adapter, "check_open", None)
+    if hook is not None:
+        return await hook(fetcher, source, listing)
+    try:
+        await adapter.get_details(fetcher, source, replace(listing, description=None))
+    except BlockedError as exc:
+        if robots_unavailable(exc):
+            raise ServerError(exc.reason, url=exc.url) from exc
+        return None
+    except FetchError as exc:
+        if exc.status in (404, 410):
+            return False
+        raise
+    except (ParseError, NotImplementedError):
+        return None
+    return True
+
+
 async def check_liveness(ctx: BackgroundContext) -> None:
-    """Re-check the own page of shown jobs from paged sources. Gone means closed. Adapters without the
-    optional hook check_open(fetcher, source, listing) -> bool | None are skipped (their closures come from
-    the daily sweep)."""
+    """Re-check the own page of shown jobs from paged sources; gone means closed. Whole-list sources are
+    skipped: every cycle's complete listing already closes their jobs."""
     now = utcnow()
     due = ctx.repo.jobs_due_liveness(now, limit=LIVENESS_BATCH)
     skipped: list[int] = []
@@ -284,7 +316,7 @@ async def check_liveness(ctx: BackgroundContext) -> None:
             companies[job.company_id] = ctx.repo.get_company(job.company_id)
         company = companies[job.company_id]
         adapter = ctx.adapter(company.ats_type) if company else None
-        if adapter is None or adapter.whole_list or getattr(adapter, "check_open", None) is None:
+        if adapter is None or adapter.whole_list or company is None or company.status == "blocked":
             skipped.append(job.id)   # recorded so these jobs do not crowd out the checkable ones next time
         else:
             by_company.setdefault(job.company_id, []).append(job)
@@ -306,16 +338,14 @@ async def check_liveness(ctx: BackgroundContext) -> None:
 
 async def _liveness_for_company(ctx: BackgroundContext, company: CompanyRow, jobs: list[JobRow]) -> int:
     adapter = ctx.adapter(company.ats_type)
-    check_open = getattr(adapter, "check_open", None)
-    if check_open is None:
+    if adapter is None:
         return 0
     source, closed = company.to_source(), 0
     for job in jobs:
         if not ctx.can_start():
             break
-        listing = recall_listing(company.id, job.job_id) or job.to_listing()
         try:
-            alive = await check_open(ctx.fetcher, source, listing)
+            alive = await probe_open(adapter, ctx.fetcher, source, job.to_listing())
         except (RateLimitedError, ServerError, NetworkError):
             break
         except (FetchError, ParseError, NotImplementedError) as exc:

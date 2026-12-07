@@ -117,8 +117,11 @@ class OracleAdapter(Adapter):
                     seen_ids.add(job.job_id)
                     jobs.append(job)
             offset += len(page)
-            if not page or len(page) < PAGE_SIZE or offset >= total:
+            if offset >= total:
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+            if not page or len(page) < PAGE_SIZE:
+                # ended before the reported total: incomplete, so the pipeline does not close the rest
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
             if all(is_seen(j.job_id) for j in page):
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
 

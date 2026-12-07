@@ -11,7 +11,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from jobportal.adapters import get_adapter
 from jobportal.adapters.base import Adapter
@@ -22,6 +22,7 @@ from jobportal.errors import (
     NetworkError,
     ParseError,
     RateLimitedError,
+    RobotsDisallowedError,
     ServerError,
 )
 from jobportal.fetch.types import Fetcher
@@ -46,7 +47,6 @@ SURGE_SHARE = 0.40
 MAX_INLINE_DETAILS = 40      # detail requests per company per check; the rest are finished by the background step
 MAX_TEXT_CHARS = 120_000
 RESCREEN_KEY = "rescreen_pending"
-_PENDING_CAP = 3000
 
 
 class AIQueueLike(Protocol):
@@ -68,25 +68,6 @@ class CheckOutcome:
     @property
     def ok(self) -> bool:
         return self.status in ("ok", "not_modified", "held")
-
-
-# Listings whose detail fetch failed, kept in memory so the background retry still has the adapter's extra
-# fields (Workday needs its external path). Lost on restart; the retry then relies on the stored row only.
-_PENDING_LISTINGS: dict[tuple[int, str], JobListing] = {}
-
-
-def remember_listing(company_id: int, listing: JobListing) -> None:
-    _PENDING_LISTINGS[(company_id, listing.job_id)] = listing
-    while len(_PENDING_LISTINGS) > _PENDING_CAP:
-        _PENDING_LISTINGS.pop(next(iter(_PENDING_LISTINGS)))
-
-
-def recall_listing(company_id: int, job_id: str) -> JobListing | None:
-    return _PENDING_LISTINGS.get((company_id, job_id))
-
-
-def forget_listing(company_id: int, job_id: str) -> None:
-    _PENDING_LISTINGS.pop((company_id, job_id), None)
 
 
 # --------------------------------------------------------------------------- shared helpers
@@ -112,24 +93,44 @@ def _has_text(value: str | None) -> bool:
     return bool(value and value.strip())
 
 
-async def fetch_text(adapter: Adapter, fetcher: Fetcher, source: Source, listing: JobListing,
-                     ) -> tuple[JobListing, str | None, bool]:
+class FetchedText(NamedTuple):
+    listing: JobListing        # the listing refined by the details (extra merged); unchanged when there were none
+    text: str | None           # the description, or None when none could be had
+    transient: bool            # rate limit, server or network trouble, robots.txt down: stop asking this source for now
+    gone: bool                 # the source says the posting no longer exists (404/410)
+
+
+def robots_unavailable(exc: BaseException) -> bool:
+    """robots.txt could not be fetched (5xx, 429, network): PoliteFetcher raises RobotsDisallowedError with a
+    reason starting "robots.txt unavailable". That is a transient outage, not a refusal."""
+    return isinstance(exc, RobotsDisallowedError) and "unavailable" in exc.reason
+
+
+async def fetch_text(adapter: Adapter, fetcher: Fetcher, source: Source, listing: JobListing) -> FetchedText:
     """The job's description text and the listing refined by the details.
 
-    Returns (listing, text, transient). text is None when no description could be had; transient is True
-    when the cause was rate limiting, a server error or a network problem (the caller should stop asking
-    this source for more details for now)."""
+    The description comes from the listing when the list call already had it; get_details is called only
+    otherwise. Text is cut to MAX_TEXT_CHARS here, once, so the rules, the stored description and the AI
+    excerpt all work on the same string."""
     if _has_text(listing.description):
-        return listing, listing.description, False
+        text = listing.description.strip()[:MAX_TEXT_CHARS]  # type: ignore[union-attr]
+        return FetchedText(listing, text, False, False)
     try:
         details = await adapter.get_details(fetcher, source, listing)
     except (RateLimitedError, ServerError, NetworkError) as exc:
         log.info("%s: details for %s postponed: %s", source.company, listing.job_id, exc.reason)
-        return listing, None, True
-    except (FetchError, ParseError, NotImplementedError) as exc:
+        return FetchedText(listing, None, True, False)
+    except FetchError as exc:
+        if robots_unavailable(exc):
+            log.info("%s: details for %s postponed: %s", source.company, listing.job_id, exc.reason)
+            return FetchedText(listing, None, True, False)
+        log.info("%s: no details for %s: %s", source.company, listing.job_id, exc.reason)
+        gone = exc.status in (404, 410) and not isinstance(exc, BlockedError)
+        return FetchedText(listing, None, False, gone)
+    except (ParseError, NotImplementedError) as exc:
         log.info("%s: no details for %s: %s", source.company, listing.job_id, getattr(exc, "reason", exc))
-        return listing, None, False
-    text = (details.description or "").strip()
+        return FetchedText(listing, None, False, False)
+    text = (details.description or "").strip()[:MAX_TEXT_CHARS]
     refined = replace(
         listing,
         description=text or None,
@@ -138,8 +139,9 @@ async def fetch_text(adapter: Adapter, fetcher: Fetcher, source: Source, listing
         countries=list(details.countries) if details.countries else listing.countries,
         employment_type=details.employment_type or listing.employment_type,
         workplace=details.workplace or listing.workplace,
+        extra={**details.extra, **listing.extra},
     )
-    return refined, (text or None), False
+    return FetchedText(refined, text or None, False, False)
 
 
 def extract_job_facts(listing: JobListing, text: str) -> Facts:
@@ -147,7 +149,7 @@ def extract_job_facts(listing: JobListing, text: str) -> Facts:
     from jobportal.classify.rules import extract_facts
 
     hints = {k: v for k, v in (("employment_type", listing.employment_type), ("workplace", listing.workplace)) if v}
-    return extract_facts(text[:MAX_TEXT_CHARS], title=listing.title, hints=hints or None)
+    return extract_facts(text, title=listing.title, hints=hints or None)
 
 
 def assign_ai_state(facts: Facts, decision: Decision, ai_enabled: bool) -> bool:
@@ -165,8 +167,9 @@ def get_rescreen(repo: Repository, company_id: int) -> set[str]:
 
 
 def add_rescreen(repo: Repository, additions: Mapping[int, Iterable[str]], now: datetime) -> int:
-    """Ask for stored jobs to be screened again from a fresh listing (their URL and locations are not
-    stored). Returns how many ids were added."""
+    """Ask for jobs that only exist as a seen id and a title (seen_jobs) to be screened again from a fresh
+    listing, which supplies their URL, locations and extra. Persisted in the settings table, so the request
+    survives a restart. Returns how many ids were added."""
     added = 0
     with repo.transaction():
         data = dict(repo.get_setting(RESCREEN_KEY, {}) or {})
@@ -280,11 +283,14 @@ class _CompanyCheck:
                 candidates = fresh + [item for item in listings if item.job_id in pending and item.job_id in seen]
 
         screened, new_jobs, matches, rescreened = [], 0, 0, set()
+        failed_ids: set[str] = set()
         for listing in candidates:
             try:
                 matched, stage, shown = await self._screen(listing)
             except Exception:
+                # Not recorded as seen below, so the job is screened again next time instead of being lost.
                 log.exception("%s: screening job %s failed", c.name, listing.job_id)
+                failed_ids.add(listing.job_id)
                 continue
             screened.append((listing.job_id, matched, stage))
             if listing.job_id in pending and listing.job_id in seen:
@@ -294,7 +300,10 @@ class _CompanyCheck:
                 matches += int(shown)
 
         group_keys = None if self.baselining else {i.job_id: group_key(c.name, i) for i in unseen}
-        repo.record_seen(c.id, listings, now, baseline=self.baselining or held, group_keys=group_keys)
+        to_record = [item for item in listings if item.job_id not in failed_ids]
+        repo.record_seen(c.id, to_record, now, baseline=self.baselining or held, group_keys=group_keys)
+        if not c.is_delayed_source and any(item.extra.get("delayed_source") for item in listings):
+            repo.set_delayed_source(c.id, True, now)
         repo.mark_screened(c.id, screened)
         listed_ids = {item.job_id for item in listings}
         if res.complete:
@@ -340,22 +349,22 @@ class _CompanyCheck:
             return self._provisional(listing, first)
         if needs_fetch:
             self.details_left -= 1
-        refined, text, transient = await fetch_text(self.adapter, self.fetcher, self.source, listing)
-        if transient:
+        fetched = await fetch_text(self.adapter, self.fetcher, self.source, listing)
+        if fetched.transient:
             self.details_ok = False
-        if text is None:
+        if fetched.text is None:
             return self._provisional(listing, first)
+        refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
         decision = decide(refined, facts, self.settings, self.baseline_at)
         if assign_ai_state(facts, decision, self.ai_enabled) and self.ai_queue is not None:
             self.ai_queue.notify()
         self._store(refined, decision, facts, text)
-        forget_listing(c.id, listing.job_id)
         return True, "details", decision.show
 
     def _provisional(self, listing: JobListing, decision: Decision) -> tuple[bool, str, bool]:
-        """Shown without facts; the background step fetches the details later."""
-        remember_listing(self.company.id, listing)
+        """Shown without facts. The row keeps url, locations and the adapter's extra, so the background step
+        can fetch the details later, even after a restart."""
         self._store(listing, decision, None, None)
         return True, "location", True
 
@@ -369,6 +378,10 @@ class _CompanyCheck:
 
     def _failed(self, exc: Exception, *, internal: bool = False) -> CheckOutcome:
         c, repo, now = self.company, self.repo, self.now
+        if robots_unavailable(exc):         # robots.txt itself is erroring: an outage, not a refusal
+            assert isinstance(exc, RobotsDisallowedError)
+            repo.record_attempt_failure(c.id, now, exc.reason)
+            return CheckOutcome(c.id, "failed", error=exc.reason)
         if isinstance(exc, BlockedError):   # includes robots.txt refusals
             repo.record_attempt_failure(c.id, now, exc.reason, status=STATUS_BLOCKED, status_reason=exc.reason)
             return CheckOutcome(c.id, "blocked", error=exc.reason)

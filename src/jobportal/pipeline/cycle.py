@@ -257,9 +257,16 @@ async def _background(app: CycleApp, result: CycleResult, settings: FilterSettin
 
 @dataclass
 class SettingsChangeResult:
-    rechecked: int = 0          # open stored jobs run through the decision again
-    changed: int = 0            # of those, how many now show, hide or are labelled differently
-    refetch_queued: int = 0     # jobs queued for a re-screen from a fresh listing (next cycle)
+    rechecked: int = 0            # open stored jobs run through the decision again
+    changed: int = 0              # of those, how many now show, hide or are labelled differently
+    refetch_queued: int = 0       # titles newly matching a role, queued for a re-screen from a fresh listing
+    details_requested: int = 0    # jobs that now show but have no stored description, queued for a details fetch
+    roles_changed: bool = False   # the role include/exclude phrases differ from the stored ones
+
+    @property
+    def needs_run(self) -> bool:
+        """The queued work is done by the fetch cycle (re-screens) and its background step (details)."""
+        return bool(self.refetch_queued or self.details_requested)
 
 
 def _same_decision(job: JobRow, decision: Decision) -> bool:
@@ -271,19 +278,28 @@ def _same_decision(job: JobRow, decision: Decision) -> bool:
 def apply_settings_change(repo: Repository, new_settings: FilterSettings,
                           old_settings: FilterSettings | None = None, now: datetime | None = None,
                           ) -> SettingsChangeResult:
-    """Make stored jobs follow the new filter settings at once (PLAN.md section 10, last paragraph).
+    """Save the new filter settings and make stored jobs follow them at once (PLAN.md section 10, last
+    paragraph). This function is the ONLY place that persists a settings change: callers (the web route) must
+    not call repo.set_filter_settings themselves. Everything happens in one transaction, so the settings and
+    the re-checked jobs change together or not at all.
 
-    The caller saves the settings first (repo.set_filter_settings). This function
-      1. runs every open stored job through decide() again with its stored facts, so the feed changes now;
-      2. when the role phrases changed (or old_settings is not given), re-screens the stored titles of open
-         jobs first seen after baseline that matched no role; new title matches, and stored jobs that now show
-         but have no facts yet, are queued so the next cycle fetches their details from a fresh listing.
-    Synchronous and quick; the web layer may call it directly or through a thread."""
+      1. stores new_settings (old_settings defaults to what was stored before, to detect changed role phrases);
+      2. runs every open stored job through decide() again with its stored facts, so the feed changes now;
+         a job that now shows but has no stored description is queued for a details fetch;
+      3. when the role phrases changed, re-screens the stored titles of open jobs first seen after baseline
+         that matched no role; new title matches are queued (rescreen_pending) so the next cycle screens them
+         from a fresh listing, which supplies their URL, locations and extra.
+
+    The caller starts a cycle when result.needs_run (see web.wiring: through the scheduler, thread-safely).
+    Synchronous and quick; safe to call from any thread."""
     now = now or utcnow()
     out = SettingsChangeResult()
     refetch: dict[int, list[str]] = {}
     title_rows: dict[int, list[tuple[str, bool, str]]] = {}
     with repo.transaction():
+        old = old_settings if old_settings is not None else repo.get_filter_settings()
+        out.roles_changed = old.roles != new_settings.roles
+        repo.set_filter_settings(new_settings, now)
         for job in repo.open_jobs():
             out.rechecked += 1
             decision = decide(job.to_listing(), job.facts, new_settings, job.company_baseline_at)
@@ -291,9 +307,10 @@ def apply_settings_change(repo: Repository, new_settings: FilterSettings,
                 continue
             repo.set_job_decision(job.id, decision, now)
             out.changed += 1
-            if decision.show and job.facts is None:
-                refetch.setdefault(job.company_id, []).append(job.job_id)
-        if old_settings is None or old_settings.roles != new_settings.roles:
+            if decision.show and not job.has_description:
+                repo.request_details(job.id, now)
+                out.details_requested += 1
+        if out.roles_changed:
             for seen in repo.unmatched_titles():
                 if match_role(seen.title, new_settings) is not None:
                     refetch.setdefault(seen.company_id, []).append(seen.job_id)
@@ -301,6 +318,6 @@ def apply_settings_change(repo: Repository, new_settings: FilterSettings,
         out.refetch_queued = add_rescreen(repo, refetch, now)
         for company_id, rows in title_rows.items():
             repo.mark_screened(company_id, rows)
-    log.info("settings applied: %d jobs rechecked, %d changed, %d queued for re-screening",
-             out.rechecked, out.changed, out.refetch_queued)
+    log.info("settings applied: %d jobs rechecked, %d changed, %d titles queued for re-screening, "
+             "%d details requested", out.rechecked, out.changed, out.refetch_queued, out.details_requested)
     return out

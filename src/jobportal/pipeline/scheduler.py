@@ -8,11 +8,15 @@ Design choices:
     15 minutes however long a cycle takes. A cycle that overruns its slot makes the due tick find it still
     running: that tick is skipped and logged, and the slot moves forward.
   * The first cycle runs at startup.
+  * request_run_now() may be called from any thread (the web layer's sync handlers run in worker threads):
+    from another thread it hands the request to the scheduler's event loop with call_soon_threadsafe and never
+    touches the asyncio.Event itself.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -43,6 +47,8 @@ class Scheduler:
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
         self._run_now = False
+        self._loop: asyncio.AbstractEventLoop | None = None     # set by run(): the loop that owns _wake
+        self._loop_thread: int | None = None
 
     # -- state for the dashboard
 
@@ -54,9 +60,36 @@ class Scheduler:
     def is_running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    def request_run_now(self) -> bool:
-        """Ask for a cycle as soon as possible. False if one is already running (nothing is queued)."""
-        if self.is_running:
+    def status(self) -> dict[str, Any]:
+        """What the Health page shows: {"is_running": bool, "next_run_at": ISO string or None, "interval_minutes"}."""
+        nxt = self._next_run_at
+        return {"is_running": self.is_running, "next_run_at": nxt.isoformat() if nxt else None,
+                "interval_minutes": round(self._interval.total_seconds() / 60, 1)}
+
+    def request_run_now(self, *, queue_if_running: bool = False) -> bool:
+        """Ask for a cycle as soon as possible. Thread-safe.
+
+        Normally nothing is queued when a cycle is already running and False is returned. With
+        queue_if_running=True the request is kept and a cycle starts right after the running one (used after a
+        settings change, whose re-screen the running cycle may have missed). From a thread other than the
+        scheduler's loop the request is handed over with call_soon_threadsafe; the return value is then the
+        best guess at the time of the call (True = the request was handed over)."""
+        loop = self._loop
+        if loop is None or threading.get_ident() == self._loop_thread:
+            return self._request(queue_if_running)
+        if loop.is_closed():
+            return False
+        if self.is_running and not queue_if_running:
+            return False
+        try:
+            loop.call_soon_threadsafe(self._request, queue_if_running)
+        except RuntimeError:           # loop closed between the check and the call
+            return False
+        return True
+
+    def _request(self, queue_if_running: bool) -> bool:
+        """Runs on the scheduler's loop (or before it exists)."""
+        if self.is_running and not queue_if_running:
             return False
         self._run_now = True
         self._wake.set()
@@ -82,6 +115,8 @@ class Scheduler:
             await asyncio.gather(*pending, return_exceptions=True)
 
     async def run(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._loop_thread = threading.get_ident()
         self._next_run_at = self._clock()          # first cycle at startup
         while not self._stop.is_set():
             self._step(self._clock())

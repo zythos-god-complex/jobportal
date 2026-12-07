@@ -249,7 +249,10 @@ class _Run:
                     self.ids.add(job.job_id)
                     self.jobs.append(job)
             offset += len(postings)
-            if not postings or len(postings) < PAGE_SIZE or offset >= (limit_total or 0):
+            if offset >= (limit_total or 0):
+                return
+            if not postings or len(postings) < PAGE_SIZE:
+                self.complete = False  # ended before the reported total: do not let the pipeline close the rest
                 return
             if offset >= RESULT_CAP:
                 self.complete = False
