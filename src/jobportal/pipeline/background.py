@@ -1,0 +1,340 @@
+"""Work done with the time a cycle has left (PLAN.md sections 8 and 9), in this order:
+
+1. finish detail fetches that did not complete when a job was found,
+2. continue silent baselines of paged sources,
+3. closure sweeps of paged sources (a full listing about once a day per company),
+4. liveness checks of jobs in the feed (about every 6 hours, through the optional adapter hook check_open),
+5. the once-daily quiet re-probe of blocked companies,
+6. the retention purge of long-closed jobs.
+
+Every step stops starting new work as soon as ctx.can_start() turns False.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import deque
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Generic, TypeVar
+
+from jobportal.adapters.base import Adapter
+from jobportal.errors import FetchError, NetworkError, ParseError, RateLimitedError, ServerError
+from jobportal.fetch.types import Fetcher
+from jobportal.models import STATUS_NEEDS_REVIEW, STATUS_WORKING
+from jobportal.pipeline.company_check import (
+    AIQueueLike,
+    CheckOutcome,
+    adapter_for,
+    assign_ai_state,
+    check_company,
+    extract_job_facts,
+    fetch_text,
+    forget_listing,
+    recall_listing,
+)
+from jobportal.pipeline.decision import decide
+from jobportal.pipeline.settings_model import FilterSettings
+from jobportal.store import CompanyRow, JobRow, Repository, utcnow
+from jobportal.store.db import parse_ts, ts
+
+log = logging.getLogger(__name__)
+
+T = TypeVar("T")
+R = TypeVar("R")
+
+BASELINES_PER_CYCLE = 8
+SWEEPS_PER_CYCLE = 10        # about 100 cycles a day: a few hundred paged companies are each swept daily
+REPROBES_PER_CYCLE = 25
+LIVENESS_BATCH = 500
+DETAILS_BATCH = 500
+MAX_DETAIL_FAILURES = 3
+PURGE_EVERY = timedelta(hours=20)
+PURGE_KEY = "last_purge_at"
+
+_DETAIL_FAILURES: dict[int, int] = {}   # jobs.id -> failed background detail fetches (this process only)
+
+
+class WorkPool(Generic[T, R]):
+    """Runs fn over items with bounded concurrency. Stops taking items when can_start() is False.
+    Items not started, and items interrupted by cancellation, are reported in `leftover`."""
+
+    def __init__(self, items: Sequence[T], fn: Callable[[T], Awaitable[R]], *, concurrency: int,
+                 can_start: Callable[[], bool]) -> None:
+        self._queue: deque[T] = deque(items)
+        self._fn, self._can_start = fn, can_start
+        self._concurrency = max(1, concurrency)
+        self._active: dict[int, T] = {}
+        self.results: list[R] = []
+        self.interrupted: list[T] = []
+        self.errors = 0
+
+    @property
+    def leftover(self) -> list[T]:
+        return [*self._queue, *self.interrupted]
+
+    async def _worker(self) -> None:
+        while self._queue and self._can_start():
+            item = self._queue.popleft()
+            self._active[id(item)] = item
+            try:
+                self.results.append(await self._fn(item))
+            except asyncio.CancelledError:
+                self.interrupted.append(item)
+                raise
+            except Exception:
+                self.errors += 1
+                log.exception("work item failed")
+            finally:
+                self._active.pop(id(item), None)
+
+    async def run(self, give_up_after: float | None = None) -> None:
+        """Wait for the workers; after give_up_after seconds cancel whatever is still running."""
+        workers = [asyncio.create_task(self._worker()) for _ in range(min(self._concurrency, len(self._queue)))]
+        if not workers:
+            return
+        try:
+            await asyncio.wait(workers, timeout=give_up_after)
+        finally:
+            for task in workers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+
+
+@dataclass
+class BackgroundStats:
+    companies_checked: int = 0
+    new_jobs: int = 0
+    matches: int = 0
+    errors: int = 0
+    details_done: int = 0
+    liveness_checked: int = 0
+    closed: int = 0
+    purged: dict[str, int] = field(default_factory=dict)
+    steps: list[str] = field(default_factory=list)
+
+    def add(self, outcomes: Sequence[CheckOutcome]) -> None:
+        self.companies_checked += len(outcomes)
+        self.new_jobs += sum(o.new_jobs for o in outcomes)
+        self.matches += sum(o.matches for o in outcomes)
+        self.errors += sum(1 for o in outcomes if not o.ok)
+
+
+@dataclass
+class BackgroundContext:
+    repo: Repository
+    fetcher: Fetcher
+    settings: FilterSettings
+    ai_queue: AIQueueLike | None
+    retention_days: int
+    can_start: Callable[[], bool]
+    adapters: dict[str, Adapter | None] = field(default_factory=dict)
+    concurrency: int = 8
+    stats: BackgroundStats = field(default_factory=BackgroundStats)
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.ai_queue is not None and self.ai_queue.enabled)
+
+    def adapter(self, family: str) -> Adapter | None:
+        return adapter_for(family, self.adapters)
+
+
+async def run_background(ctx: BackgroundContext) -> BackgroundStats:
+    steps: tuple[tuple[str, Callable[[BackgroundContext], Awaitable[None]]], ...] = (
+        ("details", process_details_backlog),
+        ("baselines", continue_baselines),
+        ("sweeps", run_sweeps),
+        ("liveness", check_liveness),
+        ("reprobe", reprobe_blocked),
+    )
+    for name, step in steps:
+        if not ctx.can_start():
+            break
+        try:
+            await step(ctx)
+            ctx.stats.steps.append(name)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("background step %s failed", name)
+    if ctx.can_start():
+        try:
+            purge_closed(ctx)
+        except Exception:
+            log.exception("retention purge failed")
+    return ctx.stats
+
+
+# --------------------------------------------------------------------------- company checks in the background
+
+async def _check_many(ctx: BackgroundContext, rows: Sequence[CompanyRow], *, full_listing: bool) -> None:
+    async def one(row: CompanyRow) -> CheckOutcome:
+        return await check_company(row, ctx.adapter(row.ats_type), ctx.fetcher, ctx.repo, ctx.settings, utcnow(),
+                                   ctx.ai_queue, full_listing=full_listing)
+
+    pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(rows, one, concurrency=ctx.concurrency, can_start=ctx.can_start)
+    try:
+        await pool.run()
+    finally:
+        ctx.stats.add(pool.results)
+        ctx.stats.errors += pool.errors
+
+
+def _paged(ctx: BackgroundContext, row: CompanyRow) -> bool:
+    adapter = ctx.adapter(row.ats_type)
+    return adapter is not None and not adapter.whole_list
+
+
+async def continue_baselines(ctx: BackgroundContext) -> None:
+    """Paged sources get their whole baseline listing here, not in the main pass (it can be dozens of pages).
+    A baseline that did not finish is started again from page one: adapters have no resume point."""
+    now = utcnow()
+    rows = [r for r in ctx.repo.baselining_companies()
+            if _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
+    await _check_many(ctx, rows[:BASELINES_PER_CYCLE], full_listing=True)
+
+
+async def run_sweeps(ctx: BackgroundContext) -> None:
+    """Full listing of paged sources about once a day, spread over the cycles of the day."""
+    now = utcnow()
+    due = [r for r in ctx.repo.companies_due_sweep(now)
+           if _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
+    await _check_many(ctx, due[:SWEEPS_PER_CYCLE], full_listing=True)
+
+
+async def reprobe_blocked(ctx: BackgroundContext) -> None:
+    """One quiet attempt per day for each blocked company. A success returns it to working."""
+    now = utcnow()
+    rows = ctx.repo.reprobe_candidates(now)[:REPROBES_PER_CYCLE]
+    for row in rows:
+        ctx.repo.mark_probed(row.id, now)
+    await _check_many(ctx, rows, full_listing=False)
+
+
+# --------------------------------------------------------------------------- jobs
+
+def _fail(job: JobRow) -> None:
+    _DETAIL_FAILURES[job.id] = _DETAIL_FAILURES.get(job.id, 0) + 1
+
+
+async def process_details_backlog(ctx: BackgroundContext) -> None:
+    """Fetch descriptions for shown jobs that have none yet, read them, and decide again."""
+    by_company: dict[int, list[JobRow]] = {}
+    for job in ctx.repo.jobs_awaiting_details(limit=DETAILS_BATCH):
+        if _DETAIL_FAILURES.get(job.id, 0) < MAX_DETAIL_FAILURES:
+            by_company.setdefault(job.company_id, []).append(job)
+
+    async def one(company_id: int) -> int:
+        return await _details_for_company(ctx, company_id, by_company[company_id])
+
+    pool: WorkPool[int, int] = WorkPool(list(by_company), one, concurrency=ctx.concurrency, can_start=ctx.can_start)
+    try:
+        await pool.run()
+    finally:
+        ctx.stats.details_done += sum(pool.results)
+        ctx.stats.errors += pool.errors
+
+
+async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: list[JobRow]) -> int:
+    company = ctx.repo.get_company(company_id)
+    adapter = ctx.adapter(company.ats_type) if company else None
+    if company is None or adapter is None or company.status not in (STATUS_WORKING, STATUS_NEEDS_REVIEW):
+        for job in jobs:
+            _fail(job)
+        return 0
+    source, done = company.to_source(), 0
+    for job in jobs:
+        if not ctx.can_start():
+            break
+        listing = recall_listing(company_id, job.job_id) or job.to_listing()
+        refined, text, transient = await fetch_text(adapter, ctx.fetcher, source, listing)
+        if transient:
+            break
+        if text is None:
+            _fail(job)
+            continue
+        facts = extract_job_facts(refined, text)
+        decision = decide(refined, facts, ctx.settings, job.company_baseline_at)
+        wants_ai = assign_ai_state(facts, decision, ctx.ai_enabled)
+        now = utcnow()
+        with ctx.repo.transaction():
+            ctx.repo.set_job_facts(job.id, facts, now, ai_state=facts.ai_state, description=text, details_fetched=True)
+            ctx.repo.set_job_decision(job.id, decision, now)
+        forget_listing(company_id, job.job_id)
+        done += 1
+        if wants_ai and ctx.ai_queue is not None:
+            ctx.ai_queue.notify()
+    return done
+
+
+async def check_liveness(ctx: BackgroundContext) -> None:
+    """Re-check the own page of shown jobs from paged sources. Gone means closed. Adapters without the
+    optional hook check_open(fetcher, source, listing) -> bool | None are skipped (their closures come from
+    the daily sweep)."""
+    now = utcnow()
+    due = ctx.repo.jobs_due_liveness(now, limit=LIVENESS_BATCH)
+    skipped: list[int] = []
+    by_company: dict[int, list[JobRow]] = {}
+    companies: dict[int, CompanyRow | None] = {}
+    for job in due:
+        if job.company_id not in companies:
+            companies[job.company_id] = ctx.repo.get_company(job.company_id)
+        company = companies[job.company_id]
+        adapter = ctx.adapter(company.ats_type) if company else None
+        if adapter is None or adapter.whole_list or getattr(adapter, "check_open", None) is None:
+            skipped.append(job.id)   # recorded so these jobs do not crowd out the checkable ones next time
+        else:
+            by_company.setdefault(job.company_id, []).append(job)
+    if skipped:
+        ctx.repo.mark_jobs_checked(skipped, now)
+
+    async def one(company_id: int) -> int:
+        company = companies[company_id]
+        assert company is not None
+        return await _liveness_for_company(ctx, company, by_company[company_id])
+
+    pool: WorkPool[int, int] = WorkPool(list(by_company), one, concurrency=ctx.concurrency, can_start=ctx.can_start)
+    try:
+        await pool.run()
+    finally:
+        ctx.stats.closed += sum(pool.results)
+        ctx.stats.errors += pool.errors
+
+
+async def _liveness_for_company(ctx: BackgroundContext, company: CompanyRow, jobs: list[JobRow]) -> int:
+    adapter = ctx.adapter(company.ats_type)
+    check_open = getattr(adapter, "check_open", None)
+    if check_open is None:
+        return 0
+    source, closed = company.to_source(), 0
+    for job in jobs:
+        if not ctx.can_start():
+            break
+        listing = recall_listing(company.id, job.job_id) or job.to_listing()
+        try:
+            alive = await check_open(ctx.fetcher, source, listing)
+        except (RateLimitedError, ServerError, NetworkError):
+            break
+        except (FetchError, ParseError, NotImplementedError) as exc:
+            log.info("%s: liveness check of %s failed: %s", company.name, job.job_id, getattr(exc, "reason", exc))
+            continue
+        now = utcnow()
+        if alive is False:
+            closed += ctx.repo.close_jobs(company.id, [job.job_id], now)
+        ctx.repo.mark_jobs_checked([job.id], now)
+        ctx.stats.liveness_checked += 1
+    return closed
+
+
+def purge_closed(ctx: BackgroundContext) -> None:
+    """Delete jobs closed for longer than the retention period, at most about once a day."""
+    now = utcnow()
+    last = parse_ts(ctx.repo.get_setting(PURGE_KEY))
+    if last is not None and now - last < PURGE_EVERY:
+        return
+    ctx.stats.purged = ctx.repo.purge_closed_older_than(ctx.retention_days, now)
+    ctx.repo.set_setting(PURGE_KEY, ts(now), now)
+    log.info("retention purge: %s", ctx.stats.purged)

@@ -1,0 +1,44 @@
+name,website,source_url,rank_or_note,extra
+AdMob,https://admob.com,https://sequoiacap.com/companies/admob,Partnered 2006; Acquired 2010,founded=2006;sector=GTM;status=acquired;reason=Acquired 2010
+Armis,https://armis.com,https://sequoiacap.com/companies/armis-security,Partnered 2015; Acquired 2020,founded=2015;sector=Security;status=acquired;reason=Acquired 2020
+Atari,https://atari.com,https://sequoiacap.com/companies/atari,Partnered 1975; IPO 2003; Acquired 1976,founded=1972;sector=Consumer;status=public (IPO);reason=Acquired 1976
+Bridge,https://bridge.xyz,https://sequoiacap.com/companies/bridge,Partnered 2023; Acquired 2024,founded=2022;sector=Crypto;status=acquired;reason=Acquired 2024
+Clever,https://clever.com,https://sequoiacap.com/companies/clever,Partnered 2013; Acquired 2021,founded=2012;sector=Security;status=acquired;reason=Acquired 2021
+Deno,https://deno.land,https://sequoiacap.com/companies/deno,Partnered 2022; Acquired 2026,founded=2021;sector=Developer Tools;status=acquired;reason=Acquired 2026
+Drift,https://drift.com,https://sequoiacap.com/companies/drift,Partnered 2017; Acquired 2021,founded=2014;sector=GTM;status=acquired;reason=Acquired 2021
+Evernote,https://evernote.com,https://sequoiacap.com/companies/evernote,Partnered 2010; Acquired 2023,founded=2007;sector=Productivity;status=acquired;reason=Acquired 2023
+Firetiger,https://firetiger.com,https://sequoiacap.com/companies/firetiger,Partnered 2025; Acquired 2026,founded=2025;sector=AI;status=acquired;reason=Acquired 2026
+GitHub,https://github.com,https://sequoiacap.com/companies/github,Partnered 2015; Acquired 2018,founded=2008;sector=Developer Tools;status=acquired;reason=Acquired 2018
+Instagram,https://instagram.com,https://sequoiacap.com/companies/instagram,Partnered 2012; Acquired 2012,founded=2010;sector=Consumer;status=acquired;reason=Acquired 2012
+Jasper,https://jasper.com,https://sequoiacap.com/companies/jasper,Partnered 2005; Acquired 2016,founded=2004;sector=Infrastructure;status=acquired;reason=Acquired 2016
+Jive Software,https://jivesoftware.com,https://sequoiacap.com/companies/jive-software,Partnered 2007; IPO 2011; Acquired 2017,founded=2001;sector=Productivity;status=public (IPO);reason=Acquired 2017
+KAYAK,https://kayak.com,https://sequoiacap.com/companies/kayak,Partnered 2005; IPO 2012; Acquired 2013,founded=2004;sector=Consumer;status=public (IPO);reason=Acquired 2013
+Kumo,https://kumo.ai,https://sequoiacap.com/companies/kumo,Partnered 2021; Acquired 2026,founded=2021;sector=AI|Data & Analytics;status=acquired;reason=Acquired 2026
+LinkExchange,https://microsoft.com,https://sequoiacap.com/companies/linkexchange,Partnered 1997; Acquired 1998,founded=1996;sector=GTM|Marketplace;status=acquired;reason=Acquired 1998
+Loom,https://loom.com,https://sequoiacap.com/companies/loom,Partnered 2019; Acquired 2023,founded=2016;sector=Productivity;status=acquired;reason=Acquired 2023
+Meraki,https://meraki.com,https://sequoiacap.com/companies/meraki,Partnered 2006; Acquired 2012,founded=2006;sector=Infrastructure;status=acquired;reason=Acquired 2012
+Moovit,https://moovit.com,https://sequoiacap.com/companies/moovit,Partnered 2013; Acquired 2020,founded=2012;sector=Consumer;status=acquired;reason=Acquired 2020
+Mos,https://mos.com,https://sequoiacap.com/companies/mos,Partnered 2020; Acquired 2025,founded=2017;sector=Consumer|Fintech;status=acquired;reason=Acquired 2025
+Neeva,https://neeva.co,https://sequoiacap.com/companies/neeva,Partnered 2019; Acquired 2023,founded=2019;sector=AI;status=acquired;reason=Acquired 2023
+nxyz,https://n.xyz,https://sequoiacap.com/companies/nxyz,Partnered 2022; Acquired 2023,founded=2022;sector=Crypto;status=acquired;reason=Acquired 2023
+OpenDNS,https://opendns.com,https://sequoiacap.com/companies/opendns,Partnered 2009; Acquired 2015,founded=2006;sector=Infrastructure|Security;status=acquired;reason=Acquired 2015
+PayPal,https://paypal.com,https://sequoiacap.com/companies/paypal,Partnered 1999; IPO 2002; Acquired 2002,founded=1999;sector=Consumer|Fintech;status=public (IPO);reason=Acquired 2002
+Pierre,https://pierre.computer,https://sequoiacap.com/companies/pierre,Partnered 2024; Acquired 2026,founded=2023;sector=AI;status=acquired;reason=Acquired 2026
+PlanGrid,https://plangrid.com,https://sequoiacap.com/companies/plangrid,Partnered 2014; Acquired 2018,founded=2011;sector=Productivity;status=acquired;reason=Acquired 2018
+Qualtrics,https://qualtrics.com,https://sequoiacap.com/companies/qualtrics,Partnered 2012; IPO 2021; Acquired 2018,founded=2002;sector=GTM;status=public (IPO);reason=Acquired 2018
+Quantenna,https://domain.com,https://sequoiacap.com/companies/quantenna,Partnered 2006; IPO 2016; Acquired 2019,founded=2006;sector=Hardware;status=public (IPO);reason=Acquired 2019
+Quilt,https://quilt.app,https://sequoiacap.com/companies/quilt,Partnered 2023; Acquired 2025,founded=2023;sector=AI|GTM;status=acquired;reason=Acquired 2025
+Robust Intelligence,https://robustintelligence.com,https://sequoiacap.com/companies/robust-intelligence,Partnered 2019; Acquired 2024,founded=2019;sector=AI;status=acquired;reason=Acquired 2024
+Stainless,https://stainlessapi.com,https://sequoiacap.com/companies/stainless,Partnered 2022; Acquired 2026,founded=2021;sector=Developer Tools;status=acquired;reason=Acquired 2026
+Statsig,https://statsig.com,https://sequoiacap.com/companies/statsig,Partnered 2021; Acquired 2025,founded=2021;sector=Statsig|Data & Analytics;status=acquired;reason=Acquired 2025
+ThousandEyes,https://thousandeyes.com,https://sequoiacap.com/companies/thousandeyes,Partnered 2011; Acquired 2020,founded=2010;sector=Security;status=acquired;reason=Acquired 2020
+Tola,https://usetola.com,https://sequoiacap.com/companies/tola,Partnered 2022; Acquired 2025,founded=2022;sector=Fintech;status=acquired;reason=Acquired 2025
+Trulia,https://trulia.com,https://sequoiacap.com/companies/trulia,Partnered 2007; IPO 2012; Acquired 2014,founded=2005;sector=Consumer|Marketplace;status=public (IPO);reason=Acquired 2014
+Tumblr,https://tumblr.com,https://sequoiacap.com/companies/tumblr,Partnered 2010; Acquired 2013,founded=2007;sector=Consumer;status=acquired;reason=Acquired 2013
+WhatsApp,https://whatsapp.com,https://sequoiacap.com/companies/whatsapp,Partnered 2011; Acquired 2014,founded=2009;sector=Consumer;status=acquired;reason=Acquired 2014
+Wiz,https://wiz.io,https://sequoiacap.com/companies/wiz,Partnered 2020; Acquired 2026,founded=2020;sector=Security;status=acquired;reason=Acquired 2026
+X,https://x.com,https://sequoiacap.com/companies/x,Partnered 2022; Acquired 2025,founded=2006;sector=Consumer;status=acquired;reason=Acquired 2025
+xAI,https://x.ai,https://sequoiacap.com/companies/xai,Partnered 2024; Acquired 2026,founded=2023;sector=AI;status=acquired;reason=Acquired 2026
+Xoom,https://xoom.com,https://sequoiacap.com/companies/xoom,Partnered 2003; IPO 2013; Acquired 2015,founded=2001;sector=Consumer|Fintech;status=public (IPO);reason=Acquired 2015
+YouTube,https://youtube.com,https://sequoiacap.com/companies/youtube,Partnered 2005; Acquired 2006,founded=2005;sector=Consumer;status=acquired;reason=Acquired 2006
+Zappos,https://zappos.com,https://sequoiacap.com/companies/zappos,Partnered 2004; Acquired 2009,founded=1999;sector=Consumer;status=acquired;reason=Acquired 2009

@@ -310,7 +310,10 @@ async function loadFeed() {
   if (data) {
     applyFeedPayload(data, true);
     refreshFilterOptions();
-    writeFilters(feed.savedFilters || {});
+    if (!feed.filtersRestored) {
+      writeFilters(feed.savedFilters || {});
+      feed.filtersRestored = true;
+    }
   }
   feed.lastCheck = new Date();
   renderFeed();
@@ -641,7 +644,6 @@ function renderCoverage(h) {
   simpleRows(document.querySelector("#h-family tbody"), Object.keys(fam).sort(),
     [(f) => f || "(none)", (f) => fam[f].total, ...statuses.map((s) => (f) => fam[f][s] || 0)]);
   const t = h.summary;
-  document.getElementById("h-status").caption?.remove();
   document.getElementById("h-ccount").textContent =
     t.companies_total + " companies, " + t.companies_enabled + " enabled";
 }
