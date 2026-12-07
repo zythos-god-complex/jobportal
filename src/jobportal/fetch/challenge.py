@@ -26,9 +26,12 @@ def find_challenge_marker(body: bytes) -> str | None:
 
 
 def looks_like_html(headers: Mapping[str, str], body: bytes) -> bool:
+    first = body.lstrip(b"\xef\xbb\xbf \t\r\n")[:1]
+    if first in (b"{", b"["):
+        return False  # a JSON body served with a wrong Content-Type is still JSON
     if "text/html" in headers.get("content-type", "").lower():
         return True
-    return body.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"<"
+    return first == b"<"
 
 
 def detect_block(status: int, headers: Mapping[str, str], body: bytes, *, expect_json: bool = False) -> str | None:

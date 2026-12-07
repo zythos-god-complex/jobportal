@@ -44,6 +44,7 @@ HEADER_REQUEST_MARGIN = 0.02  # ... or remaining daily requests fall below this 
 EXPECTED_OUTPUT_TOKENS = 500  # reserved in the local pacer on top of the estimated input
 CHARS_PER_TOKEN = 3
 SERVER_FAILURES_TO_TRIP = 3
+NETWORK_PAUSE_SECONDS = 45.0
 UNHEALTHY_5XX_SECONDS = 30 * 60
 DEFAULT_COOLDOWN_SECONDS = 60.0
 REDACTED = "[REDACTED]"
@@ -329,10 +330,16 @@ class AIChain:
             )
         except httpx.HTTPError as exc:
             self._release(entry, item)
-            self._record_server_failure(entry, f"network error: {type(exc).__name__}: {exc}")
+            # Transport trouble (offline, DNS, timeout) says nothing about the provider: pause briefly, do not
+            # count it towards the "three 5xx in a row" trip.
+            self._paced_until[entry.key] = max(self._paced_until.get(entry.key, 0.0), self._clock() + NETWORK_PAUSE_SECONDS)
+            st.last_error = self._redact(f"network error: {type(exc).__name__}: {exc}")[:300]
+            self._save(st)
             return _Attempt("failed")
         now = self._clock()
         status = resp.status_code
+        if status < 500:
+            st.consecutive_5xx = 0      # "in a row": any non-5xx answer breaks the streak
         if status == 429:
             self._release(entry, item)
             wait = parse_duration(resp.headers.get("retry-after"))

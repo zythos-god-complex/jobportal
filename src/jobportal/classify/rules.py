@@ -7,6 +7,7 @@ Pure functions, deterministic, no I/O.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -150,18 +151,44 @@ def _degree_alternatives(text: str) -> bool:
     return levels >= 2 and bool(P.OR_WORD.search(text)) and len(P.NUMBER_TOKEN.findall(text)) >= 2
 
 
+_REQ_WORD = re.compile(r"\b(?:required|requires?|must|minimum|at\s+least|mandatory)\b", re.I)
+
+
+def _figure_preference(m: re.Match[str], text: str) -> str:
+    """Decide whether one years figure is preferred, using only its own clause (split at ';') instead of the
+    whole sentence: "5+ years required; 8+ years preferred" keeps the 5."""
+    start = text.rfind(";", 0, m.start()) + 1
+    end = text.find(";", m.end())
+    end = len(text) if end < 0 else end
+    clause = text[start:end]
+    before = text[max(start, m.start() - 30):m.start()]
+    soft = P.PREF_RE.search(clause) is not None or P.IDEALLY_RE.search(before) is not None
+    if not soft:
+        return "required"
+    if _REQ_WORD.search(clause):
+        return "mixed"
+    return "preferred"
+
+
 def _apply_years(facts: Facts, sents: list[Sentence], unsure: set[str]) -> None:
     figures: list[tuple[int, int | None]] = []
     evidence: list[str] = []
     degree_dependent = False
     for s in sents:
-        if s.section == "preferred" or P.PREF_RE.search(s.text):
+        if s.section == "preferred":
             continue
+        has_pref = P.PREF_RE.search(s.text) is not None
         used = False
         for m in P.YEARS_RE.finditer(s.text):
             fig = _year_figure(m)
             if fig is None or not _years_context_ok(m, s.text, s.section):
                 continue
+            if has_pref or P.IDEALLY_RE.search(s.text):
+                verdict = _figure_preference(m, s.text)
+                if verdict == "preferred":
+                    continue
+                if verdict == "mixed":
+                    unsure.update(("min_years", "max_years"))
             figures.append(fig)
             used = True
         if used:
@@ -216,6 +243,14 @@ def _apply_sponsorship(facts: Facts, sents: list[Sentence], unsure: set[str]) ->
 # Citizenship and US person
 # --------------------------------------------------------------------------------------
 
+_NEGATION_BEFORE = re.compile(r"(?:\b(?:no|not|non|without|neither|nor|never)\b|n't\b)[^.;,]{0,25}$", re.I)
+
+
+def _negated_before(low: str, pos: int) -> bool:
+    """True when a negation word sits in the ~30 characters before a match ("do not need to be a U.S. citizen")."""
+    return _NEGATION_BEFORE.search(low[max(0, pos - 30):pos]) is not None
+
+
 def _apply_citizenship(facts: Facts, sents: list[Sentence], unsure: set[str]) -> None:
     citizen_ev: str | None = None
     person_ev: str | None = None
@@ -233,7 +268,8 @@ def _apply_citizenship(facts: Facts, sents: list[Sentence], unsure: set[str]) ->
             continue
         hedge = P.HEDGE_RE.search(low) is not None
         skip = (s.section == "preferred" or P.PREF_RE.search(low) is not None
-                or P.NEG_REQ_RE.search(low) is not None)
+                or P.NEG_REQ_RE.search(low) is not None
+                or (us_citizen is not None and _negated_before(low, us_citizen.start())))
         cue = P.LEGAL_CUE_RE.search(low) is not None
         if person_alt or person_term:
             if hedge:
@@ -281,12 +317,18 @@ def _apply_clearance(facts: Facts, sents: list[Sentence], unsure: set[str]) -> N
         if not P.CLEARANCE_TRIGGER.search(low) or P.CLEARANCE_NON_SECURITY.search(low):
             continue
         if P.CLEARANCE_NEG.search(low):
+            if P.CLEARANCE_NEG_BUT.search(low):
+                levels.setdefault("required", s.text)      # "without an active clearance will not be considered"
             continue
         if P.HEDGE_RE.search(low):
             ambiguous = True
             continue
-        preferred = s.section == "preferred" or P.PREF_RE.search(low) is not None
-        must = P.CLEARANCE_MUST.search(P.NOT_REQUIRED.sub(" ", low)) is not None
+        stripped = P.NOT_REQUIRED.sub(" ", low)
+        must = P.CLEARANCE_MUST.search(stripped) is not None
+        if stripped != low and not must:
+            continue                                        # "a clearance is not a requirement / isn't mandatory"
+        preferred = (s.section == "preferred" or P.PREF_RE.search(low) is not None
+                     or P.IDEALLY_RE.search(low) is not None)
         if preferred and must:
             ambiguous = True
         elif preferred:

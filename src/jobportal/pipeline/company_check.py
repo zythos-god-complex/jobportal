@@ -248,7 +248,8 @@ class _CompanyCheck:
         pending = set() if self.baselining else get_rescreen(self.repo, c.id)
         # Baselines, sweeps and rescreens need the whole list; plain live checks may stop at seen jobs.
         wide = self.full_listing or self.baselining or (bool(pending) and not self.adapter.whole_list)
-        use_validators = not (self.full_listing or self.baselining or pending)
+        # A 304 would skip closure, so never send validators while an open job already has a miss to confirm.
+        use_validators = not (self.full_listing or self.baselining or pending or self.repo.has_missed_open(c.id))
         seen = self.repo.get_seen_ids(c.id)
         try:
             res = await self.adapter.list_jobs(

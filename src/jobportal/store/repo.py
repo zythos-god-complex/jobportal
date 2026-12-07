@@ -809,6 +809,12 @@ class Repository:
         row = self._row("SELECT COUNT(*) FROM seen_jobs WHERE company_id = ? AND state = 'open'", (company_id,))
         return int(row[0]) if row else 0
 
+    def has_missed_open(self, company_id: int) -> bool:
+        """True when an open job was absent from the last complete listing (miss_count >= 1): the next check
+        must fetch the real list (no validators), or a 304 would leave the two-miss closure rule stuck."""
+        return self._row("SELECT 1 FROM seen_jobs WHERE company_id = ? AND state = 'open' AND miss_count >= 1 "
+                         "LIMIT 1", (company_id,)) is not None
+
     def record_seen(self, company_id: int, listings: Iterable[JobListing], now: datetime, *, baseline: bool,
                     group_keys: Mapping[str, str] | None = None) -> SeenResult:
         """Record every listed job as seen. Existing ones get last_seen_at, miss_count 0, new title; closed ones
@@ -1057,10 +1063,13 @@ class Repository:
             params.append(company_id)
         return [JobRow.from_row(r, with_description) for r in self._rows(sql, params)]
 
-    def jobs_awaiting_details(self, limit: int = 200) -> list[JobRow]:
-        """Shown (provisional) open jobs whose description has not been fetched yet, newest first."""
-        rows = self._rows(queries.JOB_SELECT + " WHERE j.state = 'open' AND j.shown = 1 AND j.details_fetched = 0 "
-                          "ORDER BY j.first_seen_at DESC, j.id DESC LIMIT ?", (limit,))
+    def jobs_awaiting_details(self, limit: int = 200, exclude_ids: Iterable[int] = ()) -> list[JobRow]:
+        """Shown (provisional) open jobs whose description has not been fetched yet, newest first.
+        exclude_ids (job primary keys, e.g. ones given up on) are left out so they cannot use up the limit."""
+        excl = list(exclude_ids)[:500]
+        extra = f" AND j.id NOT IN ({','.join('?' * len(excl))})" if excl else ""
+        rows = self._rows(queries.JOB_SELECT + " WHERE j.state = 'open' AND j.shown = 1 AND j.details_fetched = 0"
+                          + extra + " ORDER BY j.first_seen_at DESC, j.id DESC LIMIT ?", (*excl, limit))
         return [JobRow.from_row(r, False) for r in rows]
 
     def ai_queue(self, limit: int = 50) -> list[JobRow]:

@@ -37,6 +37,7 @@ DEFAULT_USER_AGENT = "JobPortalLocal/1.0 (personal single-user job reader; check
 BACKOFF_SECONDS = (2.0, 8.0, 30.0)
 MAX_WAIT_SECONDS = 120.0  # cap for one Retry-After or Crawl-delay wait
 MAX_ROBOTS_REDIRECTS = 5
+MAX_REDIRECTS = 5
 
 
 def parse_retry_after(value: str | None) -> float | None:
@@ -146,17 +147,32 @@ class PoliteFetcher:
         host = urlsplit(url).hostname or ""
         send_headers = self._request_headers(headers, etag, last_modified, expect_json)
         backoffs = iter(BACKOFF_SECONDS)
+        hops = 0
         while True:
             resp = await self._send(method, url, params=params, json=json, headers=send_headers)
             reason = detect_block(resp.status, resp.headers, resp.content, expect_json=expect_json)
             if reason:
                 raise BlockedError(reason, url=url, status=resp.status)
+            target = self._redirect_target(method, url, resp)
+            if target is not None:
+                hops += 1
+                if hops > MAX_REDIRECTS:
+                    raise ServerError(f"too many redirects (> {MAX_REDIRECTS})", url=url, status=resp.status)
+                if resp.status in (301, 302, 303) and method not in ("GET", "HEAD"):
+                    method, json = "GET", None
+                url, params = target, None
+                await self._check_robots(url)  # every hop obeys robots.txt and uses its own host lane
+                host = urlsplit(url).hostname or ""
+                continue
             if resp.status != 429 and resp.status < 500:
                 return resp
             retry_after = parse_retry_after(resp.headers.get("retry-after"))
             if resp.status == 429:
                 self._limiter.penalize(host)
                 self._hosts[host]["rate_limited"] += 1
+            if retry_after is not None and retry_after > MAX_WAIT_SECONDS:
+                # The host asked for a longer pause than we hold a lane for: do not hit it again in-process.
+                self._raise_exhausted(resp, url, retry_after)
             delay = next(backoffs, None)
             if delay is None:
                 self._raise_exhausted(resp, url, retry_after)
@@ -164,6 +180,24 @@ class PoliteFetcher:
             self._limiter.defer(host, min(retry_after if retry_after is not None else delay, MAX_WAIT_SECONDS))
 
     # ---- internals --------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _redirect_target(method: str, url: str, resp: HttpResponse) -> str | None:
+        """Absolute http(s) URL to follow, or None. 307/308 only for GET/HEAD (a body cannot be replayed safely)."""
+        location = resp.headers.get("location")
+        if resp.status not in (301, 302, 303, 307, 308) or not location:
+            return None
+        if resp.status in (307, 308) and method not in ("GET", "HEAD"):
+            return None
+        try:
+            target = httpx.URL(url).join(location)
+        except httpx.InvalidURL:
+            return None
+        if target.scheme not in ("http", "https"):
+            return None
+        if httpx.URL(url).scheme == "https" and target.scheme == "http":
+            return None  # never downgrade
+        return str(target.copy_with(fragment=None))
 
     @staticmethod
     def _raise_exhausted(resp: HttpResponse, url: str, retry_after: float | None) -> None:
@@ -244,9 +278,10 @@ class PoliteFetcher:
                 location = resp.headers.get("location")
                 if not (300 <= resp.status < 400 and location):
                     break
-                url = str(httpx.URL(url).join(location))
-                if self._origin(url) != origin:
-                    return _RobotsEntry(None, retry_at, "redirected to another origin")
+                nxt = httpx.URL(url).join(location)
+                if nxt.scheme not in ("http", "https") or (nxt.scheme == "http" and httpx.URL(url).scheme == "https"):
+                    return _RobotsEntry(None, retry_at, "redirected to an insecure or unsupported URL")
+                url = str(nxt)  # RFC 9309 2.3.1.2: cross-host redirects are followed; the rules apply to this origin
             else:
                 return _RobotsEntry(None, retry_at, "too many redirects")
         except NetworkError as exc:

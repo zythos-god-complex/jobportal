@@ -145,6 +145,7 @@ class BackgroundContext:
 
 async def run_background(ctx: BackgroundContext) -> BackgroundStats:
     steps: tuple[tuple[str, Callable[[BackgroundContext], Awaitable[None]]], ...] = (
+        ("detect", detect_missing_ats),
         ("details", process_details_backlog),
         ("baselines", continue_baselines),
         ("sweeps", run_sweeps),
@@ -173,8 +174,9 @@ async def run_background(ctx: BackgroundContext) -> BackgroundStats:
 
 async def _check_many(ctx: BackgroundContext, rows: Sequence[CompanyRow], *, full_listing: bool) -> None:
     async def one(row: CompanyRow) -> CheckOutcome:
-        return await check_company(row, ctx.adapter(row.ats_type), ctx.fetcher, ctx.repo, ctx.settings, utcnow(),
-                                   ctx.ai_queue, full_listing=full_listing)
+        return await check_company(row, ctx.adapter(row.ats_type), ctx.fetcher, ctx.repo,
+                                   ctx.repo.get_filter_settings(), utcnow(), ctx.ai_queue,
+                                   full_listing=full_listing)
 
     pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(rows, one, concurrency=ctx.concurrency, can_start=ctx.can_start)
     try:
@@ -208,6 +210,30 @@ async def run_sweeps(ctx: BackgroundContext) -> None:
     await _check_many(ctx, due[:SWEEPS_PER_CYCLE], full_listing=True)
 
 
+DETECTIONS_PER_CYCLE = 50
+
+
+async def detect_missing_ats(ctx: BackgroundContext) -> None:
+    """Rows added to the CSV without an ats_type: recognise the ATS from the careers or website URL (a URL
+    fingerprint, no network), store it, and record the evidence. Rows that are not recognised are retried
+    weekly and stay needs_review ("ATS not detected yet")."""
+    from jobportal.adapters import detect_family
+    now = utcnow()
+    for row in ctx.repo.companies_needing_detection(now, limit=DETECTIONS_PER_CYCLE):
+        ctx.repo.mark_probed(row.id, now)
+        for url in (row.careers_url, row.website):
+            found = detect_family(url) if url else None
+            if found is None:
+                continue
+            family, ats_id = found
+            ctx.repo.set_company_ats(row.id, family, ats_id, now, status=STATUS_WORKING, status_reason="")
+            ctx.repo.add_evidence(row.id, now, page_url=url, ats_type=family, ats_id=ats_id, outcome="detected")
+            break
+        else:
+            ctx.repo.add_evidence(row.id, now, page_url=row.careers_url or row.website, outcome="not_detected",
+                                  probe_reason="no known ATS in the URL; set ats_type in companies.csv")
+
+
 async def reprobe_blocked(ctx: BackgroundContext) -> None:
     """One quiet attempt per day for each blocked company. A success returns it to working."""
     now = utcnow()
@@ -226,7 +252,8 @@ def _fail(job: JobRow) -> None:
 async def process_details_backlog(ctx: BackgroundContext) -> None:
     """Fetch descriptions for shown jobs that have none yet, read them, and decide again."""
     by_company: dict[int, list[JobRow]] = {}
-    for job in ctx.repo.jobs_awaiting_details(limit=DETAILS_BATCH):
+    abandoned = [pk for pk, n in _DETAIL_FAILURES.items() if n >= MAX_DETAIL_FAILURES]
+    for job in ctx.repo.jobs_awaiting_details(limit=DETAILS_BATCH, exclude_ids=abandoned):
         if _DETAIL_FAILURES.get(job.id, 0) < MAX_DETAIL_FAILURES:
             by_company.setdefault(job.company_id, []).append(job)
 
@@ -245,8 +272,7 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
     company = ctx.repo.get_company(company_id)
     adapter = ctx.adapter(company.ats_type) if company else None
     if company is None or adapter is None or company.status not in (STATUS_WORKING, STATUS_NEEDS_REVIEW):
-        for job in jobs:
-            _fail(job)
+        # Not the job's fault (blocked, unsupported, removed): skip without counting a failure.
         return 0
     source, done = company.to_source(), 0
     for job in jobs:
@@ -264,7 +290,7 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
             continue
         refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
-        decision = decide(refined, facts, ctx.settings, job.company_baseline_at)
+        decision = decide(refined, facts, ctx.repo.get_filter_settings(), job.company_baseline_at)
         wants_ai = assign_ai_state(facts, decision, ctx.ai_enabled)
         keyed = replace(refined, description=text)
         upsert = JobUpsert.from_pipeline(company_id, refined, decision, group_key(company.name, keyed),

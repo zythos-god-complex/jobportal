@@ -211,8 +211,8 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
     due.sort(key=lambda r: (r.id not in carried_prev, r.last_success_at or _EPOCH))
 
     async def check(row: CompanyRow) -> CheckOutcome:
-        return await check_company(row, adapter_for(row.ats_type, adapters), fetcher, repo, settings, utcnow(),
-                                   app.ai_queue)
+        return await check_company(row, adapter_for(row.ats_type, adapters), fetcher, repo, repo.get_filter_settings(),
+                                   utcnow(), app.ai_queue)
 
     pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
         due, check, concurrency=cfg.company_tasks, can_start=lambda: elapsed() < cfg.hard_deadline_s)

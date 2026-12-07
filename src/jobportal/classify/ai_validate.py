@@ -1,12 +1,13 @@
 """Validation of the model's JSON answer. Nothing leaves here that was not checked.
 
 Rules: valid JSON object; only requested fields are considered; each field is {"value", "evidence"};
-years are integers 0..30 with min <= max; enums are valid; every non-empty evidence quote must appear in the
+years are integers 0..30 with min <= max; enums are valid; every non-null value needs an evidence quote (>= 12 chars, 2 words) that must appear in the
 excerpt that was sent (whitespace-normalised substring). A field that fails is dropped, never repaired.
 """
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +16,8 @@ from jobportal.models import EMPLOYMENT_TYPES, WORKPLACES
 
 MAX_YEARS = 30
 MAX_EVIDENCE_CHARS = 300
+MIN_EVIDENCE_CHARS = 12
+MIN_EVIDENCE_WORDS = 2
 
 _ENUMS: dict[str, tuple[str, ...]] = {
     "sponsorship": SPONSORSHIP,
@@ -24,8 +27,18 @@ _ENUMS: dict[str, tuple[str, ...]] = {
 }
 _BOOLS = ("citizen_only", "us_person_only")
 _YEARS = ("min_years", "max_years")
-# Values that state "nothing found"; their evidence may legitimately be empty.
-_ABSENCE: dict[str, Any] = {"sponsorship": "not_mentioned", "clearance": "none", "citizen_only": False, "us_person_only": False}
+_NUMBER_WORDS = {
+    0: ("zero", "no"), 1: ("one", "a", "an"), 2: ("two",), 3: ("three",), 4: ("four",), 5: ("five",), 6: ("six",),
+    7: ("seven",), 8: ("eight",), 9: ("nine",), 10: ("ten",), 11: ("eleven",), 12: ("twelve",), 15: ("fifteen",),
+    20: ("twenty",),
+}
+
+
+def _number_in_evidence(value: int, evidence: str) -> bool:
+    low = evidence.lower()
+    if re.search(rf"(?<![\d.]){value}(?![\d])", low):
+        return True
+    return any(re.search(rf"\b{w}\b", low) for w in _NUMBER_WORDS.get(value, ()))
 
 
 @dataclass
@@ -102,12 +115,16 @@ def validate_answer(raw: str, excerpt: str, requested: list[str]) -> ValidationR
         if len(evidence) > MAX_EVIDENCE_CHARS:
             result.problems.append(f"{name}: evidence too long")
             continue
-        if evidence:
-            if evidence not in haystack:
-                result.problems.append(f"{name}: evidence quote not found in the excerpt")
-                continue
-        elif name not in _ABSENCE or value != _ABSENCE[name]:
-            result.problems.append(f"{name}: evidence missing")
+        # Every non-null value needs a real quote: the excerpt holds only trigger sentences, so "nothing stated"
+        # without a quote is not accepted either.
+        if len(evidence) < MIN_EVIDENCE_CHARS or len(evidence.split()) < MIN_EVIDENCE_WORDS:
+            result.problems.append(f"{name}: evidence missing or too short")
+            continue
+        if evidence not in haystack:
+            result.problems.append(f"{name}: evidence quote not found in the excerpt")
+            continue
+        if name in _YEARS and not _number_in_evidence(value, evidence):
+            result.problems.append(f"{name}: evidence does not contain the number {value}")
             continue
         result.values[name] = {"value": value, "evidence": evidence}
 

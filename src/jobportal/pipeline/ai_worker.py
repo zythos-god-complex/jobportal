@@ -201,11 +201,11 @@ class AIWorker:
             if self._deferred:
                 return max(min(self._deferred.values()) - now, MIN_RETRY_S)
             return None
-        settings = self.repo.get_filter_settings()
         for job in jobs:
             if self._stop.is_set():
                 return 0.0
-            pause = await self._process(job, settings)
+            # Read per job so a Settings save during the drain applies to the very next decision.
+            pause = await self._process(job, self.repo.get_filter_settings())
             if pause is not None:
                 return pause.seconds
             await asyncio.sleep(0)

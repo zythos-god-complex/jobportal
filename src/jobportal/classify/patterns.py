@@ -49,8 +49,11 @@ REQ_HEADING = re.compile(
 # Wording that makes a sentence "preferred" rather than required.
 PREF_RE = re.compile(
     r"\b(?:preferred|prefer|nice[\s-]to[\s-]have|bonus|a\s+plus|(?:is|are)\s+(?:also\s+)?(?:a\s+)?plus|"
-    r"desirable|desired|advantageous|an\s+advantage|beneficial|ideal(?:ly)?|helpful|extra\s+credit|"
+    r"desirable|desired|advantageous|an\s+advantage|beneficial|helpful|extra\s+credit|"
     r"good\s+to\s+have)\b", _I)
+
+# "ideally" only softens what follows it; "ideal candidate" introduces requirements, so neither is in PREF_RE.
+IDEALLY_RE = re.compile(r"\bideally\b", _I)
 
 # --------------------------------------------------------------------------------------
 # Numbers
@@ -128,8 +131,10 @@ EEO_RE = re.compile(
     r"protected\s+(?:class|status|veteran)|irrespective|national\s+origin|eeo|affirmative\s+action|"
     r"citizenship\s+status)\b", _I)
 NEG_REQ_RE = re.compile(
-    r"\b(?:not|no|n't)\s+(?:be\s+)?(?:(?:a|an|the)\s+)?(?:required|requirement|necessary|needed|mandatory)\b|"
-    r"\b(?:does|do)(?:\s+not|n't)\s+require\b|\bneed\s+not\b|\bnot\s+(?:a\s+)?(?:requirement|prerequisite)\b",
+    r"(?:\b(?:not|no)|n't)\s+(?:be\s+)?(?:(?:a|an|the)\s+)?(?:required|requirement|necessary|needed|mandatory)\b|"
+    r"\b(?:does|do)(?:\s+not|n't)\s+(?:require|need)\b|\bneed\s+not\b|\bnot\s+(?:a\s+)?(?:requirement|prerequisite)\b|"
+    r"\b(?:no|without)\s+(?:[\w.]+\s+){0,3}(?:citizenship|clearance)\b|"
+    r"(?:\bnot|\bnon[\s-]|n't)\s*(?:an?\s+)?(?:(?:u\.?s\.?a?\.?|united\s+states|american)\s+)?citizens?\b",
     _I)
 LEGAL_CUE_RE = re.compile(
     r"\b(?:must|required|requires?|requirement|mandatory|only|needs?|shall|eligib\w*|restricted|limited|"
@@ -189,7 +194,7 @@ WORKAUTH_CTX = re.compile(
 # --------------------------------------------------------------------------------------
 
 US_CITIZEN_RE = re.compile(
-    r"(?:\bu\.?s\.?a?\.?|\bunited\s+states(?:\s+of\s+america)?|\bamerican)\s+(?:citizens?|citizenship)\b|"
+    r"(?:(?<!non-)(?<!non )\bu\.?s\.?a?\.?|\bunited\s+states(?:\s+of\s+america)?|\bamerican)\s+(?:citizens?|citizenship)\b|"
     r"\bcitizens?\s+of\s+(?:the\s+)?(?:u\.?s\.?a?|united\s+states|america)\b", _I)
 BARE_CITIZEN_RE = re.compile(r"\bcitizens?\b|\bcitizenship\b", _I)
 US_PERSON_ALT_RE = re.compile(
@@ -224,7 +229,9 @@ CLEARANCE_NON_SECURITY = re.compile(
     r"clearances?\b|\bclearance\s+(?:sale|rack|items?)\b", _I)
 CLEARANCE_NEG = re.compile(
     r"\b(?:no|without)\s+(?:an?\s+|the\s+)?(?:active\s+|current\s+)?(?:security\s+)?clearance|"
-    r"\bclearance\s+(?:is\s+)?(?:not\s+(?:required|needed|necessary)|unnecessary)|"
+    r"\bclearances?\s+(?:(?:is|are)\s+)?(?:(?:not|n't)\s+(?:strictly\s+)?(?:a\s+|an\s+)?(?:required|requirement|needed|"
+    r"necessary|mandatory)|unnecessary)|\bclearances?(?:\s+(?:is|are))?n't\s+(?:a\s+)?(?:required|requirement|needed|"
+    r"necessary|mandatory)|"
     r"(?:does\s+not|doesn't|do\s+not|don't|not)\s+(?:require|need)\s+(?:an?\s+|any\s+)?(?:\w+\s+){0,2}?clearance",
     _I)
 CLEARANCE_REQ_CUE = re.compile(
@@ -232,7 +239,12 @@ CLEARANCE_REQ_CUE = re.compile(
     r"able\s+to|active|current|interim|valid|existing|hold(?:s|ing)?|possess\w*|maintain\w*|"
     r"in\s+good\s+standing|dod)\b", _I)
 CLEARANCE_MUST = re.compile(r"\b(?:must|mandatory|requires?|required)\b", _I)
-NOT_REQUIRED = re.compile(r"\bnot\s+(?:strictly\s+)?(?:required|necessary|mandatory|needed)\b", _I)
+NOT_REQUIRED = re.compile(
+    r"(?:\b(?:not|never)|n't)\s+(?:strictly\s+)?(?:an?\s+)?(?:required|requirement|necessary|mandatory|needed)\b", _I)
+# A "no/without clearance" sentence that goes on to make it a condition ("without clearance will not be considered").
+CLEARANCE_NEG_BUT = re.compile(
+    r"\b(?:will\s+not|won't|cannot|can't|can\s+not|not\s+be\s+(?:considered|eligible|hired)|not\s+eligible|"
+    r"ineligible|unable|unqualified|disqualif\w*|rejected)\b", _I)
 
 # --------------------------------------------------------------------------------------
 # Job type and workplace
@@ -296,10 +308,13 @@ TYPE_WHOLE = {k: re.compile(r"^(?:" + v + r")$", _I) for k, v in TYPE_TERMS.item
 # Title forms: "(Contract)", "- Part-Time", "Intern, Software Engineer", "(Remote)".
 TITLE_TYPE_DELIMITED = re.compile(
     r"(?:[(\[|,/\u2013\u2014-]\s*)(?P<t>full[\s-]?time|part[\s-]?time|contract(?:or)?|temporary|temp|"
-    r"intern(?:ship)?|co-?op|c2h|contract[\s-]to[\s-]hire|fixed[\s-]term)\b", _I)
+    r"intern(?:ship)?|co-?op|c2h|contract[\s-]to[\s-]hire|fixed[\s-]term)"
+    r"(?=\s*(?:[)\]|,/\u2013\u2014]|$)|\s+-\s)", _I)
 TITLE_INTERN = re.compile(r"\bintern(?:ship)?\b|\bco-?op\b", _I)
 TITLE_WORKPLACE = re.compile(
-    r"(?:^|[(\[|,/\u2013\u2014-]\s*)(?P<w>remote(?!\s+sensing)|hybrid|on[\s-]?site)\b", _I)
+    r"(?:^|[(\[|,/\u2013\u2014-]\s*)(?P<w>remote(?!\s+(?:sensing|patient|monitoring|access|desktop|support|control|diagnostics?|care|health|sensors?))"
+    r"|hybrid(?!\s+(?:cloud|multi|infrastructure|environments?|app|search|retrieval|models?|vehicles?|deployments?|"
+    r"networks?|identity|ai|quantum|integration|ci|systems?|architectures?|data|storage|clusters?))|on[\s-]?site)\b", _I)
 
 # "in-office 3 days a week" / "3 days per week in the office"
 OFFICE_DAYS_FWD = re.compile(
