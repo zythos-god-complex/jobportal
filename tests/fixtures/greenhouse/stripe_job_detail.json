@@ -1,0 +1,50 @@
+{
+ "absolute_url": "https://stripe.com/jobs/search?gh_jid=8411021",
+ "data_compliance": [
+  {
+   "type": "gdpr",
+   "requires_consent": false,
+   "requires_processing_consent": false,
+   "requires_retention_consent": false,
+   "retention_period": null,
+   "demographic_data_consent_applies": false
+  }
+ ],
+ "internal_job_id": 3546875,
+ "location": {
+  "name": "Dublin"
+ },
+ "metadata": null,
+ "id": 8411021,
+ "updated_at": "2026-11-23T09:37:30-05:00",
+ "requisition_id": "See Opening ID",
+ "title": "Account Executive, Commercial Scaled Grower",
+ "company_name": "Stripe",
+ "first_published": "2026-11-23T05:29:30-05:00",
+ "language": "en",
+ "application_deadline": null,
+ "content": "&lt;h2&gt;&lt;strong&gt;Who we are&lt;/strong&gt;&lt;/h2&gt;\n&lt;h3&gt;&lt;strong&gt;About Stripe&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies—from the world’s largest enterprises to the most ambitious startups—use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone’s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;About the team&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;The Velocity team is a highly consultative sales team that is responsible for the growth of Stripe’s SMB customers within the region. We work with the most ambitious and fastest growing companies - Stripe’s payments and financial infrastructure unlocks new revenue streams and growth opportunities for their businesses.&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;What you’ll do&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;As an Account Executive, you’ll own the full sales cycle, from prospecting and closing to managing existing relationships and identifying new opportunities to expand Stripe’s footprint within existing accounts. Specifically, we’re looking for someone who can execute on sales strategies, engage with internal and external stakeholders, align on technical and business requirements with product teams, build value in competitive situations, lead commercial negotiations, and close deals.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Responsibilities&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Work with existing Commercial Stripe customers to develop and execute long-term sales&lt;br&gt;strategies to expand Stripe’s revenue&lt;br&gt;Own the full sales cycle, from business case development, deal structuring and negotiating, to&lt;br&gt;close and activation&lt;/li&gt;\n&lt;li&gt;Own a named account list and develop account plans for winning and expanding business with&lt;br&gt;high growth technology companies&lt;/li&gt;\n&lt;li&gt;Develop outbound strategies to create and nurture opportunities&lt;/li&gt;\n&lt;li&gt;Drive deal strategy and commercial negotiations for large, complex renewals&lt;/li&gt;\n&lt;li&gt;Develop relationships with executive stakeholders within your book of business&lt;/li&gt;\n&lt;li&gt;Be responsible for account mapping and coordinating eﬀective meetings with the appropriate&lt;br&gt;external stakeholders expanding the customer relationship&lt;/li&gt;\n&lt;li&gt;Lead and contribute to team projects to develop and refine our sales process and help shape the&lt;br&gt;Stripe sales culture&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;&lt;strong&gt;Who you are&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;We’re looking for someone who meets the minimum requirements to be considered for the role. If you meet these requirements, you are encouraged to apply. The preferred qualifications are a bonus, not a requirement.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Minimum requirements&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;2+ year of sales experience, preferably selling a highly technical product, with a track record of top performance&lt;/li&gt;\n&lt;li&gt;Ability to understand technical requirements and craft solutions across multiple products&lt;/li&gt;\n&lt;li&gt;",
+ "departments": [
+  {
+   "id": 81431,
+   "name": "1185 Account Executives (EMEA)",
+   "child_ids": [],
+   "parent_id": 81962
+  }
+ ],
+ "offices": [
+  {
+   "id": 87011,
+   "name": "Ireland Locations",
+   "location": null,
+   "child_ids": [
+    80459,
+    80460
+   ],
+   "parent_id": 17446
+  }
+ ],
+ "ai_disclaimer": null,
+ "include_ai_disclaimer": false,
+ "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8411021/ai_opt_out"
+}

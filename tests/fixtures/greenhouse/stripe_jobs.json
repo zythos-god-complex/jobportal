@@ -1,0 +1,222 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8332467",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3601697,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "metadata": null,
+   "id": 8332467,
+   "updated_at": "2026-11-19T12:12:30-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-11-06T10:32:55-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8138044",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3522152,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "metadata": null,
+   "id": 8138044,
+   "updated_at": "2026-11-19T12:12:23-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-09-18T13:27:51-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8441541",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3649366,
+   "location": {
+    "name": "Singapore"
+   },
+   "metadata": null,
+   "id": 8441541,
+   "updated_at": "2026-12-06T20:56:29-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, China (Grower)",
+   "company_name": "Stripe",
+   "first_published": "2026-12-06T19:17:18-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8411021",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "internal_job_id": 3546875,
+   "location": {
+    "name": "Dublin"
+   },
+   "metadata": null,
+   "id": 8411021,
+   "updated_at": "2026-11-23T09:37:30-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Commercial Scaled Grower",
+   "company_name": "Stripe",
+   "first_published": "2026-11-23T05:29:30-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8201690",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3549665,
+   "location": {
+    "name": "Dublin or Germany (Berlin or Remote)"
+   },
+   "metadata": null,
+   "id": 8201690,
+   "updated_at": "2026-12-01T09:38:48-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, DACH, Commercial (Existing Business)",
+   "company_name": "Stripe",
+   "first_published": "2026-09-14T13:14:36-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8304841",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3577367,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "metadata": null,
+   "id": 8304841,
+   "updated_at": "2026-11-19T12:12:29-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Velocity Platforms (Hunter)",
+   "company_name": "Stripe",
+   "first_published": "2026-10-20T20:39:07-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8267841",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3577367,
+   "location": {
+    "name": "Chicago, IL"
+   },
+   "metadata": null,
+   "id": 8267841,
+   "updated_at": "2026-11-19T12:12:29-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Velocity Platforms (Hunter)",
+   "company_name": "Stripe",
+   "first_published": "2026-10-19T16:50:22-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8304836",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3577367,
+   "location": {
+    "name": "New York, NY"
+   },
+   "metadata": null,
+   "id": 8304836,
+   "updated_at": "2026-11-19T12:12:29-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Velocity Platforms (Hunter)",
+   "company_name": "Stripe",
+   "first_published": "2026-10-20T20:37:08-04:00",
+   "language": "en",
+   "application_deadline": null
+  }
+ ],
+ "meta": {
+  "total": 8
+ }
+}

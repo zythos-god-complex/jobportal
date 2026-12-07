@@ -1,0 +1,270 @@
+[
+ {
+  "additionalPlain": "Salary\n \nThe estimated salary range for this position is estimated to be $135,000 - $200,000/year. Total compensation for this position may also include Restricted Stock units, sign-on bonus and other potential future incentives. Further note that total compensation for this position will be determined by each individual’s relevant qualifications, work experience, skills, and other factors. This estimate excludes the value of any potential sign-on bonus; the value of any benefits offered; and the potential future value of any long-term incentives.\n\n\nOur benefits aim to promote health and wellbeing across all areas of Palantirians’ lives. We work to continuously improve our offerings and listen to our community as we design and update them. The list below details our available benefits and some of the perks that can be enjoyed as an employee of Palantir Technologies.\n \nBenefits\n \n•  Employees (and their eligible dependents) can enroll in medical, dental, and vision insurance as well as voluntary life insurance\n•  Employees are automatically covered by Palantir’s basic life, AD&D and disability insurance\n•  Commuter benefits\n•  Relocation assistance\n",
+  "additional": "<div><strong style=\"font-size: 18px;\">Salary</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "New York, NY",
+   "team": "Dev",
+   "allLocations": [
+    "New York, NY"
+   ]
+  },
+  "createdAt": 1710191082166,
+  "descriptionPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n\n\nThe Role\n \nBackend Software Engineers at Palantir build software at scale to transform how organisations use data. Our Software Engineers are involved throughout the product lifecycle, from idea generation, design, prototyping, and production delivery. You will collaborate closely with technical and non-technical teammates to understand our customers' problems and build products that solve them. We encourage movement across teams to share context, skills, and experience, so you'll learn about many different technologies and aspects of each product. Engineers work autonomously and make decisions independently, within a community that will support and challenge you as you grow and develop, becoming a strong technical contributor and engineering leader.\n \n",
+  "description": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div><div><br></div><div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "id": "ab7e3425-81d5-4705-a7b5-cd60c8a45cdb",
+  "lists": [
+   {
+    "text": "Core Responsiblities",
+    "content": "\n<li>Architecting, developing, and maintaining high-performance, scalable backend services that underpin our our operational data and AI systems</li>\n<li>Maintaining high coding standards through the development of guidelines, active participation in code reviews, and fostering a culture of continuous improvement and knowledge sharing among your team</li>\n<li>Building robust APIs for use by front-end developers and interfacing external systems, and collaborating with front-end developers to integrate user-facing elements with server-side logic</li>\n<li>Designing efficient data structures and algorithms to manage large-scale and high throughput data</li>\n<li>Optimizing applications for speed and scalability through performance analysis</li>"
+   },
+   {
+    "text": "Technologies We Use",
+    "content": "\n<li>Different backend languages, including Java, Rust, Python and Go</li>\n<li>Distributed systems technologies such as Kafka, Cassandra, Elasticsearch and Spark</li>\n<li>Docker and Kubernetes for containerization and orchestration</li>\n<li>Industry-standard build tooling, including Gradle and GitHub</li>\n"
+   },
+   {
+    "text": "What We Value",
+    "content": "\n<li>A deep understanding of server-side logic, efficient data handling, and distributed systems</li>\n<li>Strong focus on creating user-oriented workflows and solutions, crossing product boundaries to deliver cohesive and solid user workflows that ensure a seamless and intuitive user experience</li>\n<li>Experience building high-quality software in a fast-paced CI/CD development environment</li>\n<li>Ability to work collaboratively in teams of technical and non-technical individuals and understand how technical decisions impact the people who will use what you're building</li>\n<li>Skill and comfort working in a constantly evolving environment with dynamic objectives and iteration with users</li>\n<li>Active US Security clearance, or eligibility and willingness to obtain a US Security clearance is beneficial but not necessary</li>\n"
+   },
+   {
+    "text": "What We Require",
+    "content": "\n<li>Experience in designing and developing features and improvements, as well as supporting and maintaining, live backend systems</li>\n<li>In-depth understanding of data structures, system architecture, API development for microservices frameworks, distributed systems and other backend-related concepts and best practices</li>\n<li>Engineering background in Computer Science, Mathematics, Software Engineering, Physics or similar field</li>\n<li>Strong coding skills with demonstrated proficiency in programming languages, such as Java, C++, Python, Rust, or similar languages</li>\n<li>Strong written and verbal communication skills and ability to iterate quickly with teammates, incorporating feedback and holding a high bar for quality</li>\n"
+   }
+  ],
+  "text": "Backend Software Engineer - Application Development",
+  "country": "US",
+  "workplaceType": "hybrid",
+  "opening": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div>",
+  "openingPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n",
+  "descriptionBody": "<div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div><strong>Backend Software Engineers</strong>",
+  "descriptionBodyPlain": "The Role\n \nBackend Software Engineers at Palantir build software at scale to transform how organisations use data. Our Software Engineers are involved throughout the product lifecycle, from idea generation, design, prototyping, and production delivery. You will collaborate closely with technical and non-technical teammates to understand our customers' problems and build products that solve them. We encourage movement across teams to share context, skills, and experience, so you'll learn about many different technologies and aspects of each product. Engineers work autonomously and make decisions independently, within a community that will support and challenge you as you grow and develop, becoming a strong technical contributor and engineering leader.\n \nYour day-to-day workflow will vary, adapting to the requirements of our users and the technical challenges that arise. One day, you may find yourself collaborating with other engineers to architect a new system that enables a novel workflow, the next you could be fine-tuning performance to enable low-latency operational outcomes.\n \n",
+  "hostedUrl": "https://jobs.lever.co/palantir/ab7e3425-81d5-4705-a7b5-cd60c8a45cdb",
+  "applyUrl": "https://jobs.lever.co/palantir/ab7e3425-81d5-4705-a7b5-cd60c8a45cdb/apply"
+ },
+ {
+  "additionalPlain": "Salary\n \nThe estimated salary range for this position is estimated to be $135,000 - $200,000/year. Total compensation for this position may also include Restricted Stock units, sign-on bonus and other potential future incentives. Further note that total compensation for this position will be determined by each individual’s relevant qualifications, work experience, skills, and other factors. This estimate excludes the value of any potential sign-on bonus; the value of any benefits offered; and the potential future value of any long-term incentives.\n \nLife at Palantir\nWe want every Palantirian to achieve their best outcomes, that’s why we celebrate individuals’ strengths, skills, and interests, from your first interview to your longterm growth, rather than rely on traditional career ladders. Paying attention to the needs of our community enables us to optimize our opportunities to grow and helps ensure many pathways to success at Palantir. Promoting health and well-being across all areas of Palantirians’ lives is just one of the ways we’re investing in our community. Learn more at Life at Palantir and note that our offerings may vary by region.\n \n",
+  "additional": "<div><strong style=\"font-size: 18px;\">Salary</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "New York, NY",
+   "team": "Dev",
+   "allLocations": [
+    "New York, NY"
+   ]
+  },
+  "createdAt": 1793825826330,
+  "descriptionPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n \nThe Role\n \nThe Connectivity team builds the software that connects Palantir’s platform to customer systems. Our connectors integrate databases, enterprise applications, cloud storage, web services, and streaming systems, enabling customers to bring data into Foundry and write back to their operational systems. From large datasets to real-time events and user-driven interactions, these connections underpin the applications and AI workflows customers build with Foundry and AIP.\n \nYou’ll build and maintain Foundry’s first-class connector suite and the shared infrastructure behind it. You’ll work across the stack, taking ownership of connector implementations, developer SDKs, and the systems that build, test, distribute, and run our connectivity software.\n \n",
+  "description": "<div>\n<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div>\n<div>&nbsp;</div>\n<strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "id": "9aadca04-df88-4b46-95d8-c3b2628b30b0",
+  "lists": [
+   {
+    "text": "Technologies We Use",
+    "content": "\n<li style=\"list-style-type: disc;\">Java and Python for connectors, backend services, and developer SDKs</li>\n<li style=\"list-style-type: disc;\">Open-source technologies like Kafka, Kubernetes, Flink, Debezium, Iceberg</li>\n<li style=\"list-style-type: disc;\">Industry-standard build tooling, including Gradle and GitHub</li>\n<li style=\"list-style-type: disc;\">Shared job orchestration, streaming, serverless execution, and compute deployment platforms</li>\n"
+   },
+   {
+    "text": "Core Responsibilities",
+    "content": "\n<li style=\"list-style-type: disc;\">Build and maintain Foundry’s first-class connectors, improving performance and extending support for imports, exports, change data capture, interactive queries, and writeback as external systems and customer needs evolve.</li>\n<li style=\"list-style-type: disc;\">Improve the infrastructure that builds, tests, packages, and distributes connectors and shared libraries, including tooling across our connector monorepo.</li>\n<li style=\"list-style-type: disc;\">Design and maintain connectivity SDKs for internal teams and end users, with clear APIs, documentation, testing utilities, and development workflows that make integrations easy to author and maintain.</li>\n<li style=\"list-style-type: disc;\">Collaborate with product teams to integrate connector execution with job orchestration, streaming, and serverless platforms.</li>"
+   },
+   {
+    "text": "What We Value",
+    "content": "\n<li style=\"list-style-type: disc;\">An ownership mindset and a high bar for correctness, security, and automated testing, including responsibility for how software behaves in production.</li>\n<li style=\"list-style-type: disc;\">Pride in building and maintaining integrations over time, including the detailed work required to keep them reliable as upstream systems change.</li>\n<li style=\"list-style-type: disc;\">Engineering judgment that balances delivering new capabilities with simplifying existing systems and reducing operational burden.</li>\n<li style=\"list-style-type: disc;\">Empathy for developers and end users, reflected in usable SDKs, clear configuration, actionable errors, and useful diagnostics.</li>\n<li style=\"list-style-type: disc;\">Curiosity about unfamiliar systems and persistence in debugging problems across languages, APIs, services, networks, and execution environments.</li>\n"
+   },
+   {
+    "text": "What We Require",
+    "content": "\n<li style=\"list-style-type: disc;\">4+ years of professional software engineering experience developing external system connectors, with depth in areas such as developing batch and streaming data ingestion systems, third-party integration development, or monorepo and asset distribution frameworks. Operating on top of these technologies alone does not qualify.</li>\n<li style=\"list-style-type: disc;\">Deep expertise in Gradle, including developing custom plugins, managing multi-project builds, and optimizing build performance.</li>\n<li style=\"list-style-type: disc;\">Demonstrated ability to diagnose complex reliability and performance problems and improve systems through measured, incremental changes.</li>"
+   }
+  ],
+  "text": "Backend Software Engineer - Data Connectors",
+  "country": "US",
+  "workplaceType": "hybrid",
+  "opening": "<div>\n<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div>\n<div>&nbsp;</div>\n<strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>",
+  "openingPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n \nThe Role\n \nThe Connectivity team builds the software that connects Palantir’s platform to customer systems. Our connectors integrate databases, enterprise applications, cloud storage, web services, and streaming systems, enabling customers to bring data into Foundry and write back to their operational systems. From large datasets to real-time events and user-driven interactions, these connections underpin the applications and AI workflows customers build with Foundry and AIP.\n \nYou’ll build and maintain Foundry’s first-class connector suite and the shared infrastructure behind it. You’ll work across the stack, taking ownership of connector implementations, developer SDKs, and the systems that build, test, distribute, and run our connectivity software.\n \n",
+  "descriptionBody": "",
+  "descriptionBodyPlain": "",
+  "hostedUrl": "https://jobs.lever.co/palantir/9aadca04-df88-4b46-95d8-c3b2628b30b0",
+  "applyUrl": "https://jobs.lever.co/palantir/9aadca04-df88-4b46-95d8-c3b2628b30b0/apply"
+ },
+ {
+  "additionalPlain": "Life at Palantir\n \nWe want every Palantirian to achieve their best outcomes, that’s why we celebrate individuals’ strengths, skills, and interests, from your first interview to your longterm growth, rather than rely on traditional career ladders. Paying attention to the needs of our community enables us to optimize our opportunities to grow and helps ensure many pathways to success at Palantir. Promoting health and well-being across all areas of Palantirians’ lives is just one of the ways we’re investing in our community. Learn more at Life at Palantir and note that our offerings may vary by region.\n \n",
+  "additional": "<div><strong><span style=\"font-size: 18px;\">Life at Palantir</span></strong></div>\n<div>&nbsp;</div>\n<div>",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "London, United Kingdom",
+   "team": "Administrative",
+   "allLocations": [
+    "London, United Kingdom"
+   ]
+  },
+  "createdAt": 1711403416463,
+  "descriptionPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n\n\nThe Role\n \nOur team of Administrative Business Partners does more than just support our leaders: we're the backbone of the busiest people at Palantir. We build positive relationships with the people we support and anticipate their needs without being asked. Our passion for helping others makes us an invaluable resource at Palantir!\n\n",
+  "description": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div><div><br></div><div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "id": "ac978161-6f46-4f6b-ad9e-a258e642751c",
+  "lists": [
+   {
+    "text": "Administrative Business Partner (Foundry)",
+    "content": "\n<li>Provide administrative support to a portfolio of individuals/teams across the business.</li>\n<li>Handle sophisticated calendars in a fast-paced environment, and prioritize commitments to enhance time and productivity.</li>\n<li>Book travel arrangements (domestic and international).</li>\n<li>Track and process expense reports.</li>\n<li>Help plan, support, and complete office events and external gatherings.</li>\n<li>Work both autonomously and in collaboration with teammates, colleagues, and external contacts.</li>\n"
+   },
+   {
+    "text": "What We Value",
+    "content": "\n<li>Ability to adjust quickly, anticipate needs, and implement autonomously, with strong attention to detail.</li>\n<li>Ability to interact with a wide range of teams internally and externally with thoughtfulness and tact.</li>\n<li>High level of integrity, confidentiality, and discretion in both internal and external interactions.</li>\n"
+   },
+   {
+    "text": "What We Require",
+    "content": "\n<li>At least three years of previous administrative or personal support experience, preferably in a fast-paced environment.</li>\n<li>Excellent digital literacy, including proficiency with Microsoft products (Outlook, Excel, Word, PowerPoint, etc.).</li>\n<li>Experience with scheduling sophisticated international and domestic travel itineraries.</li>\n<li>Familiarity with travel booking and expense reporting software.</li>\n"
+   }
+  ],
+  "text": "Administrative Business Partner",
+  "country": "GB",
+  "workplaceType": "onsite",
+  "opening": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div>",
+  "openingPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n",
+  "descriptionBody": "<div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>Our team of Administrative Business Partners does more than just support our leaders: we're the backbone of the busiest people at Palantir. We build positive relationships with the people we support and anticipate their needs without being asked. Our passion for helping others makes us an invaluable resource at Palantir!<br><br>",
+  "descriptionBodyPlain": "The Role\n \nOur team of Administrative Business Partners does more than just support our leaders: we're the backbone of the busiest people at Palantir. We build positive relationships with the people we support and anticipate their needs without being asked. Our passion for helping others makes us an invaluable resource at Palantir!\n\nAs an Administrative Business Partner, you will be handling a variety of professional responsibilities, including calendaring, travel, and expenses. You are very organized and thrive off of enabling the people we support to be as productive and impactful as possible. You'll demonstrate your excellent communication skills, and exercise tact and diplomacy in helping to manage relationships with internal and external senior team members at Palantir. In this role you'll also demonstrate good judgment and critical thinking by understanding competing priorities and actioning accordingly.\n",
+  "hostedUrl": "https://jobs.lever.co/palantir/ac978161-6f46-4f6b-ad9e-a258e642751c",
+  "applyUrl": "https://jobs.lever.co/palantir/ac978161-6f46-4f6b-ad9e-a258e642751c/apply"
+ },
+ {
+  "additionalPlain": "Palantir is particularly interested in applicants who have a current right to work in Singapore, and we encourage Singapore citizens to apply.\n\n\nLife at Palantir\n \nWe want every Palantirian to achieve their best outcomes, that’s why we celebrate individuals’ strengths, skills, and interests, from your first interview to your longterm growth, rather than rely on traditional career ladders. Paying attention to the needs of our community enables us to optimize our opportunities to grow and helps ensure many pathways to success at Palantir. Promoting health and well-being across all areas of Palantirians’ lives is just one of the ways we’re investing in our community. Learn more at Life at Palantir and note that our offerings may vary by region.\n \n",
+  "additional": "<div>Palantir is particularly interested in applicants who have a current right to work in Singapore, and we encourage Singapore citizens to apply.</div><div><br></div><div><strong><span style=\"font-size: 18px;\">Life at Palantir</span></strong></div>\n<div>&nbsp;</div>\n<div>",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Singapore, Singapore",
+   "team": "Administrative",
+   "allLocations": [
+    "Singapore, Singapore"
+   ]
+  },
+  "createdAt": 1786469891368,
+  "descriptionPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n\n\nThe Role\n \nOur team of Administrative Business Partners does more than just support our leaders: we're the backbone of the busiest people at Palantir. We build positive relationships with the people we support and anticipate their needs without being asked. Our passion for helping others makes us an invaluable resource at Palantir!\n\n",
+  "description": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div><div><br></div><div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "id": "6ed76ce8-4156-4b60-b120-403538bd66cd",
+  "lists": [
+   {
+    "text": "Administrative Business Partner (Foundry)",
+    "content": "\n<li>Provide administrative support to a portfolio of individuals/teams across the business.</li>\n<li>Handle sophisticated calendars in a fast-paced environment, and prioritize commitments to enhance time and productivity.</li>\n<li>Book travel arrangements (domestic and international).</li>\n<li>Track and process expense reports.</li>\n<li>Help plan, support, and complete office events and external gatherings.</li>\n<li>Work both autonomously and in collaboration with teammates, colleagues, and external contacts.</li>\n"
+   },
+   {
+    "text": "What We Value",
+    "content": "\n<li>Ability to adjust quickly, anticipate needs, and implement autonomously, with strong attention to detail.</li>\n<li>Ability to interact with a wide range of teams internally and externally with thoughtfulness and tact.</li>\n<li>High level of integrity, confidentiality, and discretion in both internal and external interactions.</li>\n"
+   },
+   {
+    "text": "What We Require",
+    "content": "\n<li>At least three years of previous administrative or personal support experience, preferably in a fast-paced environment.</li>\n<li>Excellent digital literacy, including proficiency with Microsoft products (Outlook, Excel, Word, PowerPoint, etc.).</li>\n<li>Experience with scheduling sophisticated international and domestic travel itineraries.</li>\n<li>Familiarity with travel booking and expense reporting software.</li>\n"
+   }
+  ],
+  "text": "Administrative Business Partner",
+  "country": "SG",
+  "workplaceType": "hybrid",
+  "opening": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div>",
+  "openingPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n",
+  "descriptionBody": "<div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>Our team of Administrative Business Partners does more than just support our leaders: we're the backbone of the busiest people at Palantir. We build positive relationships with the people we support and anticipate their needs without being asked. Our passion for helping others makes us an invaluable resource at Palantir!<br><br>",
+  "descriptionBodyPlain": "The Role\n \nOur team of Administrative Business Partners does more than just support our leaders: we're the backbone of the busiest people at Palantir. We build positive relationships with the people we support and anticipate their needs without being asked. Our passion for helping others makes us an invaluable resource at Palantir!\n\nAs an Administrative Business Partner, you will be handling a variety of professional responsibilities, including calendaring, travel, and expenses. You are very organized and thrive off of enabling the people we support to be as productive and impactful as possible. You'll demonstrate your excellent communication skills, and exercise tact and diplomacy in helping to manage relationships with internal and external senior team members at Palantir. In this role you'll also demonstrate good judgment and critical thinking by understanding competing priorities and actioning accordingly.\n",
+  "hostedUrl": "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd",
+  "applyUrl": "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd/apply"
+ },
+ {
+  "additionalPlain": "Une entreprise qui transforme le monde qui nous entoure\nPalantir construit le premier logiciel au monde pour les décisions et les opérations axées sur les données. En fournissant les bonnes données aux personnes qui en ont besoin, nos plateformes permettent à nos partenaires de développer des médicaments vitaux, de prévoir les perturbations de la chaîne d’approvisionnement, de localiser les enfants disparus, etc.\nLes missions proposées\n",
+  "additional": "<h3>Une entreprise qui transforme le monde qui nous entoure</h3>\n<p>Palantir construit le premier logiciel au monde pour les décisions et les opérations axées sur les données. En fournissant les bonnes données aux personnes qui en ont besoin, nos plateformes permettent à nos partenaires de développer des médicaments vitaux, de prévoir les perturbations de la chaîne d’approvisionnement, de localiser les enfants disparus, etc.</p>\n<h3>Les missions proposées</h3>\n<p><span data-contrast=\"auto\">",
+  "categories": {
+   "commitment": "Internship",
+   "location": "Paris, France",
+   "team": "Echo",
+   "allLocations": [
+    "Paris, France"
+   ]
+  },
+  "createdAt": 1778517108152,
+  "descriptionPlain": "A World-Changing Company \n Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more. \nThe Role\n As a Deployment Strategist Intern, you'll work as part of a diverse, generative, and creative team of Engineers, Product Designers, and other Deployment Strategists to deploy software against the most important problems our world faces. Your mission is to synthesize disconnected streams of thought into a cohesive understanding of what the problem is, what the data means, what the product needs, what users are motivated by, and where the impact could be. The problems you'll solve will require a curious and analytical mindset, a sharp intuition for product, an ability to speak the language of data, and an understanding that humans should make decisions.\n\n",
+  "description": "<div>\n<h3><strong>A World-Changing Company </strong></h3>\nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n<h3><strong>The Role</strong></h3>",
+  "id": "774cf5c9-bf6a-4d77-bf60-d50ef1beb1a0",
+  "lists": [],
+  "text": "Deployment Strategist, Internship",
+  "country": "FR",
+  "workplaceType": "onsite",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "<div>\n<h3><strong>A World-Changing Company </strong></h3>\nPalantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n<h3><strong>The Role</strong></h3>",
+  "descriptionBodyPlain": "A World-Changing Company \n Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more. \nThe Role\n As a Deployment Strategist Intern, you'll work as part of a diverse, generative, and creative team of Engineers, Product Designers, and other Deployment Strategists to deploy software against the most important problems our world faces. Your mission is to synthesize disconnected streams of thought into a cohesive understanding of what the problem is, what the data means, what the product needs, what users are motivated by, and where the impact could be. The problems you'll solve will require a curious and analytical mindset, a sharp intuition for product, an ability to speak the language of data, and an understanding that humans should make decisions.\n\n",
+  "hostedUrl": "https://jobs.lever.co/palantir/774cf5c9-bf6a-4d77-bf60-d50ef1beb1a0",
+  "applyUrl": "https://jobs.lever.co/palantir/774cf5c9-bf6a-4d77-bf60-d50ef1beb1a0/apply"
+ },
+ {
+  "additionalPlain": "Please note that you will never be asked to submit a payment or share financial information to participate in our interview process. If you suspect that you've been contacted by a scammer, we recommend you cease all communication with the individual and consider reporting them to the relevant authorities, such as the US FBI Internet Crime Complaint Center (IC3).\n\nIf you would like to understand more about how your personal data will be processed by Palantir, please see our Privacy Policy.\n",
+  "additional": "<div><em>Please note that you will never be asked to submit a payment or share financial information to participate in our interview process. If you suspect that you've been contacted by a scammer, we recommend you cease all communication with the individual and consider reporting them to the relevant authorities, such as the US&nbsp;<a href=\"https://www.ic3.gov/\">FBI Internet Crime Complaint Center (IC3)</a>.</em><br><br><em>",
+  "categories": {
+   "commitment": "Scholarship",
+   "location": "North America",
+   "team": "Business Development",
+   "allLocations": [
+    "North America"
+   ]
+  },
+  "createdAt": 1750119374985,
+  "descriptionPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, power decisions on the battlefield, locate missing children, and more.\n \nApplications for the January 2027 cohort are open now through December 11, 2026. \n \nThe Program\n \nIn the 20th century, America pioneered mass production. We built the Arsenal of Democracy and won the war. Then we left this mighty Arsenal to rust. Silicon Valley, a product of Heartland work ethic, turned its back on the American worker.\n\nIt's time to reawaken the giant.\n\nThe same spirit of practical innovation that enabled America to dominate the previous century lives on in every American factory, workshop, and garage today. Some fear the proliferation of Artificial Intelligence, but we see the opportunity for a technological and industrial renaissance.\n\n",
+  "description": "<div><strong style=\"font-size: 18px;\">A World-Changing Company</strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, power decisions on the battlefield, locate missing children, and more.</div>\n<div>&nbsp;</div>\n<h3><strong>",
+  "id": "0ccbe620-a3ef-41d1-a5c4-68e56b3c91d0",
+  "lists": [
+   {
+    "text": "What We’re Looking For",
+    "content": "<div>We want builders: people who are hungry to learn whatever it takes to succeed and aren't afraid to roll up their sleeves and make it happen.<br><br>You might be that kind of person if you've taught yourself, or been the local go-to, in one or more of these areas:\n\n<li>Software, data, or automation</li>\n<li>General-purpose programming languages such as Python, C/C++, C# / .NET, Rust, Go, Java, TypeScript/JavaScript</li>\n<li>Data science applications such as SQL, MATLAB, Simulink, R, Julia, Excel + VBA</li>\n<li>Process improvements like instrumenting, automating, or optimizing how things run</li>\n<li>Prototyping—i.e., testing ideas iteratively instead of waiting for perfect specs</li>\n\n</div>"
+   },
+   {
+    "text": "What We Value",
+    "content": "<div>Show us where you've flexed that builder's mindset. That could look like:\n\n<li>Formal study in computer science, electrical/mechanical/control systems engineering, physics, applied math, data science, mechatronics, robotics, or a related field</li>\n<li>Experience solving real problems in settings such as a factory floor, a warehouse or logistics hub, a hospital or clinic, a construction site, field service, energy or utility operations, the military, a small business, or a garage shop, especially if you automated, instrumented, or optimized a process</li>\n<li>Startup, maker-space, or hackathon projects that blended hardware and software, such as retrofitting equipment, building a sensor network, or deploying an edge AI model</li>\n<li>Publications, patents, or open-source contributions in software, data, automation, or related technical fields</li>"
+   },
+   {
+    "text": "What We Require",
+    "content": "<div>\n\n<li>2+ years of hands-on work experience in a technical setting or engaging in on-the-job technical processes</li>\n<li>Backgrounds in computer science, data science, physics, and engineering domains are preferred, though no formal degree is required.</li>\n\n</div>"
+   }
+  ],
+  "text": "American Tech Fellowship",
+  "country": "US",
+  "workplaceType": "remote",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "<div><strong style=\"font-size: 18px;\">A World-Changing Company</strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, power decisions on the battlefield, locate missing children, and more.</div>\n<div>&nbsp;</div>\n<h3><strong>",
+  "descriptionBodyPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, power decisions on the battlefield, locate missing children, and more.\n \nApplications for the January 2027 cohort are open now through December 11, 2026. \n \nThe Program\n \nIn the 20th century, America pioneered mass production. We built the Arsenal of Democracy and won the war. Then we left this mighty Arsenal to rust. Silicon Valley, a product of Heartland work ethic, turned its back on the American worker.\n\nIt's time to reawaken the giant.\n\nThe same spirit of practical innovation that enabled America to dominate the previous century lives on in every American factory, workshop, and garage today. Some fear the proliferation of Artificial Intelligence, but we see the opportunity for a technological and industrial renaissance.\n\n",
+  "hostedUrl": "https://jobs.lever.co/palantir/0ccbe620-a3ef-41d1-a5c4-68e56b3c91d0",
+  "applyUrl": "https://jobs.lever.co/palantir/0ccbe620-a3ef-41d1-a5c4-68e56b3c91d0/apply"
+ },
+ {
+  "additionalPlain": "Palantir is committed to promoting a culture of diversity, equity, and inclusion. We believe that all Palantirians share the responsibility of upholding our commitment to these values and encourage candidates from a wide range of backgrounds, perspectives, and lived experiences to join us in solving the world’s hardest problems.\n\nPalantir is committed to making the job application process accessible to everyone. If you are living with a disability (visible or not visible) and need to request a reasonable accommodation for any part of the application or hiring process, please reach out and let us know how we can help.\n\n\nLife at Palantir\n \n",
+  "additional": "Palantir is committed to promoting a culture of diversity, equity, and inclusion. We believe that all Palantirians share the responsibility of upholding our commitment to these values and encourage candidates from a wide range of backgrounds, perspectives, and lived experiences to join us in solving the world’s hardest problems.\n\nPalantir is committed to making the job application process accessible to everyone. If you are living with a disability (visible or not visible) and need to request a r",
+  "categories": {
+   "commitment": "Fixed-Term",
+   "location": "Abu Dhabi, United Arab Emirates",
+   "team": "Core Operations",
+   "allLocations": [
+    "Abu Dhabi, United Arab Emirates"
+   ]
+  },
+  "createdAt": 1785342744185,
+  "descriptionPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n\n\nA World-Changing Company\n\nAt Palantir, we’re passionate about building software that solves problems. We partner with the most important institutions in the world to transform how they use data and technology. Our software has been used to stop terrorist attacks, discover new medicines, gain an edge in global financial markets, and more. If these types of projects excite you, we'd love for you to join us.\n\nThe Role\n\n",
+  "description": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div><div><br></div><div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "id": "e6be4159-c8d1-481d-ad15-13274861b795",
+  "lists": [
+   {
+    "text": "No two days are the same, but as an Workplace Operations Analyst you can expect to:",
+    "content": "\n<li>Execute on all operational aspects of the office (facilities, services, health and safety, shipping, space management, budgets, real estate projects, etc.). Own day-to-day workplace operations with a strong customer service orientation.</li>\n<li>Establish, improve and manage vendor relations (facilities, janitorial, office supplies, etc.). Liaise with property managers and/or subcontractors to ensure timely completion of building space issues.</li>\n<li>Strong grasp of how business is conducted in the UAE, with sound understanding of local culture and etiquette.</li>\n<li>Interface directly with business stakeholders and internal teams to ensure space requirements are always met and business needs prioritised.</li>\n<li>Manage multiple projects simultaneously and collaborate with cross-functional teams to drive outcomes forward.</li>"
+   },
+   {
+    "text": "What We Value",
+    "content": "\n<li>Excellent communication, interpersonal, organisation, analytical and problem-solving skills.</li>\n<li>Ability to prioritise and execute against several competing tasks and projects.</li>\n<li>A focus on effective teamwork, with the capability to thrive in an autonomous environment.</li>\n"
+   },
+   {
+    "text": "What We Require",
+    "content": "<div>\n\n<li>Prior office management experience and a background in hospitality and/or customer service.</li>\n<li>Willingness and ability to be on-call to address critical incidents as and when they arise.</li>\n<li>Ability and enthusiasm to travel to other Palantir offices as needed, up to 25% of the time.</li>\n<li>Project management abilities including planning, timeline tracking, implementation and communication across teams.</li>\n\n</div>"
+   }
+  ],
+  "text": "Workplace Operations Analyst",
+  "country": "AE",
+  "workplaceType": "onsite",
+  "opening": "<div><strong><span style=\"font-size: 18px;\">A World-Changing Company</span></strong></div>\n<div>&nbsp;</div>\n<div>Palantir builds the world&rsquo;s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.</div>",
+  "openingPlain": "A World-Changing Company\n \nPalantir builds the world’s leading software for data-driven decisions and operations. By bringing the right data to the people who need it, our platforms empower our partners to develop lifesaving drugs, forecast supply chain disruptions, locate missing children, and more.\n",
+  "descriptionBody": "<div><strong style=\"font-size: 18px;\">The Role</strong></div>\n<div>&nbsp;</div>\n<div>",
+  "descriptionBodyPlain": "A World-Changing Company\n\nAt Palantir, we’re passionate about building software that solves problems. We partner with the most important institutions in the world to transform how they use data and technology. Our software has been used to stop terrorist attacks, discover new medicines, gain an edge in global financial markets, and more. If these types of projects excite you, we'd love for you to join us.\n\nThe Role\n\nOur Operations teams anticipate and plan for anything that is thrown our way with dedication, flexibility, transparency, and professionalism. We find order in chaos, and we thrive when faced with new and challenging problems, no matter how big or small. We excel at keeping our cool while doing what needs to be done, often under tight deadlines. Our team strives to make the impossible happen on a daily basis by delivering on numerous projects faster than most companies even know where to begin.\n",
+  "hostedUrl": "https://jobs.lever.co/palantir/e6be4159-c8d1-481d-ad15-13274861b795",
+  "applyUrl": "https://jobs.lever.co/palantir/e6be4159-c8d1-481d-ad15-13274861b795/apply"
+ }
+]
