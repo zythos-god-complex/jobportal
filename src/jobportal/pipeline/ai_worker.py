@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -30,7 +31,9 @@ OUTAGE_PAUSE_S = 600.0      # every chain entry down with no scheduled recovery
 DEFAULT_RETRY_S = 120.0     # unavailable without a stated retry time but some entry still healthy
 MIN_RETRY_S = 5.0
 MAX_RETRY_S = 3600.0
-STRIKES_BEFORE_FAILED = 3   # unusable answers for one job before it is given up on
+STRIKES_BEFORE_FAILED = 3   # rounds of unusable answers (2 per round) for one job before it is given up on
+STRIKE_DEFER_S = 300.0      # a job with unusable answers waits this long before its next round
+ROBOTS_RETRY_S = 600.0      # robots.txt is erroring: look at the job again after this
 BATCH = 20
 
 STATE_DONE = "done"
@@ -147,6 +150,7 @@ class AIWorker:
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._strikes: dict[int, int] = {}
+        self._deferred: dict[int, float] = {}     # jobs.id -> time.monotonic() before which it is not tried again
 
     # -- lifecycle
 
@@ -178,22 +182,24 @@ class AIWorker:
             if pause is None:
                 await self.queue.wait(IDLE_POLL_S)
             elif pause > 0:
-                await self._sleep(pause)
-
-    async def _sleep(self, seconds: float) -> None:
-        try:
-            await asyncio.wait_for(self._stop.wait(), seconds)
-        except asyncio.TimeoutError:
-            pass
+                await self.queue.wait(pause)      # a newly queued job wakes it; a cooling chain just answers "unavailable" again
 
     # -- one pass over the queue
 
     async def drain_once(self) -> float | None:
-        """Process up to one batch. Returns seconds to sleep before the next pass, 0 to go again at once,
-        or None when the queue is empty (wait for a wake-up)."""
+        """Process up to one batch of jobs that are not deferred. Returns seconds to wait before the next pass,
+        0 to go again at once, or None when nothing is waiting (wait for a wake-up).
+
+        A job that stays pending without a chain-wide pause (robots.txt erroring, unusable answers) is deferred
+        for a while so it neither spins the loop nor blocks the jobs behind it."""
         self.queue.clear()
-        jobs = self.repo.ai_queue(limit=self.batch)
+        now = time.monotonic()
+        self._deferred = {pk: until for pk, until in self._deferred.items() if until > now}
+        jobs = [j for j in self.repo.ai_queue(limit=self.batch + len(self._deferred)) if j.id not in self._deferred]
+        jobs = jobs[: self.batch]
         if not jobs:
+            if self._deferred:
+                return max(min(self._deferred.values()) - now, MIN_RETRY_S)
             return None
         settings = self.repo.get_filter_settings()
         for job in jobs:
@@ -205,15 +211,30 @@ class AIWorker:
             await asyncio.sleep(0)
         return 0.0
 
-    async def _ai_allowed(self, url: str) -> bool:
-        check = getattr(self.fetcher, "ai_use_allowed", None)
-        if check is None:
-            return True
+    def _defer(self, job: JobRow, seconds: float) -> None:
+        self._deferred[job.id] = time.monotonic() + seconds
+
+    async def _ai_gate(self, url: str) -> str:
+        """"allowed", "optout" (the host's robots.txt refuses AI input: rules only, for good) or "retry"
+        (robots.txt could not be read right now: ask again later, never a permanent opt-out).
+
+        PoliteFetcher.ai_use_allowed() says False for both an opt-out and a robots.txt outage, so the cached
+        rules are asked directly (a cache lookup, no extra request). Fetchers without them (test doubles) fall
+        back to ai_use_allowed, where False means opt-out."""
+        rules_for = getattr(self.fetcher, "_rules_for", None)
         try:
-            return bool(await check(url))
+            if rules_for is not None:
+                rules = await rules_for(url)
+                if rules is None:
+                    return "retry"
+                return "allowed" if rules.ai_input_allowed else "optout"
+            check = getattr(self.fetcher, "ai_use_allowed", None)
+            if check is None:
+                return "allowed"
+            return "allowed" if await check(url) else "optout"
         except Exception:
             log.exception("robots content-signal check failed for %s", url)
-            return False
+            return "retry"
 
     async def _process(self, job: JobRow, settings: FilterSettings) -> _Pause | None:
         from jobportal.classify.ai_prompt import PROMPT_VERSION, requested_fields
@@ -226,12 +247,17 @@ class AIWorker:
             self._finish(job, facts, STATE_NOT_NEEDED, None, settings)
             return None
         text = (job.description or "").strip()
+        # This exact string is what the chain sends and what the evidence quotes are checked against.
         excerpt = build_excerpt(text, fields) if text else ""
         if not excerpt.strip():
-            self._finish(job, facts, STATE_FAILED, None, settings)
+            self._finish(job, facts, STATE_FAILED, None, settings)    # nothing to send: the text has no trigger sentence
             return None
-        if not await self._ai_allowed(job.url):
+        gate = await self._ai_gate(job.url)
+        if gate == "optout":
             self._finish(job, facts, STATE_OPTOUT, None, settings)
+            return None
+        if gate == "retry":
+            self._defer(job, ROBOTS_RETRY_S)
             return None
 
         # The requested field list is part of the key: the same text asked for other fields is another question.
@@ -252,27 +278,29 @@ class AIWorker:
 
     def _handle_outcome(self, job: JobRow, facts: Facts, outcome: AIOutcome, key: str, version: str,
                         settings: FilterSettings) -> _Pause | None:
-        if outcome.status == "optout":
-            self._finish(job, facts, STATE_OPTOUT, None, settings)
-            return None
         if outcome.status == "ok":
             self._strikes.pop(job.id, None)
             self.repo.put_ai_cache(key, version, {"values": outcome.values, "model": outcome.model}, utcnow(),
                                    outcome.model or "")
             self._merge_and_finish(job, facts, outcome.values, outcome.model, settings)
             return None
+        if outcome.invalid_answers >= 2:
+            # Two entries answered and both answers were unusable: a real failure for this job, not an outage.
+            strikes = self._strikes.get(job.id, 0) + 1
+            if strikes >= STRIKES_BEFORE_FAILED:
+                self._strikes.pop(job.id, None)
+                self._finish(job, facts, STATE_FAILED, None, settings)
+            else:
+                self._strikes[job.id] = strikes
+                self._defer(job, STRIKE_DEFER_S)
+            return None
+        # Unavailable (cooling, pacing, unhealthy, server errors): never a failure of the job. It stays pending.
         if outcome.retry_after_s is not None:
-            return _Pause(min(max(outcome.retry_after_s, MIN_RETRY_S), MAX_RETRY_S))
+            return _Pause(min(max(outcome.retry_after_s, MIN_RETRY_S), MAX_RETRY_S))   # earliest cool-down end
         if not self._any_entry_healthy():
             log.warning("AI chain: every entry is unavailable with no scheduled recovery; pausing")
             return _Pause(OUTAGE_PAUSE_S)
-        strikes = self._strikes.get(job.id, 0) + 1
-        if strikes >= STRIKES_BEFORE_FAILED:
-            self._strikes.pop(job.id, None)
-            self._finish(job, facts, STATE_FAILED, None, settings)
-            return None
-        self._strikes[job.id] = strikes
-        return None
+        return _Pause(DEFAULT_RETRY_S)
 
     def _any_entry_healthy(self) -> bool:
         try:
