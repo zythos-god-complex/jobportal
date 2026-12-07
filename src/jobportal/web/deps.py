@@ -22,15 +22,19 @@ class ConfigInfo:
 class Deps:
     repo: Repository
     config: ConfigInfo = field(default_factory=ConfigInfo)
-    # -> {"next_run_at": ISO|None, "is_running": bool, ...}; sync or async
+    # Sync callables are run in a worker thread by call_maybe_async, so they must be thread-safe (see
+    # web.wiring, which builds the real ones). Async callables run on the web server's event loop.
+    # -> {"next_run_at": ISO|None, "is_running": bool, ...} (Scheduler.status())
     scheduler_status: Callable[[], Any] | None = None
-    # asks the scheduler to start a cycle now; sync or async; may return a dict
+    # asks the scheduler to start a cycle now (Scheduler.request_run_now is thread-safe); may return a dict
     request_run_now: Callable[[], Any] | None = None
-    # -> list of dicts, one per chain entry (entry_key, provider, model, healthy, reason, ...); sync or async
+    # -> list of dicts, one per chain entry: AIChain.status() rows {entry_key, entry, provider, model, state
+    #    (healthy|cooling|unhealthy), cooldown_until (ISO), reason, calls_today, tokens_today, last_error}
     ai_chain_status: Callable[[], Any] | None = None
-    # pipeline.cycle.apply_settings_change(repo, settings): persists and re-checks stored jobs; sync or async
+    # (repo, FilterSettings) -> dict. Must persist the settings itself (pipeline.cycle.apply_settings_change
+    # does, together with re-checking stored jobs). When None the route calls that function directly.
     apply_settings_change: Callable[[Repository, Any], Any] | None = None
-    # re-tests one chain entry by key; sync or async; may return a dict
+    # re-tests one chain entry by its entry_key; raises KeyError for an unknown key; may return a dict
     retest_ai_entry: Callable[[str], Any] | None = None
 
 

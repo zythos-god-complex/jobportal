@@ -19,7 +19,8 @@ def _chain_rows_from_store(chain: dict[str, Any]) -> list[dict[str, Any]]:
 async def get_health(request: Request, problems_only: bool = False) -> dict[str, Any]:
     deps = request.app.state.deps
     repo = deps.repo
-    summary = repo.health_summary(utcnow())
+    now = utcnow()
+    summary = repo.health_summary(now, today=now.strftime("%Y-%m-%d"))   # counters of an older day read as 0
     companies = [c.to_dict() for c in repo.company_health(problems_only=problems_only)]
     scheduler = await call_maybe_async(deps.scheduler_status) if deps.scheduler_status else {}
     if deps.ai_chain_status is not None:
@@ -32,6 +33,7 @@ async def get_health(request: Request, problems_only: bool = False) -> dict[str,
         "companies": companies,
         "ai_chain": ai_chain or [],
         "ai_queue": summary.get("ai_queue", 0),
+        "ai_enabled": deps.retest_ai_entry is not None,
     }
 
 
@@ -42,7 +44,10 @@ async def retest_ai(entry: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="AI chain is not available")
     if not entry or len(entry) > 200:
         raise HTTPException(status_code=422, detail="invalid entry")
-    result = await call_maybe_async(deps.retest_ai_entry, entry)
+    try:
+        result = await call_maybe_async(deps.retest_ai_entry, entry)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="no such AI chain entry")
     return {"ok": True, "result": result if isinstance(result, (dict, list, str, int, bool)) else None}
 
 

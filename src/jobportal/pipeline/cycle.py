@@ -6,6 +6,11 @@ Timeline of one cycle, measured from its start:
     with the time that is left (pipeline.background);
   * at the hard deadline (13 min) no new company is started; companies not finished, plus those never
     started, are stored as carried_over and lead the next cycle. In-flight work gets a short grace period.
+
+Adapters cannot resume: none of them reads a resume offset from Source.params, so a baseline or sweep that
+does not finish is simply started again from page one next time (nothing is closed or promoted to live on an
+incomplete listing). Background work carries over implicitly: every step selects its work from the database
+(oldest first), so what was not reached leads the next cycle's background pass.
 """
 from __future__ import annotations
 

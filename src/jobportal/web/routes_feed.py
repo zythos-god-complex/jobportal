@@ -37,14 +37,15 @@ def get_feed(request: Request) -> Response:
 
 
 @router.get("/changes")
-def get_changes(request: Request, since: str = "") -> dict[str, Any]:
-    """Cheap poll. `since` is the stamp.last_change the client last saw. Returns the new stamp and, only when
-    something changed, the changed rows plus every current group key so the client can drop closed jobs."""
+def get_changes(request: Request, since: str = "", count: int | None = None) -> dict[str, Any]:
+    """Cheap poll. `since` is the stamp.last_change and `count` the stamp.count the client last saw (a job that
+    closes lowers the count without raising last_change, so both are compared). Returns the new stamp and, only
+    when something changed, the changed rows plus every current group key so the client can drop closed jobs."""
     repo = request.app.state.deps.repo
     stamp = repo.feed_stamp(include_us_person=True)
     out: dict[str, Any] = {"stamp": stamp, **_run_info(repo), "changed": False, "full": False,
                            "rows": [], "keys": []}
-    if since == stamp["last_change"]:
+    if since == stamp["last_change"] and (count is None or count == stamp["count"]):
         return out
     out["changed"] = True
     since_dt = parse_ts(since) if since else None

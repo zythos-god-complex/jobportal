@@ -324,7 +324,8 @@ async function pollFeed() {
   feed.loading = true;
   try {
     const since = feed.stamp ? feed.stamp.last_change : "";
-    const data = await api("/api/changes?since=" + encodeURIComponent(since));
+    const seen = feed.stamp ? "&count=" + encodeURIComponent(feed.stamp.count) : "";
+    const data = await api("/api/changes?since=" + encodeURIComponent(since) + seen);
     if (data.changed) {
       applyFeedPayload(data, data.full);
       if (!data.full && memberTotal() !== data.stamp.count) {
@@ -649,7 +650,7 @@ function renderCoverage(h) {
 }
 
 function chainState(r) {
-  if (r.state) return [String(r.state), r.state === "healthy" ? "ok" : "warn"];
+  if (r.state) return [String(r.state), r.state === "healthy" ? "ok" : r.state === "unhealthy" ? "bad" : "warn"];
   if (r.healthy === false) return ["unhealthy", "bad"];
   if (r.cooldown_until && Date.parse(r.cooldown_until) > Date.now()) return ["cooling down", "warn"];
   return ["healthy", "ok"];
@@ -718,7 +719,11 @@ async function initHealth() {
   document.getElementById("b-run").addEventListener("click", async () => {
     const out = document.getElementById("run-msg");
     out.textContent = "Requesting...";
-    try { await api("/api/run-now", { method: "POST" }); out.textContent = "Requested " + clock(new Date()) + "."; }
+    try {
+      const res = await api("/api/run-now", { method: "POST" });
+      const started = !(res && res.result && res.result.started === false);
+      out.textContent = started ? "Requested " + clock(new Date()) + "." : "A check is already running.";
+    }
     catch (e) { out.textContent = "Failed: " + e.message; }
     loadHealth();
   });
