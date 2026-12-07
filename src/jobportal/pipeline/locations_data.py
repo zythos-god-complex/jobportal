@@ -61,10 +61,11 @@ dhaka, colombo, kathmandu, almaty, tashkent, tbilisi, batumi, kutaisi, yerevan, 
 AMBIGUOUS_CITIES = _set("""cambridge, birmingham, manchester, oxford, reading, hamilton, victoria, richmond, columbia, naples,
 alexandria, cordoba, panama city, waterloo""")
 
+# US places named like a bigger foreign city, where the two letters after them are the state even if they are also a country code.
+US_NAMESAKES = frozenset({("dublin", "CA"), ("london", "KY"), ("paris", "TN"), ("paris", "KY")})
+
 # Cities whose "WA" is Western Australia, not Washington.
 AU_WA_CITIES = _set("perth, fremantle, joondalup")
-
-GEORGIAN_CITIES = _set("tbilisi, batumi, kutaisi")
 
 COUNTRIES = _set("""afghanistan, albania, algeria, andorra, angola, argentina, armenia, australia, austria, azerbaijan, bahamas,
 bahrain, bangladesh, barbados, belarus, belgium, belize, benin, bhutan, bolivia, bosnia and herzegovina, botswana,

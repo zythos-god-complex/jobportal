@@ -1,0 +1,291 @@
+location,expected_status
+"Laurel, MD",us
+"San Francisco, Seattle, Chicago or Remote",us
+"SSF, Seattle, NYC, Chicago, Toronto",us
+"Chicago, Illinois",us
+"New York, San Francisco, Seattle, Remote",us
+"San Francisco, Seattle, New York, Chicago, US-Remote",us
+Remote - Virginia; Remote - Washington D.C.; United States,us
+San Francsico,unclear
+"San Francisco, New York City, Seattle",us
+"Bengaluru, India; Mumbai, India",non_us
+"San Francisco, Seattle, New York, US - Remote",us
+Arizona,us
+Remote - United States,us
+Madrid,non_us
+San Francisco or Chicago,us
+Korea,non_us
+Germany,non_us
+Toronto or Chicago,us
+"Vancouver, Canada",non_us
+"SF, Seattle, NYC, Chicago",us
+San Francisco Or New York,us
+Remote - Washington,us
+"Palo Alto, CA",us
+"Seattle, San Francisco",us
+China,non_us
+"Kitsap, WA",us
+"Seattle, New York City",us
+US-San Francisco,us
+"SF, NYC, SEA, CHI",us
+Northeast - United States; Southeast - United States,us
+US Remote,us
+"Arizona; California; Seattle, Washington",us
+"South San Francisco HQ, New York, Remote US",us
+"Bengaluru, India; Delhi, India; India; Mumbai, India",non_us
+"Delhi, India",non_us
+"US-Remote, Chicago, Atlanta",us
+"San Francisco, Seattle",us
+"Barcelona or Madrid, Spain",non_us
+"Mountain View, California; San Francisco, California",us
+Australia,non_us
+"McLean, Virginia",us
+Washington DC-metro area,us
+"San Francisco, Seattle, New York",us
+"Toronto, CA",non_us
+Northeast - United States,us
+"Tokyo, Japan",non_us
+"Remote - California; San Francisco, California",us
+"Ottawa, Canada",non_us
+"Toronto, Ontario, Canada",non_us
+"San Francisco, NYC, Seattle, Chicago, Remote",us
+Remote - Illinois; Remote - Michigan; Remote - New York,us
+"Chicago, Remote",us
+"New York, San Francisco, Chicago, Seattle, Toronto",us
+"Calgary, Canada; Montréal, Canada; Toronto, Canada",non_us
+Bangalore,non_us
+"Chicago, San Francisco, New York",us
+Remote/Hybrid,unclear
+Illinois; Massachusetts; New York; Texas,us
+United States - Remote,us
+"South San Francisco, CA",us
+Remote - Georgia,unclear
+Washington DC metro area,us
+US-Remote,us
+"Remote - Brazil; Sao Paulo, Brazil",non_us
+"SEA, San Francisco",us
+North America,unclear
+"San Francisco, NYC",us
+New York or San Francisco,us
+"SF, SEA, NYC, CHI",us
+"San Francisco, New York, Seattle, Chicago, Remote, Toronto",us
+Poland OR Romania,non_us
+Sydney Or Mebourne,unclear
+"US-SF-HQ, US-SEA, US-CHI, US-NYC",us
+"New Jersey; New York City, New York; Remote - New York",us
+"Spain, Barcelona",non_us
+"Austin, Texas",us
+Mexico City,non_us
+Virginia,us
+US-Remote; US-Chicago; US-Illinois; CA-Remote; CA-Toronto,us
+"Denver, CO",us
+"NYC, San Francisco, Chicago, Seattle, Atlanta",us
+"SF-HQ, Chicago, New York, US-Remote",us
+"San Francisco, NY, Seattle",us
+"San Francisco, Chicago, New York City or Seattle",us
+"Canberra, Australia",non_us
+"Seattle, WA, Remote-US",us
+Hybrid; In-Office,unclear
+Seattle or San Francisco,us
+"Sydney, Australia",non_us
+"Maryland; Virginia; Washington, D.C.",us
+"Mexico City, Mexico",non_us
+"Chicago, IL; Atlanta, GA",us
+US-Remote; US-Chicago; US-Atlanta; CA-Toronto; CA-Remote,us
+Remote Mexico,non_us
+"US-San Francisco, US- New York, US-Chicago",us
+Remote US,us
+Bucharest,non_us
+"New York City, San Francisco, Seattle",us
+Berlin,non_us
+Remote,unclear
+US-SF-HQ,us
+"Atlanta, Georgia",us
+"Montreal, Canada, Toronto, Canada, Vancouver, Canada",non_us
+US Hybrid,us
+Remote (US),us
+"Chicago, Atlanta, US-Remote, Toronto",us
+"Barcelona, Madrid",non_us
+"Washington, D.C.",us
+San Francisco; Chicago,us
+"Barcelona, Spain",non_us
+"New York, US, Canada, Remote",us
+"San Francisco, New York, Seattle, US - Remote",us
+"NYC, Seattle, SF, Remote",us
+United States,us
+Mexico,non_us
+"SEA, SF, NYC, CHI",us
+LOCATION,unclear
+"Toronto, Chicago, Atlanta",us
+N/A,unclear
+Alabama,us
+Brazil,non_us
+Central - United States; West Coast - United States,us
+"SF, SEA, NYC, CHI, ATL",us
+"Australian Capital Territory, Australia",non_us
+"Gurugram, India",non_us
+Sydney,non_us
+"Missouri, United States",us
+"Madrid, Spain",non_us
+"DC, SF, NYC",us
+US-Remote or San Francisco,us
+New York,us
+"NYC, Chicago, Seattle, San Francisco",us
+"New York, NY; San Francisco, CA",us
+"Chicago, Seattle",us
+San Francisco; New York City,us
+"New York, US - Remote (East Coast), Toronto",us
+Remote - Sweden,non_us
+"SF, NYC, SEA",us
+"Sydney, Melbourne",non_us
+Canada,non_us
+"São Paulo, Brazil",non_us
+"McLean, Virginia; Washington, D.C.",us
+Remote - Colorado,us
+"sf, nyc",us
+"Taipei,Taiwan",non_us
+Tokyo,non_us
+Toronto,non_us
+"San Francisco, CA; Chicago, IL; Seattle, WA; New York, NY",us
+"Mumbai, India",non_us
+"San Francisco, NYC, Seattle",us
+"Amsterdam, Netherlands",non_us
+Taiwan,non_us
+"NYC, SF",us
+Seattle,us
+"San Francisco, California; Seattle, Washington",us
+"Toronto, Vancouver, Canada-Remote",non_us
+Bengaluru,non_us
+NYC-Privy,us
+Remote - USA,us
+"New York, Chicago, Seattle, San Francisco",us
+"SF, NYC, CHI, US-Remote",us
+Southeast - United States,us
+"Remote, US",us
+"Atlanta, Georgia; Detroit, Michigan",us
+"Bengaluru, India",non_us
+"SF, SEA, NY, Remote-US",us
+West Coast - United States,us
+"London, United Kingdom",non_us
+Remote - Ohio,us
+"Montréal, Canada / Toronto, Canada / Vancouver, Canada",non_us
+"Montréal, Canada",non_us
+"Mountain View, California",us
+"US-Remote, US-Chicago, US-New York, US-San Francisco",us
+"Seattle, San Francisco, Chicago,",us
+Dublin/London,non_us
+CDMX,non_us
+"Dallas, Texas",us
+"New York; San Francisco, California; USCA",us
+"Fayetteville, NC",us
+Remote - California,us
+"SEA, NYC",us
+"Chicago, New York",us
+Chicago; Atlanta,us
+"Ontario, Canada",non_us
+France,non_us
+"Bellevue, Washington",us
+"San Francisco, CA; Chicago, IL & New York, NY",us
+Sweden (Remote),non_us
+"Vilnius, Lithuania",non_us
+"Seattle, WA",us
+"New York City, New York; San Francisco, California",us
+"New York, San Francisco, Seattle, Chicago",us
+"Warsaw, Poland",non_us
+"San Francisco, New York City, Chicago, Seattle",us
+"SEA, SF, NYC",us
+"Charlotte, North Carolina",us
+"US-SF, US-NY, US-Remote",us
+"Paris, France",non_us
+"SF, NYC, remote",us
+"Chicago, IL",us
+"South San Francisco, CA , New York, NY",us
+"Remote in the US, Chicago, Toronto",us
+"SF, SEA, NYC, Chicago, Toronto",us
+United Arab Emirates,non_us
+"NYC, SSF, SEA, Chicago, Toronto, US-Remote",us
+New York Privy HQ,us
+"Belgrade, Serbia",non_us
+Remote - United Kingdom,non_us
+US remote,us
+Denmark,non_us
+Distributed,unclear
+"Stockholm, Sweden",non_us
+Chicago,us
+In-Office,unclear
+"Plano, Texas",us
+"British Columbia, Canada; Calgary, Canada",non_us
+Barcelona,non_us
+Distributed; Hybrid,unclear
+San Francisco; New York City; Chicago; Seattle,us
+"San Francisco, Seattle, New York, US-Remote",us
+na,unclear
+"San Francisco, California",us
+Israel,non_us
+"Toronto, Canada",non_us
+Sydney Or Melbourne,non_us
+"SF, NYC, Seattle, Remote",us
+Arizona; California; Utah,us
+Malaysia,non_us
+"CHI, SF,NYC, SEA",us
+Remote in the US,us
+"Miami, San Francisco",us
+CA-Toronto; CA-Remote,non_us
+"Chicago, Seattle, NYC, San Francisco, Remote",us
+Dublin,non_us
+"NYC, SF, Seattle, US",us
+"Mountain View, California; San Francisco, California; Seattle, Washington",us
+"Bellevue, Washington; Mountain View, California; New York City, New York; San Francisco, California; Seattle, Washington; Washington, D.C.",us
+"Northeast - United States; San Francisco, California; Seattle, Washington; Southeast - United States",us
+Central - United States; Northeast - United States; Southeast - United States,us
+"Remote - California; Remote - New York; San Francisco, California",us
+"New York, New York, Chicago, Atlanta, San Fransisco, US Remote",us
+"Toronto Canada, San Francisco, Remote in US, Remote in Canada",us
+"New York City, New York; San Francisco, California; Seattle, Washington",us
+"Georgia; Illinois; Massachusetts; New York; North Carolina; Texas; Virginia; Washington, D.C.",us
+"Alabama; Chicago, Illinois; Columbus, Ohio; Connecticut; Florida; Indiana; Maryland; New Jersey; Remote - Arizona; Remote - California; Remote - Colorado; Remote - Georgia; Remote - Illinois; Remote - Massachusetts; Remote - Missouri; Remote - New York; Remote - North Carolina; Remote - Ohio; Remote - Pennsylvania; Remote - Texas; Remote - Virginia; Remote - Washington D.C.; San Diego, California; South Carolina",us
+Connecticut; Delaware; Florida; Maryland; New Jersey; Northeast - United States; Remote - Georgia; Remote - New York; Remote - North Carolina; Remote - Pennsylvania; Remote - Virginia; Remote - Washington D.C.; South Carolina; Southeast - United States,us
+"Bellevue, Washington; Mountain View, California; New York City, New York; San Francisco, California; Seattle, Washington",us
+Remote - Missouri; Remote - New York; Remote - Ohio; Remote - Pennsylvania,us
+"Atlanta, Georgia; Austin, Texas; Boston, Massachusetts; Chicago, Illinois; Dallas, Texas; Denver, Colorado; Indiana; Los Angeles, California; New York City, New York; San Francisco, California; Seattle, Washington; Washington, D.C.",us
+"Austin, Texas; Chicago, Illinois; Dallas, Texas; Remote - Texas",us
+"Atlanta, Georgia; Chicago, Illinois; Florida, United States; Kansas; New York City, New York; Remote - Illinois; Remote - Michigan; Remote - Ohio; Remote - Virginia",us
+"Chicago, Atlanta, San Francisco, Seattle, NYC, US-Remote, Toro",us
+"Connecticut; Massachusetts; New York; North Carolina; St. Louis, Missouri; Washington, D.C.",us
+"San Francisco, California; United States; West Coast - United States",us
+"Chicago, Illinois; Connecticut; New Jersey; Remote - New York; Remote - Washington D.C.; San Francisco, California",us
+"San Francisco, Seattle, US-Remote",us
+"Chicago, IL, Seattle, WA",us
+"Seattle, New-York, San Francisco",us
+Luxembourg,non_us
+Amsterdam,non_us
+"Japan, Tokyo",non_us
+Remote - Illinois,us
+"Milan, Italy",non_us
+"Hesse, Germany",non_us
+Remote - China,non_us
+Finland,non_us
+British Columbia,non_us
+Dublin OR Paris,non_us
+"South Carolina, United States",us
+US-SF,us
+Remote - Virginia; Remote - Washington D.C.,us
+"Chicago, US-Remote",us
+Costa Rica,non_us
+AMER,unclear
+"Aarhus, Denmark",non_us
+Ireland,non_us
+USCA,us
+"Germany; Munich, Germany",non_us
+"US - East Coast, New York, US - Remote",us
+NYC,us
+"New York City, New York",us
+IN-Bengaluru,non_us
+"San Francisco, Seattle, New York, Chicago, Remote in the US",us
+Spain,non_us
+India,non_us
+"US-Seattle, US-Remote",us
+Sydney or Melbourne,non_us
+Remote - California; Remote - New York,us
+"NYC, SF, Chicago, Seattle, US",us
+Auckland,non_us

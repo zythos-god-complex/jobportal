@@ -41,9 +41,9 @@ _NON_US_KEYS = (d.COUNTRIES | d.NON_US_CITIES | d.REGIONS_NON_US | d.FOREIGN_REG
 _KIND_OF = {**dict.fromkeys(_NON_US_KEYS, _NON_US), **dict.fromkeys(_US_KEYS, _US)}
 _SCAN = re.compile(rf"(?<![a-z0-9])({_alternation(frozenset(_KIND_OF) - d.AMBIGUOUS_CITIES)})(?![a-z0-9])")
 _WORD_STRIP = re.compile(
-    r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % _alternation(frozenset(d.REMOTE_WORDS) | frozenset(d.NEUTRAL_WORDS)),
+    rf"(?<![A-Za-z0-9])(?:{_alternation(frozenset(d.REMOTE_WORDS) | frozenset(d.NEUTRAL_WORDS))})(?![A-Za-z0-9])",
     re.IGNORECASE)
-_REMOTE_RE = re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % _alternation(frozenset(d.REMOTE_WORDS)))
+_REMOTE_RE = re.compile(rf"(?<![a-z0-9])(?:{_alternation(frozenset(d.REMOTE_WORDS))})(?![a-z0-9])")
 _PROTECTED_AND = re.compile(r"(?i)\b(bosnia|trinidad) and ")
 _ALTERNATIVES = re.compile(r"\s*(?:;|\||•|/|&|(?<=[^,\s])\s+or\s+(?=\S)|\s+and\s+)\s*", re.IGNORECASE)
 
@@ -59,11 +59,11 @@ def _prepare(text: str) -> str:
     return _PROTECTED_AND.sub(r"\1_and_", s.replace("-", " "))
 
 
-def _classify(token: str, prev_kind: str | None, prev: str | None) -> str | None:
+def _classify(token: str, prev_kind: str | None, prev: str | None, has_next: bool) -> str | None:
     """Kind of one comma-separated token. `prev` is the lower-cased token before it, if any."""
     low = token.lower().replace("_and_", " and ")
     if len(token) == 2 and token.isupper():
-        return _classify_code(token, prev_kind, prev)
+        return _classify_code(token, prev_kind, prev, has_next)
     if low in d.ALPHA3:
         return _NON_US
     if low in d.AMBIGUOUS_CITIES:
@@ -80,8 +80,8 @@ def _scan(low: str) -> str | None:
     return _US if _US in kinds else _NON_US if kinds else None
 
 
-def _classify_code(code: str, prev_kind: str | None, prev: str | None) -> str | None:
-    """Two upper-case letters: a US state, a province, or a country code, told apart by what precedes."""
+def _classify_code(code: str, prev_kind: str | None, prev: str | None, has_next: bool) -> str | None:
+    """Two upper-case letters: a US state, a province, or a country code, told apart by what surrounds them."""
     if code == "US":
         return _US
     if code in d.FOREIGN_REGION_ABBR:
@@ -89,9 +89,9 @@ def _classify_code(code: str, prev_kind: str | None, prev: str | None) -> str | 
     is_state = code in d.US_STATE_ABBR
     is_country = code in d.NON_US_CODES
     if is_state and is_country:
-        if prev is None:
-            return None
-        return _NON_US if prev_kind == _NON_US else _US
+        if prev is None:  # a state never comes first, so "CA, Toronto" and "CA-Remote" lead with a country code
+            return _US if code.lower() in d.US_CITY_ALIASES else _NON_US if has_next else None
+        return _NON_US if prev_kind == _NON_US and (prev, code) not in d.US_NAMESAKES else _US
     if is_state:
         return _NON_US if code == "WA" and prev in d.AU_WA_CITIES else _US
     return _NON_US if is_country else None
@@ -102,13 +102,13 @@ def _judge_part(part: str) -> _Part:
     remote = False
     prev: str | None = None
     prev_kind: str | None = None
-    for raw in part.split(","):
-        token = raw.strip()
+    tokens = [t.strip() for t in part.split(",") if t.strip()]
+    for i, token in enumerate(tokens):
         remote = remote or bool(_REMOTE_RE.search(token.lower()))
         residue = " ".join(_WORD_STRIP.sub(" ", token).split())
         if not residue:
             continue
-        kind = _classify(residue, prev_kind, prev)
+        kind = _classify(residue, prev_kind, prev, has_next=i + 1 < len(tokens))
         kinds.append(kind)
         prev, prev_kind = residue.lower(), kind
     kind = _US if _US in kinds else _NON_US if _NON_US in kinds else None
