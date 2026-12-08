@@ -149,7 +149,8 @@ async def _detect_async(args: argparse.Namespace) -> None:
     counter = Counter()
     started = time.monotonic()
 
-    async with PoliteFetcher(USER_AGENT, max_concurrency=CONCURRENCY) as fetcher, PROGRESS.open("a", encoding="utf-8") as fh:
+    with PROGRESS.open("a", encoding="utf-8") as fh:
+      async with PoliteFetcher(USER_AGENT, max_concurrency=CONCURRENCY) as fetcher:
         async def one(c: dict[str, Any]) -> None:
             async with sem:
                 try:
@@ -173,6 +174,36 @@ async def _detect_async(args: argparse.Namespace) -> None:
             await asyncio.gather(*(one(c) for c in todo))
         finally:
             DETECT_STATS.write_text(json.dumps({"finished_at": datetime.now(UTC).isoformat(), "fetcher": fetcher.stats()}, indent=1), encoding="utf-8")
+
+
+# ------------------------------------------------------------------------------------------------ manual overrides
+
+MANUAL_CSV = ROOT / "config" / "registry_manual_overrides.csv"
+
+
+def apply_manual_overrides(companies: list[dict[str, Any]], results: dict[str, DetectResult]) -> int:
+    """Hand decisions (config/registry_manual_overrides.csv: name, status, ats_type, ats_id, careers_url, note) win
+    over the detector's result. status verified -> enabled row; needs_review -> row disabled, note kept."""
+    by_name = {c["name"].lower(): c for c in companies}
+    n = 0
+    for o in read_rows(MANUAL_CSV):
+        c = by_name.get((o.get("name") or "").strip().lower())
+        if c is None:
+            log.warning("manual override: no company named %r", o.get("name"))
+            continue
+        old = results.get(c["key"])
+        status = (o.get("status") or NEEDS_REVIEW).strip()
+        ok = status == VERIFIED and o.get("ats_type") and o.get("ats_id")
+        row = {"name": c["name"], "careers_url": o.get("careers_url", ""), "ats_type": o.get("ats_type", "") if ok else "",
+               "ats_id": o.get("ats_id", "") if ok else "", "enabled": "yes" if ok else "no", "notes": ("[manual] " + (o.get("note") or ""))}
+        new = DetectResult(VERIFIED if ok else status, "manual: " + (o.get("note") or ""), o.get("ats_type", ""),
+                           c["website"], [row], list(old.evidence) if old else [])
+        if old is not None:
+            new.foreign_state, new.us_jobs = old.foreign_state, old.us_jobs
+        results[c["key"]] = new
+        n += 1
+    log.info("manual overrides applied: %d", n)
+    return n
 
 
 # ------------------------------------------------------------------------------------------------ write
@@ -305,6 +336,25 @@ def write_summary(companies: list[dict[str, Any]], results: dict[str, DetectResu
         L.append("\nMost common reasons for blocked / unsupported / needs_review:\n")
         for (st, why), n in reasons.most_common(25):
             L.append(f"- {st}: {why} ({n})")
+    L.append("\n## Enabled vs disabled (rows)\n")
+    L.append(f"- enabled = yes: {enabled}; enabled = no: {len(rows) - enabled} "
+             f"(of which {sum(1 for r in rows if 'not yet detected' in r['notes'])} are not yet detected)")
+    manual = read_rows(MANUAL_CSV)
+    if manual:
+        L.append(f"- Hand decisions applied from config/registry_manual_overrides.csv: {len(manual)}")
+    L.append("\n## Caveats (read before trusting the numbers)\n")
+    L += [
+        "- Detection covers only the companies listed as done in the Status table; the rest are written disabled as 'not yet detected'. "
+        "Continue with `uv run python tools/build_registry.py --only-detect --resume`, then `--steps write,summary`.",
+        "- The Unicorn list is incomplete: 646 companies of roughly 1,300 worldwide (the source gave names without websites for many).",
+        "- Benchmark is partial: 46 companies (plus 17 excluded) from public secondary sources.",
+        "- a16z is names only (1,463 companies, no websites); without a website no careers page can be found, so those rows stay needs_review.",
+        "- Websites were not looked up on Wikidata (its robots.txt disallows /w/api.php for generic agents; see open issues).",
+        "- All blocks were measured from a cloud IP (Cloudflare challenges, HTTP 429 on robots.txt). A home connection may "
+        "behave differently; blocked entries were recorded with the reason and left alone, not retried aggressively.",
+        "- Name-as-identifier guesses on Greenhouse/Lever/Ashby can still be wrong for generic names; three were found and downgraded by hand.",
+        "- Companies marked 'timed out after 420s' hit a stall of the fetch layer during the run and are worth re-running.",
+    ]
     L.append("\n## needs_review, largest first\n")
     review = sorted((c for c in companies if status_of[c["key"]] == NEEDS_REVIEW), key=size_key)
     L.append(f"{len(review)} companies. Order: Fortune 500 rank, then unicorn valuation, then the rest by name. First 150:\n")
@@ -349,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("no candidates yet: run the merge step first")
         companies = load_candidates(CANDIDATES)
         results = load_progress()
+        apply_manual_overrides(companies, results)
         rows = write_outputs(companies, results) if "write" in steps else build_rows(companies, results)
         if "summary" in steps:
             write_summary(companies, results, rows)

@@ -41,7 +41,8 @@ def normalise_name(name: str) -> str:
     while tokens and tokens[0] in _LEADING and len(tokens) > 1:
         tokens.pop(0)
     # ".com" style endings ("1-800-Flowers.com") are not part of the brand
-    if len(tokens) > 1 and tokens[-1] in ("com", "io", "ai", "net", "org"):
+    # (only when written with a dot: "Luma AI" is not "Luma", "Asserts.ai" is "Asserts")
+    if len(tokens) > 1 and tokens[-1] in ("com", "io", "ai", "net", "org") and re.search(r"\.(com|io|ai|net|org)\W*$", (name or "").lower()):
         tokens.pop()
     while len(tokens) > 1 and tokens[-1] in LEGAL_SUFFIXES:
         tokens.pop()

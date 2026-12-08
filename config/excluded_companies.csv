@@ -1,0 +1,356 @@
+﻿name,groups,website,reason,source_file
+Uber,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Shein,unicorn,,unicorn: IPO,unicorns_excluded.csv
+DiDi,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Xiaomi,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Alibaba,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Lufax,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Meituan-Dianping,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Kuaishou,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Coreweave,unicorn,,unicorn: unspecified,unicorns_excluded.csv
+J&T Express,unicorn,,unicorn: IPO,unicorns_excluded.csv
+CATL,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Tencent Music,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Flipkart,unicorn|vc-accel,https://flipkart.com,unicorn: Acquired; vc-accel: Acquired by Walmart (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
+Paytm,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Adyen,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Pinduoduo,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Grab,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Squarespace,unicorn|vc-accel,https://squarespace.com,unicorn: Direct listing; vc-accel: Acquired in a take-private deal (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
+Gojek,unicorn,,unicorn: Merger to GoTo,unicorns_excluded.csv
+Wolt,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Toast,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Argo AI,unicorn,,unicorn: Defunct,unicorns_excluded.csv
+Tokopedia,unicorn,,unicorn: Merger to GoTo,unicorns_excluded.csv
+Roivant Sciences,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Slack Technologies,unicorn,,unicorn: IPO,unicorns_excluded.csv
+"Compass, Inc.",unicorn,,unicorn: IPO,unicorns_excluded.csv
+Gitlab,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Square,unicorn,,unicorn: IPO,unicorns_excluded.csv
+SoFi,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Zomato,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Stemcentrx,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Nowports,unicorn,,unicorn: IPO,unicorns_excluded.csv
+dLocal,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Krafton,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Ucar,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Zalando,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Peloton,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Credit Karma,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Ginkgo Bioworks,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Lending Club,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Sea Limited,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Bukalapak,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Zhihu,unicorn,,unicorn: IPO,unicorns_excluded.csv
+e-Shang Redwood,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Udemy,unicorn,,unicorn: IPO,unicorns_excluded.csv
+SmileDirectClub,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Zoox,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Cloudflare,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Delhivery,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Pure Storage,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Maoyan,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Jia.com,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Mogu,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Paytm Mall,unicorn,,unicorn: Devaluation,unicorns_excluded.csv
+Luckin Coffee,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Pivotal,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Monday.com,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Cazoo,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Woowa Brothers,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Ucommune,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Coursera,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Cambricon,unicorn,,unicorn: IPO,unicorns_excluded.csv
+The Hut Group,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Postmates,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Mercari,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Kingsoft,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Sportradar,unicorn,,unicorn: IPO,unicorns_excluded.csv
+PolicyBazaar,unicorn,,unicorn: IPO,unicorns_excluded.csv
+GoPro,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Babytree,unicorn,,unicorn: IPO,unicorns_excluded.csv
+"Roku, Inc.",unicorn,,unicorn: IPO,unicorns_excluded.csv
+Three Squirrels,unicorn,,unicorn: IPO,unicorns_excluded.csv
+AppDynamics,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+AvidXchange,unicorn,,unicorn: IPO,unicorns_excluded.csv
+NantHealth,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Meitu,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Nutanix,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Uxin,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Careem,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+AppLovin,unicorn,,unicorn: IPO,unicorns_excluded.csv
+ReNew Power,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Deliverr,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Auth0,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Mobileye,unicorn,,unicorn: IPO,unicorns_excluded.csv
+WalkMe,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Avito.ru,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+23andMe,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+IronSource,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+MedMen,unicorn,,unicorn: Reverse takeover,unicorns_excluded.csv
+Better Place,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Farfetch,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Freshly,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+MuleSoft,unicorn,,"unicorn: IPO, Acquired",unicorns_excluded.csv
+Jet.com,unicorn|vc-accel,https://jet.com,unicorn: Acquired; vc-accel: Acquired by Walmart (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
+LivingSocial,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+WhatsApp,unicorn|vc-sequoia,https://whatsapp.com,unicorn: Acquired; vc-sequoia: Acquired 2014,"unicorns_excluded.csv, vc_sequoia_excluded.csv"
+Lakala,unicorn,,unicorn: IPO,unicorns_excluded.csv
+UCloud,unicorn,,unicorn: IPO,unicorns_excluded.csv
+One Medical,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Quikr,unicorn,,unicorn: Devalued,unicorns_excluded.csv
+Letgo,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Ninebot,unicorn,,unicorn: IPO,unicorns_excluded.csv
+DouYu,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Proteus Digital Health,unicorn,,unicorn: Bankruptcy,unicorns_excluded.csv
+Duolingo,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Tuandaiwang,unicorn,,unicorn: Bankruptcy,unicorns_excluded.csv
+HomeAway,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Hike Messenger,unicorn,,unicorn: Defunct,unicorns_excluded.csv
+Deezer,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Jasper,unicorn|vc-sequoia,https://jasper.com,unicorn: Acquired; vc-sequoia: Acquired 2016,"unicorns_excluded.csv, vc_sequoia_excluded.csv"
+Paidy,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+eFront,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Sonder Corp.,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Solstice,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Darktrace,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Good Technology,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+BigBasket,unicorn,,unicorn: Acquired by TATA Group IPO (coming soon by 2024 - 2025 FY),unicorns_excluded.csv
+Nykaa,unicorn,,unicorn: IPO,unicorns_excluded.csv
+HeadSpin,unicorn,,unicorn: Devalued,unicorns_excluded.csv
+Gilt Groupe,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Vonage,unicorn,,unicorn: IPO,unicorns_excluded.csv
+ShopClues,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Global Fashion Group,unicorn,,unicorn: IPO,unicorns_excluded.csv
+TuSimple,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Wheels Up,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
+Coupa,unicorn,,unicorn: IPO,unicorns_excluded.csv
+SimpliVity,unicorn|vc-accel,https://simplivity.com,unicorn: Acquired; vc-accel: Acquired by HPE (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
+Coveo,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Kabam,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Rent the Runway,unicorn,,unicorn: IPO,unicorns_excluded.csv
+CRF Health,unicorn,,unicorn: Acquisition,unicorns_excluded.csv
+MySQL,unicorn|vc-benchmark,https://mysql.com,"unicorn: Acquisition; vc-benchmark: Not a company: open-source database product (originally listed as MySQL AB investment), not a hiring entity","unicorns_excluded.csv, vc_benchmark_excluded.csv"
+Heptagon,unicorn,,unicorn: Acquisition,unicorns_excluded.csv
+Shopify,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Truecaller,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Kik,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+AirWatch,unicorn|vc-accel,,unicorn: Acquired; vc-accel: Acquired by VMWare (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
+Lynda.com,unicorn|vc-accel,https://lynda.com,unicorn: Acquired; vc-accel: Acquired by LinkedIn (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
+Quotient Technology,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Shape Security,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Futu Holdings,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Peak Games,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Skyscanner,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Blue Apron,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Shazam,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Mobike,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Ele.me,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Duo Security,unicorn|vc-benchmark,,unicorn: Acquired; vc-benchmark: Acquired: Wikipedia title Duo Security redirects to Cisco,"unicorns_excluded.csv, vc_benchmark_excluded.csv"
+Bloom Energy,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Moderna Therapeutics,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Vlocity,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+JFrog,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Glovo,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+Innovent Biologics,unicorn,,unicorn: IPO,unicorns_excluded.csv
+iTutorGroup,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+9F,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Fangdd.com,unicorn,,unicorn: IPO,unicorns_excluded.csv
+36Kr Media,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Fanli,unicorn,,unicorn: Direct listing,unicorns_excluded.csv
+17Zuoye,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Zimi,unicorn,,unicorn: Acquired,unicorns_excluded.csv
+QingCloud,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Novogene,unicorn,,unicorn: IPO,unicorns_excluded.csv
+MissFresh,unicorn,,unicorn: IPO,unicorns_excluded.csv
+Essential Products,unicorn,,unicorn: Defunct,unicorns_excluded.csv
+AdMob,vc-sequoia|vc-accel,https://admob.com,vc-sequoia: Acquired 2010; vc-accel: Acquired by Google (per Accel company page),"vc_sequoia_excluded.csv, vc_accel_excluded.csv"
+Armis,vc-sequoia,https://armis.com,vc-sequoia: Acquired 2020,vc_sequoia_excluded.csv
+Atari,vc-sequoia,https://atari.com,vc-sequoia: Acquired 1976,vc_sequoia_excluded.csv
+Bridge,vc-sequoia,https://bridge.xyz,vc-sequoia: Acquired 2024,vc_sequoia_excluded.csv
+Deno,vc-sequoia,https://deno.land,vc-sequoia: Acquired 2026,vc_sequoia_excluded.csv
+Drift,vc-sequoia,https://drift.com,vc-sequoia: Acquired 2021,vc_sequoia_excluded.csv
+Evernote,vc-sequoia,https://evernote.com,vc-sequoia: Acquired 2023,vc_sequoia_excluded.csv
+Firetiger,vc-sequoia,https://firetiger.com,vc-sequoia: Acquired 2026,vc_sequoia_excluded.csv
+Jive Software,vc-sequoia,https://jivesoftware.com,vc-sequoia: Acquired 2017,vc_sequoia_excluded.csv
+KAYAK,vc-sequoia|vc-accel,https://kayak.com,vc-sequoia: Acquired 2013; vc-accel: Acquired by Booking Holdings. (per Accel company page),"vc_sequoia_excluded.csv, vc_accel_excluded.csv"
+Kumo,vc-sequoia,https://kumo.ai,vc-sequoia: Acquired 2026,vc_sequoia_excluded.csv
+LinkExchange,vc-sequoia|vc-accel,https://microsoft.com,vc-sequoia: Acquired 1998; vc-accel: Acquired by Microsoft (per Accel company page),"vc_sequoia_excluded.csv, vc_accel_excluded.csv"
+Meraki,vc-sequoia,https://meraki.com,vc-sequoia: Acquired 2012,vc_sequoia_excluded.csv
+Moovit,vc-sequoia,https://moovit.com,vc-sequoia: Acquired 2020,vc_sequoia_excluded.csv
+Mos,vc-sequoia,https://mos.com,vc-sequoia: Acquired 2025,vc_sequoia_excluded.csv
+Neeva,vc-sequoia,https://neeva.co,vc-sequoia: Acquired 2023,vc_sequoia_excluded.csv
+nxyz,vc-sequoia,https://n.xyz,vc-sequoia: Acquired 2023,vc_sequoia_excluded.csv
+OpenDNS,vc-sequoia,https://opendns.com,vc-sequoia: Acquired 2015,vc_sequoia_excluded.csv
+Pierre,vc-sequoia,https://pierre.computer,vc-sequoia: Acquired 2026,vc_sequoia_excluded.csv
+PlanGrid,vc-sequoia,https://plangrid.com,vc-sequoia: Acquired 2018,vc_sequoia_excluded.csv
+Qualtrics,vc-sequoia|vc-accel,https://qualtrics.com,vc-sequoia: Acquired 2018; vc-accel: Acquired by SAP (take-private) (per Accel company page),"vc_sequoia_excluded.csv, vc_accel_excluded.csv"
+Quantenna,vc-sequoia,,vc-sequoia: Acquired 2019,vc_sequoia_excluded.csv
+Quilt,vc-sequoia,https://quilt.app,vc-sequoia: Acquired 2025,vc_sequoia_excluded.csv
+Robust Intelligence,vc-sequoia,https://robustintelligence.com,vc-sequoia: Acquired 2024,vc_sequoia_excluded.csv
+Statsig,vc-sequoia,https://statsig.com,vc-sequoia: Acquired 2025,vc_sequoia_excluded.csv
+ThousandEyes,vc-sequoia,https://thousandeyes.com,vc-sequoia: Acquired 2020,vc_sequoia_excluded.csv
+Tola,vc-sequoia,https://usetola.com,vc-sequoia: Acquired 2025,vc_sequoia_excluded.csv
+Trulia,vc-sequoia|vc-accel,https://trulia.com,vc-sequoia: Acquired 2014; vc-accel: Acquired by Zillow Group (per Accel company page),"vc_sequoia_excluded.csv, vc_accel_excluded.csv"
+Tumblr,vc-sequoia,https://tumblr.com,vc-sequoia: Acquired 2013,vc_sequoia_excluded.csv
+X,vc-sequoia|vc-benchmark,https://x.com,"vc-sequoia: Acquired 2025; vc-benchmark: Acquired: Wikipedia says X (formerly Twitter) is owned by X Corp, a SpaceX subsidiary","vc_sequoia_excluded.csv, vc_benchmark_excluded.csv"
+Xoom,vc-sequoia,https://xoom.com,vc-sequoia: Acquired 2015,vc_sequoia_excluded.csv
+YouTube,vc-sequoia,https://youtube.com,vc-sequoia: Acquired 2006,vc_sequoia_excluded.csv
+Zappos,vc-sequoia,https://zappos.com,vc-sequoia: Acquired 2009,vc_sequoia_excluded.csv
+99designs,vc-accel,https://99designs.com,vc-accel: Acquired by Vistaprint (per Accel company page),vc_accel_excluded.csv
+Actuate,vc-accel,https://actuate.com,vc-accel: Acquired by OpenText (per Accel company page),vc_accel_excluded.csv
+Agile Software,vc-accel,https://agilesoft.com,vc-accel: Acquired by Oracle (per Accel company page),vc_accel_excluded.csv
+AirKit,vc-accel,https://airkit.com,vc-accel: Acquired by Salesforce (per Accel company page),vc_accel_excluded.csv
+Ally,vc-accel,https://ally.io,vc-accel: Acquired by Microsoft (per Accel company page),vc_accel_excluded.csv
+AMCC (Applied Micro Circuits Corporation),vc-accel,,vc-accel: Acquired by MACOM (per Accel company page),vc_accel_excluded.csv
+Amobee,vc-accel,https://amobee.com,vc-accel: Acquired by Singtel (per Accel company page),vc_accel_excluded.csv
+Anchor FM,vc-accel,https://anchor.fm,vc-accel: Acquired by Spotify (per Accel company page),vc_accel_excluded.csv
+Arcot Systems,vc-accel,,vc-accel: Acquired by CA Technologies (per Accel company page),vc_accel_excluded.csv
+ArrowPoint Communications,vc-accel,,vc-accel: Acquired by Cisco Systems (per Accel company page),vc_accel_excluded.csv
+atSpoke,vc-accel,https://atspoke.com,vc-accel: Acquired by Okta (per Accel company page),vc_accel_excluded.csv
+Avito,vc-accel,https://avito.ru,vc-accel: Acquired by Naspers (per Accel company page),vc_accel_excluded.csv
+BBN Technologies,vc-accel,https://bbn.com,vc-accel: Acquired by Raytheon (per Accel company page),vc_accel_excluded.csv
+Blameless,vc-accel,https://blameless.com,vc-accel: Acquired by FireHydrant (per Accel company page),vc_accel_excluded.csv
+Blue Jeans Network,vc-accel,https://bluejeans.com,vc-accel: Acquired by Verizon (per Accel company page),vc_accel_excluded.csv
+Bonobos,vc-accel,https://bonobos.com,vc-accel: Acquired by Walmart (per Accel company page),vc_accel_excluded.csv
+Braintree,vc-accel,https://braintreepayments.com,vc-accel: Acquired by PayPal (per Accel company page),vc_accel_excluded.csv
+Brightmail,vc-accel,https://brightmail.com,vc-accel: Acquired by Symantec (per Accel company page),vc_accel_excluded.csv
+Brumbrum,vc-accel,https://brumbrum.it,vc-accel: Acquired by Cazoo (per Accel company page),vc_accel_excluded.csv
+Calastone,vc-accel,https://calastone.com,vc-accel: Acquired by The Carlyle Group (per Accel company page),vc_accel_excluded.csv
+CapriCoast,vc-accel,,vc-accel: Acquired by HomeLane (per Accel company page),vc_accel_excluded.csv
+CardSpring,vc-accel,https://cardspring.com,vc-accel: Acquired by Twitter (per Accel company page),vc_accel_excluded.csv
+Centrify,vc-accel,https://centrify.com,vc-accel: Acquired by Thoma Bravo (per Accel company page),vc_accel_excluded.csv
+Cloudera,vc-accel,https://cloudera.com,"vc-accel: Acquired by Clayton, Dubilier & Rice and KKR (per Accel company page)",vc_accel_excluded.csv
+Codecov,vc-accel,https://about.codecov.io,vc-accel: Acquired by Sentry (per Accel company page),vc_accel_excluded.csv
+Coremetrics,vc-accel,,vc-accel: Acquired by IBM (per Accel company page),vc_accel_excluded.csv
+Cornershop,vc-accel,https://cornershopapp.com,vc-accel: Acquired by Uber (per Accel company page),vc_accel_excluded.csv
+Counterpane,vc-accel,,vc-accel: Acquired by BT Group (per Accel company page),vc_accel_excluded.csv
+Dapper,vc-accel,,vc-accel: Acquired by Yahoo! (per Accel company page),vc_accel_excluded.csv
+Databand,vc-accel,https://databand.ai,vc-accel: Acquired by IBM (per Accel company page),vc_accel_excluded.csv
+Dealer Dot Com,vc-accel,https://dealer.com,vc-accel: Acquired by Dealertrack (per Accel company page),vc_accel_excluded.csv
+DecisionLink,vc-accel,https://decisionlink.com,vc-accel: Acquired by XFactor.io (per Accel company page),vc_accel_excluded.csv
+Demisto,vc-accel,https://demisto.com,vc-accel: Acquired by Palo Alto Networks (per Accel company page),vc_accel_excluded.csv
+Diapers.com,vc-accel,https://diapers.com,vc-accel: Acquired by Amazon (per Accel company page),vc_accel_excluded.csv
+Dropcam,vc-accel,https://dropcam.com,vc-accel: Acquired by Nest (Google) (per Accel company page),vc_accel_excluded.csv
+Duetto,vc-accel,https://duettocloud.com,vc-accel: Acquired by GrowthCurve Capital (per Accel company page),vc_accel_excluded.csv
+E8 Storage Systems,vc-accel,,vc-accel: Acquired by Amazon (per Accel company page),vc_accel_excluded.csv
+Gel Data,vc-accel,https://edgedb.com,vc-accel: Acquired by Vercel (per Accel company page),vc_accel_excluded.csv
+EduPristine,vc-accel,https://edupristine.com,vc-accel: Acquired by DeVry (per Accel company page),vc_accel_excluded.csv
+Effectiv,vc-accel,https://effectiv.ai,vc-accel: Acquired by Socure (per Accel company page),vc_accel_excluded.csv
+Elements,vc-accel,https://elements.io,vc-accel: Acquired by Circle (per Accel company page),vc_accel_excluded.csv
+Entytle,vc-accel,https://entytle.com,vc-accel: Acquired by RapidCanvas (per Accel company page),vc_accel_excluded.csv
+Ermetic,vc-accel,https://ermetic.com,vc-accel: Acquired by Tenable (per Accel company page),vc_accel_excluded.csv
+Fictiv,vc-accel,https://fictiv.com,vc-accel: Acquired by MISUMI (per Accel company page),vc_accel_excluded.csv
+Flink,vc-accel,https://miflink.com,vc-accel: Acquired by WeBull (per Accel company page),vc_accel_excluded.csv
+ForgeRock,vc-accel,https://forgerock.com,vc-accel: Acquired by Thoma Bravo (per Accel company page),vc_accel_excluded.csv
+Fortigo,vc-accel,https://4tigo.com,vc-accel: Acquired by Cogoport (per Accel company page),vc_accel_excluded.csv
+Frame.io,vc-accel,https://frame.io,vc-accel: Acquired by Adobe (per Accel company page),vc_accel_excluded.csv
+Fusion-io,vc-accel,,vc-accel: Acquired by SanDisk (per Accel company page),vc_accel_excluded.csv
+Galileo,vc-accel,https://galileo-ft.com,vc-accel: Acquired by SoFi (per Accel company page),vc_accel_excluded.csv
+GlowRoad,vc-accel,https://glowroad.com,vc-accel: Acquired by Amazon (per Accel company page),vc_accel_excluded.csv
+Hassle,vc-accel,https://helpling.com,vc-accel: Acquired by Helpling (per Accel company page),vc_accel_excluded.csv
+Heptio,vc-accel,https://heptio.com,vc-accel: Acquired by VMware (per Accel company page),vc_accel_excluded.csv
+Hotel Tonight,vc-accel,https://hoteltonight.com,vc-accel: Acquired by Airbnb (per Accel company page),vc_accel_excluded.csv
+Hubble,vc-accel,https://hubble.net,vc-accel: Acquired by NetSPI (per Accel company page),vc_accel_excluded.csv
+Humio,vc-accel,https://humio.com,vc-accel: Acquired by Crowdstrike (per Accel company page),vc_accel_excluded.csv
+Humyn Labs,vc-accel,https://humynlabs.ai,vc-accel: Acquired by Kratos Studios (per Accel company page),vc_accel_excluded.csv
+Innovist,vc-accel,https://innovist.com,vc-accel: Acquired by L'Oreal (per Accel company page),vc_accel_excluded.csv
+Instana,vc-accel,https://instana.com,vc-accel: Acquired by IBM (per Accel company page),vc_accel_excluded.csv
+Invoice 2go,vc-accel,https://invoice2go.com,vc-accel: Acquired by Bill.com (per Accel company page),vc_accel_excluded.csv
+IronPlanet,vc-accel,https://ironplanet.com,vc-accel: Acquired by Ritchie Bros. Auctioneers (per Accel company page),vc_accel_excluded.csv
+Itemfield,vc-accel,,vc-accel: Acquired by Informatica (per Accel company page),vc_accel_excluded.csv
+Jifflenow,vc-accel,https://jifflenow.com,vc-accel: Acquired by Cvent (per Accel company page),vc_accel_excluded.csv
+Jify,vc-accel,https://jify.co,vc-accel: Acquired by MoneyView (per Accel company page),vc_accel_excluded.csv
+Krux,vc-accel,https://salesforce.com,vc-accel: Acquired by Salesforce (per Accel company page),vc_accel_excluded.csv
+KupiVIP,vc-accel,https://kupivip.ru,vc-accel: Acquired by Sapato.ru (per Accel company page),vc_accel_excluded.csv
+Learnvest,vc-accel,https://learnvest.com,vc-accel: Acquired by Northwestern Mutual (per Accel company page),vc_accel_excluded.csv
+Legendary,vc-accel,https://legendary.com,vc-accel: Acquired by WANDA Group (per Accel company page),vc_accel_excluded.csv
+LogicLoop,vc-accel,https://logicloop.com,vc-accel: Acquired by Hummingbird (per Accel company page),vc_accel_excluded.csv
+Lola,vc-accel,https://lola.com,vc-accel: Acquired by Capital One (per Accel company page),vc_accel_excluded.csv
+Maverix,vc-accel,https://maverix.in,vc-accel: Acquired by Curefoods (per Accel company page),vc_accel_excluded.csv
+Mayhem,vc-accel,https://mayhem.gg,vc-accel: Acquired by Niantic (per Accel company page),vc_accel_excluded.csv
+Mech Mocha,vc-accel,https://mechmocha.com,vc-accel: Acquired by Flipkart (per Accel company page),vc_accel_excluded.csv
+MoPub,vc-accel,https://mopub.com,vc-accel: Acquired by Twitter (per Accel company page),vc_accel_excluded.csv
+MyFitnessPal,vc-accel,https://myfitnesspal.com,vc-accel: Acquired by Under Armour (per Accel company page),vc_accel_excluded.csv
+MyHeritage,vc-accel,https://myheritage.com,vc-accel: Acquired by Francisco Partners (per Accel company page),vc_accel_excluded.csv
+Myntra,vc-accel,https://myntra.com,vc-accel: Acquired by Flipkart (per Accel company page),vc_accel_excluded.csv
+Nextbit,vc-accel,https://nextbit.com,vc-accel: Acquired by Razer (per Accel company page),vc_accel_excluded.csv
+NextG Networks,vc-accel,https://nextgnetworks.net,vc-accel: Acquired by Crown Castle (per Accel company page),vc_accel_excluded.csv
+Nines,vc-accel,https://nines.com,vc-accel: Acquired by Sirona Medical (per Accel company page),vc_accel_excluded.csv
+Octarine,vc-accel,https://octarinesec.com,vc-accel: Acquired by VMWare (per Accel company page),vc_accel_excluded.csv
+Onco.com,vc-accel,https://onco.com,vc-accel: Acquired by Apollo Hospitals (per Accel company page),vc_accel_excluded.csv
+OPOWER,vc-accel,https://opower.com,vc-accel: Acquired by Oracle (per Accel company page),vc_accel_excluded.csv
+Origami Logic,vc-accel,https://origamilogic.com,vc-accel: Acquired by Intuit (per Accel company page),vc_accel_excluded.csv
+Osmo,vc-accel,https://playosmo.com,vc-accel: Acquired by BYJU'S (per Accel company page),vc_accel_excluded.csv
+Packlink,vc-accel,https://packlink.com,vc-accel: Acquired by Auctane (per Accel company page),vc_accel_excluded.csv
+Parature,vc-accel,https://parature.com,vc-accel: Acquired by Microsoft (per Accel company page),vc_accel_excluded.csv
+PeopleDoc,vc-accel,https://people-doc.com,vc-accel: Acquired by Ultimate Software (per Accel company page),vc_accel_excluded.csv
+Pi Labs,vc-accel,,vc-accel: Acquired by Microsoft (per Accel company page),vc_accel_excluded.csv
+PictureTel,vc-accel,,vc-accel: Acquired by Polycom (per Accel company page),vc_accel_excluded.csv
+PillPack,vc-accel,https://pillpack.com,vc-accel: Acquired by Amazon (per Accel company page),vc_accel_excluded.csv
+Pismo,vc-accel,https://pismo.io,vc-accel: Acquired by Visa (per Accel company page),vc_accel_excluded.csv
+Playfish,vc-accel,https://playfish.com,vc-accel: Acquired by Electronic Arts (per Accel company page),vc_accel_excluded.csv
+Plex Systems,vc-accel,https://plex.com,vc-accel: Acquired by Rockwell Automation (per Accel company page),vc_accel_excluded.csv
+Pond5,vc-accel,https://pond5.com,vc-accel: Acquired by Shutterstock (per Accel company page),vc_accel_excluded.csv
+Pontis,vc-accel,,vc-accel: Acquired by Amdocs (per Accel company page),vc_accel_excluded.csv
+Privitar,vc-accel,https://privitar.com,vc-accel: Acquired by Informatica (per Accel company page),vc_accel_excluded.csv
+Qlik,vc-accel,https://qlikview.com,vc-accel: Acquired by Thoma Bravo (per Accel company page),vc_accel_excluded.csv
+Qriously,vc-accel,https://brandwatch.com,vc-accel: Acquired by Brandwatch (per Accel company page),vc_accel_excluded.csv
+QuBit,vc-accel,https://qubit.com,vc-accel: Acquired by Coveo (per Accel company page),vc_accel_excluded.csv
+QwikCilver,vc-accel,https://qwikcilver.com,vc-accel: Acquired by Pine Labs (per Accel company page),vc_accel_excluded.csv
+Rapt,vc-accel,,vc-accel: Acquired by Microsoft (per Accel company page),vc_accel_excluded.csv
+relateIQ,vc-accel,https://relateiq.com,vc-accel: Acquired by Salesforce (per Accel company page),vc_accel_excluded.csv
+Responsys,vc-accel,https://responsys.com,vc-accel: Acquired by Oracle (per Accel company page),vc_accel_excluded.csv
+RiskRecon,vc-accel,https://riskrecon.com,vc-accel: Acquired by Mastercard (per Accel company page),vc_accel_excluded.csv
+Rylo,vc-accel,https://rylo.com,vc-accel: Acquired by VSCO (per Accel company page),vc_accel_excluded.csv
+Sansa Security,vc-accel,,vc-accel: Acquired by ARM (per Accel company page),vc_accel_excluded.csv
+Savi Technology,vc-accel,,vc-accel: Acquired by Lockheed Martin (per Accel company page),vc_accel_excluded.csv
+Searchlight,vc-accel,https://searchlight.ai,vc-accel: Acquired by Multiverse (per Accel company page),vc_accel_excluded.csv
+Segment,vc-accel,https://segment.com,vc-accel: Acquired by Twilio (per Accel company page),vc_accel_excluded.csv
+Semmle,vc-accel,https://semmle.com,vc-accel: Acquired by GitHub (per Accel company page),vc_accel_excluded.csv
+ServiceChannel,vc-accel,https://servicechannel.com,vc-accel: Acquired by Fortive Corporation (per Accel company page),vc_accel_excluded.csv
+SilverRail,vc-accel,https://silverrailtech.com,vc-accel: Acquired by Expedia (per Accel company page),vc_accel_excluded.csv
+Simility,vc-accel,https://simility.com,vc-accel: Acquired by PayPal (per Accel company page),vc_accel_excluded.csv
+simsim,vc-accel,https://simsim.in,vc-accel: Acquired by Google (per Accel company page),vc_accel_excluded.csv
+Skipjaq,vc-accel,https://skyscanner.com,vc-accel: Acquired by Skyscanner (per Accel company page),vc_accel_excluded.csv
+Slintel,vc-accel,https://slintel.com,vc-accel: Acquired by 6sense (per Accel company page),vc_accel_excluded.csv
+Smashgg,vc-accel,https://smash.gg,vc-accel: Acquired by Microsoft (per Accel company page),vc_accel_excluded.csv
+Sonatype,vc-accel,https://sonatype.com,vc-accel: Acquired by Vista Equity Partners (per Accel company page),vc_accel_excluded.csv
+Space Ape,vc-accel,https://spaceapegames.com,vc-accel: Acquired by Supercell (per Accel company page),vc_accel_excluded.csv
+Spindle Technologies,vc-accel,https://spindle.ai,vc-accel: Acquired by Salesforce (per Accel company page),vc_accel_excluded.csv
+Split,vc-accel,https://split.io,vc-accel: Acquired by Harness (per Accel company page),vc_accel_excluded.csv
+SpringSource,vc-accel,https://springsource.com,vc-accel: Acquired by VMWare (per Accel company page),vc_accel_excluded.csv
+Streambase,vc-accel,,vc-accel: Acquired by TIBCO (per Accel company page),vc_accel_excluded.csv
+Supercell,vc-accel,https://supercell.com,vc-accel: Acquired by Softbank (per Accel company page),vc_accel_excluded.csv
+Swiftkey,vc-accel,https://swiftkey.com,vc-accel: Acquired by Microsoft (per Accel company page),vc_accel_excluded.csv
+Taxi For Sure,vc-accel,https://olacabs.com,vc-accel: Acquired by Ola Cabs (per Accel company page),vc_accel_excluded.csv
+Tessian,vc-accel,https://tessian.com,vc-accel: Acquired by Proofpoint (per Accel company page),vc_accel_excluded.csv
+TierZero,vc-accel,https://tierzero.ai,vc-accel: Acquired by Cognition (per Accel company page),vc_accel_excluded.csv
+Travelstop,vc-accel,https://travelstop.com,vc-accel: Acquired by Wego (per Accel company page),vc_accel_excluded.csv
+Trifacta,vc-accel,https://trifacta.com,vc-accel: Acquired by Alteryx (per Accel company page),vc_accel_excluded.csv
+Truebill,vc-accel,https://truebill.com,vc-accel: Acquired by Rocket Mortgage (per Accel company page),vc_accel_excluded.csv
+Ubiquisys,vc-accel,,vc-accel: Acquired by Cisco (per Accel company page),vc_accel_excluded.csv
+UserTesting,vc-accel,https://usertesting.com,vc-accel: Acquired by Thoma Bravo and Sunstone Partners (per Accel company page),vc_accel_excluded.csv
+Venmo,vc-accel,https://venmo.com,vc-accel: Acquired by Braintree/PayPal (per Accel company page),vc_accel_excluded.csv
+VoidZero,vc-accel,https://voidzero.dev,vc-accel: Acquired by Cloudflare (per Accel company page),vc_accel_excluded.csv
+Webroot,vc-accel,https://webroot.com,vc-accel: Acquired by Carbonite (per Accel company page),vc_accel_excluded.csv
+Welcome,vc-accel,https://welco.me,vc-accel: Acquired by Dorsia (per Accel company page),vc_accel_excluded.csv
+WIBMO,vc-accel,https://wibmo.co,vc-accel: Acquired by Payu (per Accel company page),vc_accel_excluded.csv
+Wily Technology,vc-accel,https://wilytech.com,vc-accel: Acquired by CA Technologies (per Accel company page),vc_accel_excluded.csv
+WyzAnt,vc-accel,https://wyzant.com,vc-accel: Acquired by IXL Learning (per Accel company page),vc_accel_excluded.csv
+XebiaLabs,vc-accel,https://xebialabs.com,vc-accel: Acquired by TPG Capital (per Accel company page),vc_accel_excluded.csv
+Zarget,vc-accel,,vc-accel: Acquired by Freshworks (per Accel company page),vc_accel_excluded.csv
+Zebrium,vc-accel,https://zebrium.com,vc-accel: Acquired by ScienceLogic (per Accel company page),vc_accel_excluded.csv
+AOL,vc-benchmark,https://aol.com,vc-benchmark: Acquired: Wikipedia says AOL is owned by Bending Spoons,vc_benchmark_excluded.csv
+Demandforce,vc-benchmark,,vc-benchmark: Acquired: Wikipedia title Demandforce redirects to Internet Brands,vc_benchmark_excluded.csv
+EBags.com,vc-benchmark,https://ebags.com,vc-benchmark: Acquired by Samsonite in 2017 (Wikipedia),vc_benchmark_excluded.csv
+Friendster,vc-benchmark,https://friendster.com,vc-benchmark: Service shut down: Wikidata item has a dissolved date (P576),vc_benchmark_excluded.csv
+JAMDAT,vc-benchmark,,vc-benchmark: Acquired: Wikipedia title JAMDAT redirects to EA Mobile (Electronic Arts),vc_benchmark_excluded.csv
+Juniper Networks,vc-benchmark,https://juniper.net,"vc-benchmark: No longer independent: Wikipedia describes it in past tense (""was an American ... corporation""), acquirer not read",vc_benchmark_excluded.csv
+Marin Software,vc-benchmark,https://marinsoftware.com,vc-benchmark: Dissolved in 2025 on declaring bankruptcy (Wikipedia),vc_benchmark_excluded.csv
+Metacafe,vc-benchmark,https://metacafe.com,vc-benchmark: Shut down: Wikipedia says website and social profiles became inactive 28 Aug 2021,vc_benchmark_excluded.csv
+Palm,vc-benchmark,https://palm.com,vc-benchmark: Defunct: Wikipedia describes it in past tense and Wikidata has a dissolved date (P576),vc_benchmark_excluded.csv
+Tellme Networks,vc-benchmark,https://tellme.com,"vc-benchmark: Defunct/absorbed: Wikipedia describes it in past tense (""was an American company""), acquirer not read",vc_benchmark_excluded.csv
+Zipcar,vc-benchmark,https://zipcar.com,vc-benchmark: Acquired: Wikipedia says subsidiary of Avis Budget Group,vc_benchmark_excluded.csv
+Manus,vc-benchmark,https://manus.im,vc-benchmark: Acquisition agreed: Wikipedia says Meta Platforms agreed to buy Manus for $2 billion (2025),vc_benchmark_excluded.csv
+Red Hat,vc-benchmark,https://redhat.com,vc-benchmark: Acquired: Wikipedia says Red Hat is an operating independent subsidiary of IBM,vc_benchmark_excluded.csv

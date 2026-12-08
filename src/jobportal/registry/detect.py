@@ -691,6 +691,11 @@ async def _decide(fetcher: Any, adapters: dict[str, Any], name: str, website: st
 
     # ---- step 6: name-as-identifier guess ---------------------------------------------------------------------------
     guess = await guess_ats(fetcher, adapters, name, website, res.evidence)
+    if guess and not website:
+        # Without a website the only evidence is the name itself, so a board is never enabled automatically.
+        fam, token, pr, why = guess
+        return _finish(res, name, NEEDS_REVIEW, f"no website known; possible {fam} board '{token}' ({why}) - not enabled, "
+                       "confirm by hand", family=fam)
     if guess:
         fam, token, pr, why = guess
         res.family = fam

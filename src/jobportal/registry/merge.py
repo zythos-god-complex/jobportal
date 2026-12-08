@@ -38,6 +38,8 @@ SOURCES: tuple[tuple[str, str, bool], ...] = (
     ("vc_a16z_excluded", "vc-a16z", True),
 )
 
+# placeholder sites that appear in a source (Sequoia shows 'domain.com' for three companies): never a company website
+BOGUS_DOMAINS = frozenset({"domain.com", "example.com", "example.org", "localhost"})
 FOREIGN_NOTE = "foreign unicorn: US-job check pending"
 NO_WEBSITE_NOTE = "no website found"
 _US_NAMES = ("united states", "usa", "u.s.", "us")
@@ -102,6 +104,11 @@ def parse_extra(raw: str) -> dict[str, str]:
     return out
 
 
+def _clean_site(raw: str) -> str:
+    site = site_url(raw)
+    return "" if registrable_domain(site) in BOGUS_DOMAINS else site
+
+
 def read_source(path: Path, group: str, excluded: bool) -> list[Cand]:
     if not path.exists():
         log.warning("missing source file %s", path)
@@ -114,7 +121,7 @@ def read_source(path: Path, group: str, excluded: bool) -> list[Cand]:
                 continue
             out.append(Cand(
                 name=name,
-                website=site_url(row.get("website") or ""),
+                website=_clean_site(row.get("website") or ""),
                 group=group,
                 source_file=path.name,
                 source_url=(row.get("source_url") or "").strip(),
@@ -199,10 +206,9 @@ def _merge_pass(cands: list[Cand], review: list[dict[str, str]], label: str) -> 
             elif len(same) == 1:
                 target = same[0]
             elif len(same) > 1:
-                target = same[0]
-                review.append({
+                review.append({   # not merged: guessing which of the namesakes this is would be a coin flip
                     "kind": "ambiguous name, no website", "name": c.name, "other": "; ".join(e.website for e in same),
-                    "detail": f"{len(same)} companies share this name; merged into the first ({label})",
+                    "detail": f"{len(same)} companies share this name; kept as a separate row ({label})",
                     "sources": c.source_file,
                 })
         if target is None:
@@ -224,6 +230,19 @@ def _merge_pass(cands: list[Cand], review: list[dict[str, str]], label: str) -> 
 
 def _near_matches(idx: _Index, review: list[dict[str, str]]) -> None:
     """Fuzzy name pairs where at least one side has no website (so the domain rule could not decide)."""
+    by_key: dict[str, list[Entry]] = defaultdict(list)
+    for e in idx.entries:
+        by_key[normalise_name(e.name)].append(e)
+    for k, es in by_key.items():
+        for suffix in ("ai", "io", "com"):
+            for ea in es:
+                for eb in by_key.get(f"{k} {suffix}", []):
+                    review.append({
+                        "kind": f"name differs by trailing '{suffix}'", "name": ea.name, "other": eb.name,
+                        "detail": f"kept apart (could be one company, e.g. Mistral / Mistral AI, or two, e.g. Luma / Luma AI); "
+                                  f"websites '{ea.website}' / '{eb.website}'",
+                        "sources": f"{','.join(ea.sources)}; {','.join(eb.sources)}",
+                    })
     by_first: dict[str, list[tuple[str, Entry]]] = defaultdict(list)
     for e in idx.entries:
         by_first[normalise_name(e.name)[:1]].append((normalise_name(e.name), e))
@@ -267,6 +286,8 @@ def merge_sources(data_dir: Path, existing_rows: list[dict[str, str]] | None = N
     kept_active = 0
     for e in eidx.entries:
         match = idx.by_domain.get(e.domain) if e.domain else None
+        if match is not None and not _same_brand(match.name, e.name):
+            match = None   # shared parent domain only (e.g. an acquired company pointing at microsoft.com): not the same company
         if match is None:
             cands = idx.by_name.get(normalise_name(e.name), [])
             match = next((m for m in cands if not (m.domain and e.domain and m.domain != e.domain)), None)
@@ -317,6 +338,11 @@ def merge_sources(data_dir: Path, existing_rows: list[dict[str, str]] | None = N
         "without_website": sum(1 for c in companies if not c["website"]), "pinned_rows": pinned,
     }
     return MergeResult(companies, excluded_out, review, stats)
+
+
+def _same_brand(a: str, b: str) -> bool:
+    ka, kb = normalise_name(a), normalise_name(b)
+    return ka == kb or ka.startswith(kb + " ") or kb.startswith(ka + " ")
 
 
 def _apply_pinned(companies: list[dict[str, Any]], existing: list[dict[str, str]]) -> int:
@@ -378,7 +404,7 @@ async def resolve_websites(fetcher: Any, companies: list[dict[str, Any]], cache_
     results cached in cache_path so a rerun asks nothing twice. If robots.txt disallows the API (it does for generic
     crawlers at the time of writing) the lookup stops at the first refusal and every remaining company stays without a
     website (status needs_review in the detection step). Names are never turned into guessed domains."""
-    from ..errors import BlockedError, FetchError, RobotsDisallowedError
+    from ..errors import BlockedError, FetchError, RateLimitedError, RobotsDisallowedError
     from .names import normalise_name as nn
 
     cache: dict[str, Any] = {}
@@ -396,31 +422,34 @@ async def resolve_websites(fetcher: Any, companies: list[dict[str, Any]], cache_
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
 
-    for c in todo:
-        qid = c.get("wikidata") or ""
-        ck = qid or nn(c["name"])
-        if ck in cache:
-            site = cache[ck]
-            stats["cached"] += 1
-        else:
-            try:
-                stats["asked"] += 1
-                site = await _lookup_wikidata(fetcher, c["name"], qid)
-            except (RobotsDisallowedError, BlockedError) as exc:
-                stats["stopped"] = f"Wikidata not queried further: {exc.reason}"
-                break
-            except FetchError as exc:
-                log.warning("wikidata lookup failed for %s: %s", c["name"], exc.reason)
-                continue
-            cache[ck] = site
-            if stats["asked"] % 50 == 0:
-                save()
-        if site:
-            c["website"] = site
-            c["notes"] = "; ".join(p for p in c["notes"].split("; ") if p and p != NO_WEBSITE_NOTE)
-            c["notes"] = (c["notes"] + "; " if c["notes"] else "") + "website from Wikidata"
-            stats["resolved"] += 1
-    save()
+    try:
+        for c in todo:
+            qid = c.get("wikidata") or ""
+            ck = qid or nn(c["name"])
+            if ck in cache:
+                site = cache[ck]
+                stats["cached"] += 1
+            else:
+                try:
+                    stats["asked"] += 1
+                    site = await _lookup_wikidata(fetcher, c["name"], qid)
+                except (RobotsDisallowedError, BlockedError, RateLimitedError) as exc:
+                    # refusal or persistent 429: stop for this run, do not retry other names against the same host
+                    stats["stopped"] = f"Wikidata not queried further: {exc.reason}"
+                    break
+                except FetchError as exc:
+                    log.warning("wikidata lookup failed for %s: %s", c["name"], exc.reason)
+                    continue
+                cache[ck] = site
+                if stats["asked"] % 50 == 0:
+                    save()
+            if site:
+                c["website"] = site
+                c["notes"] = "; ".join(p for p in c["notes"].split("; ") if p and p != NO_WEBSITE_NOTE)
+                c["notes"] = (c["notes"] + "; " if c["notes"] else "") + "website from Wikidata"
+                stats["resolved"] += 1
+    finally:
+        save()
     return stats
 
 
