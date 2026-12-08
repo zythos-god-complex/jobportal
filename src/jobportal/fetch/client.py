@@ -119,19 +119,47 @@ class PoliteFetcher:
         self._clock = clock
         self._limiter = HostLimiter(clock=clock, sleep=sleep, rand=rand, profiles=profiles)
         self._sem = asyncio.Semaphore(max_concurrency)
-        self._client = httpx.AsyncClient(
-            transport=transport,
-            timeout=timeout,
-            follow_redirects=False,
-            headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate, br"},
-        )
-        self._client.cookies.jar.set_policy(_NoCookies())
+        self._transport, self._http_timeout, self._max_concurrency = transport, timeout, max_concurrency
+        self._client = self._new_client()
+        self._retired: list[httpx.AsyncClient] = []   # replaced clients, closed later (kept referenced meanwhile)
+        self._reset_tasks: set[asyncio.Task[None]] = set()
         self._robots: dict[str, _RobotsEntry] = {}
         self._robots_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._totals = {"requests": 0, "not_modified": 0, "bytes": 0, "retries": 0, "errors": 0}
         self._hosts: dict[str, dict[str, int]] = defaultdict(
             lambda: {"requests": 0, "not_modified": 0, "bytes": 0, "rate_limited": 0, "errors": 0}
         )
+
+    def _new_client(self) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=self._transport,
+            timeout=self._http_timeout,
+            follow_redirects=False,
+            headers={"User-Agent": self.user_agent, "Accept-Encoding": "gzip, deflate, br"},
+            limits=httpx.Limits(max_connections=self._max_concurrency * 4,
+                                max_keepalive_connections=self._max_concurrency * 2, keepalive_expiry=15.0),
+        )
+        client.cookies.jar.set_policy(_NoCookies())
+        return client
+
+    def _reset_client(self, stale: httpx.AsyncClient) -> None:
+        """Swap in a fresh HTTP client when `stale` is wedged (its connection pool lost slots to cancelled requests,
+        which shows up as PoolTimeout for every later request). The old client is closed after in-flight requests
+        have had time to finish. No-op if somebody else already replaced it."""
+        if self._client is not stale:
+            return
+        self._client = self._new_client()
+        self._retired.append(stale)
+
+        async def _close_later() -> None:
+            await asyncio.sleep(EXCHANGE_TIMEOUT_SECONDS + 5)
+            if stale in self._retired:
+                self._retired.remove(stale)
+                await stale.aclose()
+
+        task = asyncio.get_running_loop().create_task(_close_later())
+        self._reset_tasks.add(task)
+        task.add_done_callback(self._reset_tasks.discard)
 
     async def __aenter__(self) -> PoliteFetcher:
         return self
@@ -140,7 +168,11 @@ class PoliteFetcher:
         await self.aclose()
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        for task in list(self._reset_tasks):
+            task.cancel()
+        clients, self._retired = [self._client, *self._retired], []
+        for client in clients:
+            await client.aclose()
 
     def stats(self) -> dict[str, Any]:
         """Counters for the run record. requests includes robots.txt fetches; bytes is decoded body size."""
@@ -289,18 +321,22 @@ class PoliteFetcher:
         # is held only for the exchange itself, which has a hard total timeout.
         async with self._limiter.lane(host):
             try:
+                client = self._client
                 async with asyncio.timeout(EXCHANGE_TIMEOUT_SECONDS):
                     async with self._sem:
                         self._totals["requests"] += 1
                         stats["requests"] += 1
-                        r = await self._client.request(method, url, **kw)
+                        r = await client.request(method, url, **kw)
             except httpx.HTTPError as exc:
                 self._totals["errors"] += 1
                 stats["errors"] += 1
+                if isinstance(exc, httpx.PoolTimeout):
+                    self._reset_client(client)
                 raise NetworkError(f"{type(exc).__name__}: {exc}", url=url) from exc
             except TimeoutError:
                 self._totals["errors"] += 1
                 stats["errors"] += 1
+                self._reset_client(client)   # a request cancelled mid-flight can leave a pool slot behind
                 raise NetworkError(f"exchange timed out after {EXCHANGE_TIMEOUT_SECONDS:.0f}s", url=url) from None
         resp = HttpResponse(r.status_code, str(r.url), {k.lower(): v for k, v in r.headers.items()}, r.content)
         self._totals["bytes"] += len(resp.content)
