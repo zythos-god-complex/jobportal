@@ -51,7 +51,7 @@ log = logging.getLogger("build_registry")
 USER_AGENT = "JobPortalLocal/1.0 (personal single-user job reader)"
 COLUMNS = ["name", "groups", "website", "careers_url", "ats_type", "ats_id", "enabled", "notes"]
 CONCURRENCY = 8
-PER_COMPANY_TIMEOUT = 420.0
+PER_COMPANY_TIMEOUT = 150.0   # backstop only: detect_company enforces its own 120 s budget and records "timed out"
 
 DATA_SRC = ROOT / "data_src"
 COMPANIES_CSV = ROOT / "config" / "companies.csv"
@@ -76,7 +76,13 @@ def read_rows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(fh))
 
 
-def load_progress() -> dict[str, DetectResult]:
+def is_timeout_result(res: DetectResult) -> bool:
+    return res.status == NEEDS_REVIEW and res.reason.startswith("timed out after")
+
+
+def load_progress(*, retry_timeouts: bool = False) -> dict[str, DetectResult]:
+    """Checkpoint contents (the last line per company wins). retry_timeouts drops "timed out" outcomes so a resumed
+    run detects those companies again."""
     out: dict[str, DetectResult] = {}
     if not PROGRESS.exists():
         return out
@@ -90,6 +96,8 @@ def load_progress() -> dict[str, DetectResult]:
                 out[d["key"]] = DetectResult.from_dict(d["result"])
             except (ValueError, KeyError):
                 continue   # a half-written last line after an interruption
+    if retry_timeouts:
+        out = {k: v for k, v in out.items() if not is_timeout_result(v)}
     return out
 
 
@@ -136,7 +144,7 @@ async def _detect_async(args: argparse.Namespace) -> None:
         backup = PROGRESS.with_name(f"{PROGRESS.stem}.{datetime.now(UTC):%Y%m%dT%H%M%S}.bak")
         PROGRESS.rename(backup)
         log.info("existing checkpoint moved to %s (use --resume to continue it)", backup.name)
-    done = load_progress() if args.resume else {}
+    done = load_progress(retry_timeouts=True) if args.resume else {}
     todo = [c for c in companies if c["key"] not in done]
     if args.limit is not None:
         todo = todo[: max(0, args.limit - len(done))] if args.resume else todo[: args.limit]
@@ -353,7 +361,7 @@ def write_summary(companies: list[dict[str, Any]], results: dict[str, DetectResu
         "- All blocks were measured from a cloud IP (Cloudflare challenges, HTTP 429 on robots.txt). A home connection may "
         "behave differently; blocked entries were recorded with the reason and left alone, not retried aggressively.",
         "- Name-as-identifier guesses on Greenhouse/Lever/Ashby can still be wrong for generic names; three were found and downgraded by hand.",
-        "- Companies marked 'timed out after 420s' hit a stall of the fetch layer during the run and are worth re-running.",
+        "- Companies marked 'timed out after ...s' exceeded their per-company time budget; --resume detects them again.",
     ]
     L.append("\n## needs_review, largest first\n")
     review = sorted((c for c in companies if status_of[c["key"]] == NEEDS_REVIEW), key=size_key)

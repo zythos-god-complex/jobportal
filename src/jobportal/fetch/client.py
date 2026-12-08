@@ -17,6 +17,7 @@ import httpx
 
 from ..errors import (
     BlockedError,
+    FetchError,
     NetworkError,
     RateLimitedError,
     RobotsDisallowedError,
@@ -37,7 +38,36 @@ DEFAULT_USER_AGENT = "JobPortalLocal/1.0 (personal single-user job reader; check
 BACKOFF_SECONDS = (2.0, 8.0, 30.0)
 MAX_WAIT_SECONDS = 120.0  # cap for one Retry-After or Crawl-delay wait
 MAX_ROBOTS_REDIRECTS = 5
-MAX_REDIRECTS = 5
+MAX_REDIRECTS = 4
+MAX_RETRY_WAIT_SECONDS = 30.0      # a Retry-After longer than this is not waited for: the request fails fast instead
+EXCHANGE_TIMEOUT_SECONDS = 60.0    # hard cap for one HTTP exchange (waiting for a global slot + connect + whole body)
+REQUEST_TOTAL_TIMEOUT_SECONDS = 100.0   # hard cap for one request() including redirects, retries and backoff
+ROBOTS_LOAD_TIMEOUT_SECONDS = 90.0      # hard cap for waiting on / loading one origin's robots.txt
+
+# Redirects to hosts or paths that look like a login / SSO / authentication service are never followed.
+_AUTH_HOST_TOKENS = frozenset({
+    "idmsac", "idmsa", "login", "logins", "signin", "sso", "auth", "accounts", "oauth", "oauth2", "idp", "adfs", "okta",
+})
+_AUTH_PATH_TOKENS = frozenset({
+    "login", "signin", "sign-in", "log-in", "sso", "auth", "oauth", "oauth2", "authorize", "saml", "saml2", "adfs", "idp",
+})
+
+
+def looks_like_auth_url(url: str) -> bool:
+    """True when the URL's host or path looks like a login / authentication / SSO page."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return True
+    host_tokens = {t for label in (parts.hostname or "").lower().split(".") for t in (label, *label.split("-"))}
+    if host_tokens & _AUTH_HOST_TOKENS:
+        return True
+    segments = {seg.lower() for seg in parts.path.split("/") if seg}
+    return bool(segments & _AUTH_PATH_TOKENS)
+
+
+class LoginRedirectError(BlockedError):
+    """A redirect led to an authentication / login host or path. Not followed; the page needs a login."""
 
 
 def parse_retry_after(value: str | None) -> float | None:
@@ -142,12 +172,33 @@ class PoliteFetcher:
         expect_json: bool = False,
         allow_ai_use: bool = True,
     ) -> HttpResponse:
+        try:
+            async with asyncio.timeout(REQUEST_TOTAL_TIMEOUT_SECONDS):
+                return await self._request(method, url, params=params, json=json, headers=headers, etag=etag,
+                                           last_modified=last_modified, expect_json=expect_json)
+        except TimeoutError:
+            self._totals["errors"] += 1
+            raise NetworkError(f"request timed out after {REQUEST_TOTAL_TIMEOUT_SECONDS:.0f}s", url=url) from None
+
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None,
+        json: Any | None,
+        headers: dict[str, str] | None,
+        etag: str | None,
+        last_modified: str | None,
+        expect_json: bool,
+    ) -> HttpResponse:
         full_url = str(httpx.URL(url, params=params))
         await self._check_robots(full_url)
         host = urlsplit(url).hostname or ""
         send_headers = self._request_headers(headers, etag, last_modified, expect_json)
         backoffs = iter(BACKOFF_SECONDS)
         hops = 0
+        visited = {full_url}
         while True:
             resp = await self._send(method, url, params=params, json=json, headers=send_headers)
             reason = detect_block(resp.status, resp.headers, resp.content, expect_json=expect_json)
@@ -158,6 +209,13 @@ class PoliteFetcher:
                 hops += 1
                 if hops > MAX_REDIRECTS:
                     raise ServerError(f"too many redirects (> {MAX_REDIRECTS})", url=url, status=resp.status)
+                if looks_like_auth_url(target):
+                    raise LoginRedirectError(
+                        f"careers page requires login (redirected to {urlsplit(target).netloc}{urlsplit(target).path})",
+                        url=url, status=resp.status)
+                if target in visited:
+                    raise ServerError("redirect loop", url=url, status=resp.status)
+                visited.add(target)
                 if resp.status in (301, 302, 303) and method not in ("GET", "HEAD"):
                     method, json = "GET", None
                 url, params = target, None
@@ -170,14 +228,14 @@ class PoliteFetcher:
             if resp.status == 429:
                 self._limiter.penalize(host)
                 self._hosts[host]["rate_limited"] += 1
-            if retry_after is not None and retry_after > MAX_WAIT_SECONDS:
-                # The host asked for a longer pause than we hold a lane for: do not hit it again in-process.
+            if retry_after is not None and retry_after > MAX_RETRY_WAIT_SECONDS:
+                # The host asked for a longer pause than we are willing to wait: do not hit it again in-process.
                 self._raise_exhausted(resp, url, retry_after)
             delay = next(backoffs, None)
             if delay is None:
                 self._raise_exhausted(resp, url, retry_after)
             self._totals["retries"] += 1
-            self._limiter.defer(host, min(retry_after if retry_after is not None else delay, MAX_WAIT_SECONDS))
+            self._limiter.defer(host, min(retry_after if retry_after is not None else delay, MAX_RETRY_WAIT_SECONDS))
 
     # ---- internals --------------------------------------------------------------------------------------------
 
@@ -227,15 +285,23 @@ class PoliteFetcher:
     async def _send_once(self, method: str, url: str, **kw: Any) -> HttpResponse:
         host = urlsplit(url).hostname or ""
         stats = self._hosts[host]
-        async with self._limiter.lane(host), self._sem:
-            self._totals["requests"] += 1
-            stats["requests"] += 1
+        # The host's lane is taken first (bounded wait, no global slot held while waiting for it); the global slot
+        # is held only for the exchange itself, which has a hard total timeout.
+        async with self._limiter.lane(host):
             try:
-                r = await self._client.request(method, url, **kw)
+                async with asyncio.timeout(EXCHANGE_TIMEOUT_SECONDS):
+                    async with self._sem:
+                        self._totals["requests"] += 1
+                        stats["requests"] += 1
+                        r = await self._client.request(method, url, **kw)
             except httpx.HTTPError as exc:
                 self._totals["errors"] += 1
                 stats["errors"] += 1
                 raise NetworkError(f"{type(exc).__name__}: {exc}", url=url) from exc
+            except TimeoutError:
+                self._totals["errors"] += 1
+                stats["errors"] += 1
+                raise NetworkError(f"exchange timed out after {EXCHANGE_TIMEOUT_SECONDS:.0f}s", url=url) from None
         resp = HttpResponse(r.status_code, str(r.url), {k.lower(): v for k, v in r.headers.items()}, r.content)
         self._totals["bytes"] += len(resp.content)
         stats["bytes"] += len(resp.content)
@@ -261,10 +327,22 @@ class PoliteFetcher:
     async def _rules_for(self, url: str) -> RobotsRules | None:
         """Cached rules for the URL's origin; None while robots.txt is erroring."""
         origin = self._origin(url)
-        async with self._robots_locks[origin]:
+        entry = self._robots.get(origin)
+        if entry is not None and self._clock() < entry.expires_at:
+            return entry.rules
+        try:
+            # one loader per origin; everybody else waits (bounded) for its result instead of loading again
+            async with asyncio.timeout(ROBOTS_LOAD_TIMEOUT_SECONDS):
+                async with self._robots_locks[origin]:
+                    entry = self._robots.get(origin)
+                    if entry is None or self._clock() >= entry.expires_at:
+                        entry = await self._load_robots(origin)
+                        self._robots[origin] = entry
+                    return entry.rules
+        except TimeoutError:
             entry = self._robots.get(origin)
             if entry is None or self._clock() >= entry.expires_at:
-                entry = await self._load_robots(origin)
+                entry = _RobotsEntry(None, self._clock() + ROBOTS_RETRY_SECONDS, "robots.txt load timed out")
                 self._robots[origin] = entry
             return entry.rules
 
@@ -279,12 +357,14 @@ class PoliteFetcher:
                 if not (300 <= resp.status < 400 and location):
                     break
                 nxt = httpx.URL(url).join(location)
+                if looks_like_auth_url(str(nxt)):
+                    return _RobotsEntry(None, retry_at, "redirected to a login/authentication URL")
                 if nxt.scheme not in ("http", "https") or (nxt.scheme == "http" and httpx.URL(url).scheme == "https"):
                     return _RobotsEntry(None, retry_at, "redirected to an insecure or unsupported URL")
                 url = str(nxt)  # RFC 9309 2.3.1.2: cross-host redirects are followed; the rules apply to this origin
             else:
                 return _RobotsEntry(None, retry_at, "too many redirects")
-        except NetworkError as exc:
+        except FetchError as exc:   # network trouble, host busy / cooling down, rate limited
             return _RobotsEntry(None, retry_at, exc.reason)
         if resp.status == 429 or resp.status >= 500 or 300 <= resp.status < 400:
             return _RobotsEntry(None, retry_at, f"HTTP {resp.status}")

@@ -8,6 +8,7 @@ Outcomes: verified | blocked | unsupported | needs_review, always with a reason 
 """
 from __future__ import annotations
 
+import asyncio
 import html as _html
 import logging
 import re
@@ -18,9 +19,10 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from ..errors import BlockedError, FetchError, ParseError, RobotsDisallowedError
+from ..fetch.client import LoginRedirectError
 from ..models import ProbeResult, Source
 from .evidence import Evidence
-from .names import compact, domain_label, host_of, name_tokens, normalise_name, registrable_domain, site_url
+from .names import LEGAL_SUFFIXES, compact, domain_label, host_of, name_tokens, normalise_name, registrable_domain, site_url
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,34 @@ MAX_CAREER_CANDIDATES = 6      # careers page candidates fetched per company (ho
 MAX_DEEPER_LINKS = 5           # "view openings / search jobs" links followed one level deeper
 MAX_VERIFY = 4                 # candidates probed per company
 MAX_WORKDAY_SITES = 8
+COMPANY_BUDGET_SECONDS = 120.0  # wall-clock cap per company: one company can never hold a worker longer than this
+MIN_GUESS_NAME_LEN = 5          # a name-as-identifier match is never auto-enabled for shorter names
+# Words that are also company names but match unrelated boards ("stage", "target"...). Never auto-enabled by name guess.
+COMMON_WORDS = frozenset("""
+stage target apple gap visa block square sage base basis bolt bridge bright brave build canvas carbon cargo
+circle clear clever cloud coast compass core craft cross crown cycle dash delta digital door drive dust eagle echo edge
+element ember engine epic expert fair field first flex flow focus forge fork form forward frame fresh front fuel fusion
+gate gather gold grand graph green grid grove growth guide harbor hero high home hub icon impact index insight iron
+island jump key kind lane launch lead leaf level light line link live logic loop lucid main map mark market matrix mint
+mobile modern motion native next noble north nova oasis open orbit origin pace page palm path peak pilot pine pixel plan
+planet point power prime pulse quest rapid reach relay rise river rocket root round route sage scale search shift signal
+simple sky smart solid sound source space spark spot spring star steel stone stream strong summit sun swift table task
+team tech thread tide titan token tower trace track trade trail true trust union unit upside urban vault venture verde
+vertex view vista wave west wild wind wire wise wonder world yield zero zone
+about after alpha amber anchor april arrow aspen atlas aurora beacon beyond blue bond boost box branch brand bridge
+capital center central chase choice city class club coach common connect context cover credit curve data day deep direct
+dream dynamic earth east energy equal even every express fast final fire fit flag flight foundation free future general
+global good great ground group happy health heart honest hope human ideal inside joint just keep kite land legend
+liberty lift little local lunar magic major master meta metro mission mutual national net new nine noon note nucleus
+ocean one onyx optimum orange order pacific paper park partner pearl people phoenix plus polar post practice premier
+pro project pure radius range real red regal reliable rest ridge right ring rock royal safe sea secure select sense
+service seven silver site six smile snap social solar south speed square stack standard start state step sterling
+still story strategy studio style success super sure sweet system talent three tiger total touch town trend triple
+twin ultra united unity universal up us value velocity vision vital voice watch water way wealth white wide wing win
+winter wolf work yellow young
+""".split())
+_DECOR_WORDS = frozenset({"careers", "career", "jobs", "job", "board", "openings", "positions", "hiring", "at", "join",
+                          "work", "with", "us", "team", "the", "official", "page", "in", "opportunities", "roles", "open"})
 GUESS_FAMILIES = ("greenhouse", "lever", "ashby")      # never workable
 FRONTEND = frozenset({"phenom", "radancy"})            # sites that sit in front of another ATS
 GENERIC_READABLE = frozenset({"radancy"})              # families whose pages carry JobPosting data the generic adapter reads
@@ -137,6 +167,7 @@ class Page:
     text: str = ""
     error: str = ""
     blocked: str = ""
+    login: str = ""      # set when a redirect led to a login / authentication URL (not followed)
     chain: list[str] = field(default_factory=list)
 
     @property
@@ -148,6 +179,8 @@ async def fetch_page(fetcher: Any, url: str) -> Page:
     page = Page(url=url)
     try:
         resp = await fetcher.get(url)
+    except LoginRedirectError as exc:
+        page.login = exc.reason
     except RobotsDisallowedError as exc:
         page.blocked = f"robots.txt disallows {exc.url or url}"
     except BlockedError as exc:
@@ -293,26 +326,68 @@ def _looks_blocked(reason: str) -> bool:
     return any(w in low for w in _BLOCK_WORDS)
 
 
+def _decor_free(raw: str) -> str:
+    """'Jobs at Stripe, Inc.' -> 'stripe': tokens without careers-page decoration and legal suffixes, joined."""
+    toks = [t for t in name_tokens(raw) if t not in _DECOR_WORDS]
+    while len(toks) > 1 and toks[-1] in LEGAL_SUFFIXES:
+        toks.pop()
+    return "".join(toks)
+
+
+def _name_trusted(name: str) -> tuple[bool, str]:
+    """May a name-as-identifier match for this company be enabled without a human looking at it?"""
+    key = compact(normalise_name(name))
+    if len(key) < MIN_GUESS_NAME_LEN:
+        return False, f"company name '{name}' is shorter than {MIN_GUESS_NAME_LEN} characters; a name match is not trusted"
+    if key in COMMON_WORDS or normalise_name(name) in COMMON_WORDS:
+        return False, f"company name '{name}' is a common word; a name match is not trusted"
+    return True, ""
+
+
+def _board_equals(name: str, website: str, probe: ProbeResult, page_title: str) -> tuple[bool, str]:
+    """The board name (else the page title) equals the company name or its domain label after removing decoration."""
+    key = compact(normalise_name(name))
+    wanted = {w for w in (key, domain_label(website)) if len(w) >= 4}
+    for source_label, raw in (("board name", probe.board_name or ""), ("page title", page_title)):
+        if not compact(raw):
+            continue
+        parts = [p for p in re.split(r"\s+[|\u2013\u2014-]\s+", raw) if p.strip()] or [raw]
+        if any(_decor_free(p) in wanted for p in [raw, *parts] if _decor_free(p)):
+            return True, f"{source_label} '{raw}' equals the company name"
+        return False, f"{source_label} '{raw}' does not equal '{name}'"
+    return False, "no board name or page title to confirm"
+
+
 def _board_ok(name: str, website: str, probe: ProbeResult, ats_id: str, strict: bool, page_title: str = "") -> tuple[bool, str]:
-    """Does the probed board belong to this company? strict (guesses): positive evidence required."""
+    """Does the probed board belong to this company?
+
+    strict (name-as-identifier guesses): the board name / page title must EQUAL the company's normalised name (or its
+    domain label) once careers-page decoration is removed: no substring, no short-token matches. Names shorter than
+    MIN_GUESS_NAME_LEN or that are common English words are never accepted here (the caller turns that into
+    needs_review). Not strict (identifier found on the company's own page): the older, more lenient comparison."""
     key = compact(normalise_name(name))
     label = domain_label(website)
-    wanted = [c for c in {key, label} if len(c) >= 3]
+    if strict:
+        trusted, why = _name_trusted(name)
+        if not trusted:
+            return False, why
+        return _board_equals(name, website, probe, page_title)
+
+    wanted_l = [c for c in {key, label} if len(c) >= 3]
     sig = [t for t in name_tokens(normalise_name(name)) if len(t) >= 4]
 
     def near(a: str, b: str) -> bool:
         return bool(a and b and min(len(a), len(b)) >= 3 and (a in b or b in a))
 
-    for source_label, raw in (("board name", probe.board_name or ""), ("page title", page_title)):
-        c = compact(raw)
-        if c:
-            if any(near(w, c) for w in wanted) or any(t in c for t in sig):
-                return True, f"{source_label} '{raw}' matches"
-            return False, f"{source_label} '{raw}' does not match '{name}'"
+    c = compact(probe.board_name or "")
+    if c:
+        if any(near(w, c) for w in wanted_l) or any(t in c for t in sig):
+            return True, f"board name '{probe.board_name}' matches"
+        return False, f"board name '{probe.board_name}' does not match '{name}'"
     ident = compact(ats_id.split("|")[0].replace("eu:", ""))
-    if any(w == ident or (len(w) >= 5 and near(w, ident)) for w in wanted):
-        return (not strict), "identifier resembles the company name" if not strict else "identifier resembles the name but no board name to confirm"
-    return (not strict), "no board name to compare" if not strict else "no board name or page title to confirm"
+    if any(w == ident or (len(w) >= 5 and near(w, ident)) for w in wanted_l):
+        return True, "identifier resembles the company name"
+    return True, "no board name to compare"
 
 
 async def _probe(fetcher: Any, adapters: dict[str, Any], family: str, ats_id: str, name: str, careers_url: str) -> tuple[ProbeResult | None, str, bool]:
@@ -418,9 +493,12 @@ async def _board_title(fetcher: Any, family: str, token: str) -> str:
     return " | ".join(p.strip() for p in parts if p.strip())
 
 
-async def guess_ats(fetcher: Any, adapters: dict[str, Any], name: str, website: str, evid: list[Evidence]) -> tuple[str, str, ProbeResult, str] | None:
-    """Name-as-identifier guess against Greenhouse, Lever and Ashby ONLY. Accepted only when the board name or the board
-    page title clearly belongs to the company. Returns (family, ats_id, probe, why) or None."""
+async def guess_ats(fetcher: Any, adapters: dict[str, Any], name: str, website: str, evid: list[Evidence]) -> tuple[str, str, ProbeResult, str, bool] | None:
+    """Name-as-identifier guess against Greenhouse, Lever and Ashby ONLY. A board counts only when its name or page
+    title EQUALS the company's normalised name (no substring match). Returns (family, ats_id, probe, why, auto) or
+    None; auto is False when the board matches but the name is too short / a common word to enable without a human."""
+    trusted, trust_why = _name_trusted(name)
+    review: tuple[str, str, ProbeResult, str, bool] | None = None
     key = compact(normalise_name(name))
     tokens: list[str] = []
     for t in (key, "-".join(name_tokens(normalise_name(name))), domain_label(website)):
@@ -437,11 +515,15 @@ async def guess_ats(fetcher: Any, adapters: dict[str, Any], name: str, website: 
             if pr is None or not pr.ok:
                 continue
             title = "" if pr.board_name else await _board_title(fetcher, fam, token)
-            ok, why = _board_ok(name, website, pr, token, True, title)
+            ok, why = _board_equals(name, website, pr, title)
+            if ok and not trusted:
+                why = f"{why}, but {trust_why}"
             evid.append(Evidence(name, "", "", f"name-as-identifier guess {fam}:{token}", why, _probe_text(pr, err)))
-            if ok:
-                return fam, token, pr, why
-    return None
+            if ok and trusted:
+                return fam, token, pr, why, True
+            if ok and review is None:
+                review = (fam, token, pr, why, False)
+    return review
 
 
 # ------------------------------------------------------------------------------------------------ main entry
@@ -490,7 +572,14 @@ async def detect_company(fetcher: Any, name: str, website: str, *, careers_url: 
                          foreign: bool = False) -> DetectResult:
     """Run PLAN.md section 6 for one company. Never raises."""
     try:
-        return await _detect(fetcher, name, website, careers_url, pinned or [], foreign)
+        async with asyncio.timeout(COMPANY_BUDGET_SECONDS):
+            return await _detect(fetcher, name, website, careers_url, pinned or [], foreign)
+    except TimeoutError:
+        log.warning("detect for %s exceeded its %.0fs budget", name, COMPANY_BUDGET_SECONDS)
+        res = DetectResult(NEEDS_REVIEW, f"timed out after {COMPANY_BUDGET_SECONDS:.0f}s", website=website)
+        res.rows = [{"name": name, "careers_url": "", "ats_type": "", "ats_id": "", "enabled": "no", "notes": ""}]
+        res.evidence = [Evidence(name, website, "", "", "", "", status=res.status, reason=res.reason)]
+        return res
     except Exception as exc:   # last-resort guard: record and move on
         log.exception("detect failed for %s", name)
         res = DetectResult(NEEDS_REVIEW, f"detector error: {type(exc).__name__}: {exc}", website=website)
@@ -529,6 +618,9 @@ async def _detect(fetcher: Any, name: str, website: str, careers_url: str, pinne
 
     def take(page: Page) -> list[Finding]:
         nonlocal best, blocked_any, js_note
+        if page.login:
+            problems.append(f"{page.url}: {page.login}")
+            return []
         if page.blocked:
             blocked_any = True
             problems.append(f"{page.url}: {page.blocked}")
@@ -693,11 +785,15 @@ async def _decide(fetcher: Any, adapters: dict[str, Any], name: str, website: st
     guess = await guess_ats(fetcher, adapters, name, website, res.evidence)
     if guess and not website:
         # Without a website the only evidence is the name itself, so a board is never enabled automatically.
-        fam, token, pr, why = guess
+        fam, token, pr, why, _auto = guess
         return _finish(res, name, NEEDS_REVIEW, f"no website known; possible {fam} board '{token}' ({why}) - not enabled, "
                        "confirm by hand", family=fam)
+    if guess and not guess[4]:
+        fam, token, pr, why, _auto = guess
+        return _finish(res, name, NEEDS_REVIEW, f"possible {fam} board '{token}' found by name only ({why}) - not enabled, "
+                       "confirm by hand", family=fam, careers_url=careers_best)
     if guess:
-        fam, token, pr, why = guess
+        fam, token, pr, why, _auto = guess
         res.family = fam
         res.rows = [{"name": name, "careers_url": careers_best, "ats_type": fam, "ats_id": token, "enabled": "yes",
                      "notes": f"found by name-as-identifier guess ({why}); {pr.evidence or pr.job_count}"[:200]}]
@@ -712,6 +808,8 @@ async def _decide(fetcher: Any, adapters: dict[str, Any], name: str, website: st
     tail = f"; {js_note}" if js_note else ""
     if blocked_any and not pages:
         return _finish(res, name, BLOCKED, "; ".join(problems)[:300], careers_url=careers_best)
+    if not pages and any("requires login" in p for p in problems):
+        return _finish(res, name, NEEDS_REVIEW, "careers page requires login: " + "; ".join(problems)[:250], careers_url=careers_best)
     if not pages:
         return _finish(res, name, NEEDS_REVIEW, "site unreachable: " + "; ".join(problems)[:250])
     return _finish(res, name, NEEDS_REVIEW,
