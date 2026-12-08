@@ -411,6 +411,30 @@ const JobsApp = (function () {
     return node;
   }
 
+  /** A coloured letter tile standing in for a company logo (nothing is fetched). opts: {large, class}. */
+  function monogram(name, opts) {
+    const o = opts || {};
+    const s = String(name || "?").trim();
+    const m = s.match(/[A-Za-z0-9]/);
+    let h = 0;
+    for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return el("span", {
+      class: ["mono-tile", "hue-" + (h % 10), o.large && "mono-tile--lg", o.class], "aria-hidden": "true",
+      text: (m ? m[0] : "?").toUpperCase(),
+    });
+  }
+
+  /** Cursor spotlight: elements with class "spot" get --mx / --my (px inside the element) while the pointer moves. */
+  function wireSpotlight() {
+    document.addEventListener("pointermove", (ev) => {
+      const t = ev.target && ev.target.closest ? ev.target.closest(".spot") : null;
+      if (!t) return;
+      const r = t.getBoundingClientRect();
+      t.style.setProperty("--mx", (ev.clientX - r.left) + "px");
+      t.style.setProperty("--my", (ev.clientY - r.top) + "px");
+    }, { passive: true });
+  }
+
   /** A phrase chip with a remove button (Settings). onRemove(text) is called on click. */
   function removableChip(text, onRemove) {
     const btn = el("button", { type: "button", class: "chip__remove", "aria-label": "Remove " + text,
@@ -420,7 +444,7 @@ const JobsApp = (function () {
 
   const chips = {
     newMark: () => chip("new", "NEW"),
-    aiChecking: () => chip("live", "AI checking", { title: "An AI model is still reading this posting." }),
+    aiChecking: () => chip("live", "AI reading", { title: "An AI model is still reading this posting." }),
     group: (g) => chip("quiet", groupName(g)),
     delayed: () => chip("quiet", "Delayed source", { title: "This source lists jobs late; the posting may be older than it looks here." }),
     /** Sponsors visas (good) / No sponsorship (problem) / null when the posting says nothing. */
@@ -1125,6 +1149,7 @@ const JobsApp = (function () {
     highlightNav(page === "job" ? "feed" : page);
     baseTitle = document.title || "Jobs";
     wireThemeSwitch();
+    wireSpotlight();
     renderHeader();
     pollStatus();
     setInterval(() => {
@@ -1152,7 +1177,7 @@ const JobsApp = (function () {
     locationStatusName, aiStateName, factName, factValue, sponsorshipName, companyStatusName, experienceModeName,
     sourceName, experienceText, dash,
     // components
-    chip, chips, removableChip, progress, splitBar, skeletonRows, skeletonTableRows, skeletonTiles, skeletonBlock,
+    chip, chips, removableChip, monogram, progress, splitBar, skeletonRows, skeletonTableRows, skeletonTiles, skeletonBlock,
     segmented, densitySwitch, tabList, toast, saveBar, warnOnLeave, copyText, debounce, debouncedSaver,
     // run and health helpers
     runNotes, runTone, verdictInfo,

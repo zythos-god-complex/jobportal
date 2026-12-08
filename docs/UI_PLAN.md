@@ -1,6 +1,8 @@
 # Dashboard redesign: UI and UX plan
 
-Status: plan only. Nothing is built. Written 2026-12-08 from your six screenshots and the current code.
+Status: built. The structure in this plan (filter rail, two-line rows, detail page order, Settings sections, Health verdict and tiles) is what the app has. The **look** described in section 4 was replaced on 2026-12-08 after the first build came out too plain.
+
+**The look as built ("night desk").** Dark by default, with a light theme and a follow-Windows option in the header switch. Near-black canvas with a warm ember glow and a faint dot grid. A floating glass header. Geist for the interface, Geist Mono for numbers and small labels, Instrument Serif italics for the big moments (the feed headline, job titles on the detail page, quoted sentences). All three fonts are open-licence files bundled in `static/fonts`. One accent, an amber-to-coral gradient, means new or live. Green, amber and red only mean good, caution and problem. Additions over the plan: a headline band on the feed ("6 new jobs") with a ring counting down to the next check, role filters as pills above the list, a search bar above the list, and coloured letter tiles standing in for company logos (nothing is fetched).
 
 Your brief, as I understood it: the product works, now make it look genuinely good without hurting usability. No per-job actions (no hide, save or applied). Job detail stays a separate page. Free hand on the design.
 

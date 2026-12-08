@@ -2,7 +2,7 @@
 // Loaded in <head> as a plain external script (no defer) so the theme and density are on <html> BEFORE first paint.
 // CSP allows 'self' scripts only, which is why this is a file and not an inline snippet.
 //
-//   window.JobsTheme.getTheme()            -> "system" | "light" | "dark"   (what the owner chose)
+//   window.JobsTheme.getTheme()            -> "dark" (default) | "light" | "system"   (what the owner chose)
 //   window.JobsTheme.setTheme(v)           -> saves to localStorage, sets/removes <html data-theme>
 //   window.JobsTheme.resolvedTheme()       -> "light" | "dark"              (what is actually shown)
 //   window.JobsTheme.getDensity()          -> "comfortable" | "compact"
@@ -23,15 +23,14 @@
       else window.localStorage.removeItem(key);
     } catch (e) { /* storage blocked: the choice just lasts for this page */ }
   }
-  const normTheme = (v) => (v === "light" || v === "dark" ? v : "system");
+  const normTheme = (v) => (v === "light" || v === "system" ? v : "dark");   // dark is the default look
   const normDensity = (v) => (v === "compact" ? "compact" : "comfortable");
 
   let theme = normTheme(read(KEY_THEME));
   let density = normDensity(read(KEY_DENSITY));
 
   function apply() {
-    if (theme === "system") root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", theme);
+    root.setAttribute("data-theme", theme);
     if (density === "compact") root.setAttribute("data-density", "compact");
     else root.removeAttribute("data-density");
   }
@@ -47,7 +46,7 @@
     getTheme: () => theme,
     setTheme(value) {
       theme = normTheme(value);
-      write(KEY_THEME, theme === "system" ? "" : theme);
+      write(KEY_THEME, theme === "dark" ? "" : theme);
       apply();
       emit();
     },

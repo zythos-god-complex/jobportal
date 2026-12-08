@@ -179,13 +179,12 @@
   // ------------------------------------------------------------------------------------------ head
 
   function headBlock(j, f) {
-    const head = el("header", { class: "job-head" });
+    const head = el("header", { class: "job-head", dataset: j.role ? { role: j.role } : {} });
+    const idText = el("div", { class: "job-id__text" });
     if (j.role) {
-      head.append(el("div", { class: "job-role" },
-        el("span", { class: "role-dot", dataset: { role: j.role }, "aria-hidden": "true" }),
-        el("span", { class: "role-text", dataset: { role: j.role }, text: roleName(j.role) })));
+      idText.append(el("div", { class: "job-role role-tag", dataset: { role: j.role } },
+        el("span", { class: "role-dot", "aria-hidden": "true" }), roleName(j.role)));
     }
-    head.append(el("h1", { class: "job-title", id: "job-title", text: j.title }));
 
     const locs = (j.all_locations && j.all_locations.length ? j.all_locations : j.locations) || [];
     const company = el("div", { class: "job-company" },
@@ -209,7 +208,9 @@
       where.append(dash("No location listed"));
     }
     company.append(where);
-    head.append(company);
+    idText.append(company);
+    head.append(el("div", { class: "job-id" }, A.monogram(j.company_name, { large: true }), idText));
+    head.append(el("h1", { class: "job-title", id: "job-title", text: j.title }));
 
     const flagChips = chips.flags({
       us_person_hidden: !!(f && f.us_person_only), labels: j.labels || [], is_delayed_source: false,
@@ -217,9 +218,9 @@
     const meta = el("div", { class: "job-meta" });
     if (isNewJob(j)) meta.append(chips.newMark(), " ");
     const lag = lagText(j.posted_at, j.first_seen_at);
-    const parts = [j.posted_at ? "Posted " + fmtPosted(j.posted_at) : "Posting date not stated"];
-    parts.push(lag || "first seen " + when(j.first_seen_at));
-    meta.append(el("span", { text: parts.join(" · ") }));
+    meta.append(el("span", { text: j.posted_at ? "Posted " + fmtPosted(j.posted_at) : "Posting date not stated" }),
+      el("span", { class: "job-sep", "aria-hidden": "true", text: "·" }),
+      el("span", { class: lag ? "job-lag" : "", text: lag || "first seen " + when(j.first_seen_at) }));
     if (j.ai_state === "pending") meta.append(" ", chips.aiChecking());
     head.append(meta);
     if (flagChips.length) head.append(el("div", { class: "cluster cluster--tight" }, ...flagChips));
@@ -483,10 +484,8 @@
       list.append(el("figure", { class: "says-item" },
         el("figcaption", { class: "says-item__head" },
           el("span", { class: "says-item__label", text: it.label }),
-          el("span", { class: "muted-2", "aria-hidden": "true", text: "·" }),
-          el("span", { text: it.value }),
-          it.src ? el("span", { class: "muted-2", "aria-hidden": "true", text: "·" }) : null,
-          it.src ? el("span", { class: "muted", text: it.src }) : null),
+          el("span", { class: "says-item__value", text: it.value }),
+          it.src ? el("span", { class: "says-item__src", text: it.src }) : null),
         ...it.quotes.map((q) => el("blockquote", { class: "quote", text: "“" + q + "”" }))));
     }
     sec.append(list);

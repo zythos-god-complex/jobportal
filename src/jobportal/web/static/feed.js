@@ -32,6 +32,7 @@
   const WORKPLACES = ["remote", "hybrid", "onsite"];
   const TYPE_MAIN = ["full_time", "part_time", "contract", "contract_to_hire"];
   const TYPE_EXTRA = ["internship", "temporary", "other"];
+  const ROLE_SHORT = { product_manager: "Product", business_analyst: "Analyst", ai_engineer: "AI", software_engineer: "Software", cybersecurity: "Security" };
 
   // Failing-filter bits (see failBits): a row passes everything when its mask is 0.
   const B = { US: 1, ROLE: 2, GROUP: 4, COMPANY: 8, WORKPLACE: 16, JOBTYPE: 32, EXP: 64, SPONSOR: 128, SEARCH: 256, NEW: 512 };
@@ -355,6 +356,7 @@
     updateBar(a);
     renderList(a);
     updatePill(a.heldMatching);
+    paintHero();
     persistOrderSoon();
   }
 
@@ -418,22 +420,25 @@
     const locsId = "locs-" + r.id;
     const roleLabel = r.role ? J.roleName(r.role) : "";
 
-    const dot = el("span", {
-      class: "role-dot", dataset: r.role ? { role: r.role } : {},
-      title: roleLabel ? roleLabel + (r.role_keyword ? ' · matched "' + r.role_keyword + '"' : "") : "",
-    });
     const title = J.extLink(r.url, r.title, {
       class: "job-title",
       children: [icon("external", { size: 12, class: "job-title__ext" }), el("span", { class: "sr-only", text: " (opens the posting in a new tab)" })],
     });
     title.dataset.act = "title";
-    const line1 = el("div", { class: "job-row__line1" }, dot, roleLabel ? el("span", { class: "sr-only", text: roleLabel + ": " }) : null, title);
+    const line1 = el("div", { class: "job-row__line1" }, roleLabel ? el("span", { class: "sr-only", text: roleLabel + ": " }) : null, title);
     if (isN) line1.append(chips.newMark());
     if (r.ai_state === "pending") line1.append(chips.aiChecking());
 
-    const line2 = el("div", { class: "job-row__line2" }, el("span", { class: "job-company", text: r.company_name }));
-    for (const g of r.company_groups || []) line2.append(chips.group(g));
+    const line2 = el("div", { class: "job-row__line2" });
+    if (r.role) {
+      line2.append(el("span", {
+        class: "role-tag", dataset: { role: r.role }, text: ROLE_SHORT[r.role] || roleLabel,
+        title: roleLabel + (r.role_keyword ? ' · matched "' + r.role_keyword + '"' : ""),
+      }));
+    }
+    line2.append(el("span", { class: "job-company", text: r.company_name }));
     for (const n of locationBits(r, locs, expanded, locsId)) line2.append(n);
+    for (const g of r.company_groups || []) line2.append(chips.group(g));
     for (const f of chips.flags(r)) line2.append(f);
 
     const arrangement = factCell("fact--arr", "Arrangement", r.workplace ? J.workplaceName(r.workplace) : "");
@@ -444,7 +449,12 @@
     const lead = [arrangement, type, exp].find((f) => !f.classList.contains("fact--unknown"));
     if (lead) lead.classList.add("fact--lead");
 
-    const gutter = el("time", { class: "job-row__gutter", datetime: r.first_seen_at, title: gutterTitle(r) },
+    const seenAt = J.parseTime(r.first_seen_at);
+    const ageMin = seenAt ? (Date.now() - seenAt) / 60000 : Infinity;
+    const gutter = el("time", {
+      class: ["job-row__gutter", ageMin < 60 && "is-hot", ageMin >= 60 && ageMin < 1440 && "is-warm"],
+      datetime: r.first_seen_at, title: gutterTitle(r),
+    },
       el("span", { class: "sr-only", text: "First seen " }), el("span", { text: J.gutterTime(r.first_seen_at) }));
     const go = el("a", {
       class: "btn btn--quiet btn--icon job-row__go", href: "/job.html?id=" + encodeURIComponent(r.id), title: "Details",
@@ -452,8 +462,8 @@
     }, icon("chevron-right"));
 
     const row = el("div", {
-      class: ["job-row", isN && "is-new", feed.fresh.has(key) && "is-arriving"], tabindex: "-1", dataset: { key },
-    }, gutter, el("div", { class: "job-row__main" }, line1, line2),
+      class: ["job-row", "spot", isN && "is-new", feed.fresh.has(key) && "is-arriving"], tabindex: "-1", dataset: { key },
+    }, gutter, J.monogram(r.company_name), el("div", { class: "job-row__main" }, line1, line2),
     el("div", { class: "job-row__facts" }, arrangement, type, exp, visaCell), go);
     if (expanded) {
       const ul = el("ul", { class: "job-row__locs", id: locsId });
@@ -470,8 +480,10 @@
   function makeRule(count) {
     const since = visitLabel();
     return el("div", { class: "new-rule" },
-      el("span", { class: "grow", text: fmtNumber(count) + " new since your last visit" + (since ? " at " + since : "") }),
-      el("button", { type: "button", class: "btn btn--sm", text: "Mark all seen", onclick: markAllSeen }));
+      el("span", { class: "new-rule__dot", "aria-hidden": "true" }),
+      el("span", { class: "new-rule__text", text: fmtNumber(count) + " new above" + (since ? " · since " + since : "") }),
+      el("span", { class: "new-rule__line", "aria-hidden": "true" }),
+      el("button", { type: "button", class: "btn btn--sm btn--quiet", onclick: markAllSeen }, icon("check"), "Mark all seen"));
   }
 
   function buildItems(a, shownRows, moreHidden) {
@@ -753,13 +765,123 @@
     }
   }
 
+  // ================================================================================================ hero
+
+  const RING_R = 25;
+  const RING_C = 2 * Math.PI * RING_R;
+
+  function svgEl(tag, attrs) {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const k of Object.keys(attrs)) n.setAttribute(k, attrs[k]);
+    return n;
+  }
+
+  /** The band above the list: what is new, and a ring counting down to the next check. */
+  function buildHero() {
+    const ring = svgEl("svg", { class: "ring", viewBox: "0 0 60 60", width: "60", height: "60", "aria-hidden": "true", focusable: "false" });
+    const grad = svgEl("linearGradient", { id: "ring-grad", x1: "0", y1: "0", x2: "1", y2: "1" });
+    grad.append(svgEl("stop", { offset: "0", "stop-color": "#FFD9A0" }), svgEl("stop", { offset: "0.5", "stop-color": "#FF8F45" }),
+      svgEl("stop", { offset: "1", "stop-color": "#FF5A6E" }));
+    const defs = svgEl("defs", {});
+    defs.append(grad);
+    ui.ringBar = svgEl("circle", {
+      class: "ring__bar", cx: "30", cy: "30", r: String(RING_R), fill: "none", "stroke-width": "4", "stroke-linecap": "round",
+      stroke: "url(#ring-grad)", "stroke-dasharray": RING_C.toFixed(2), "stroke-dashoffset": RING_C.toFixed(2),
+    });
+    ring.append(defs, svgEl("circle", { class: "ring__track", cx: "30", cy: "30", r: String(RING_R), fill: "none", "stroke-width": "4" }), ui.ringBar);
+
+    ui.heroDate = el("span", { class: "hero__date" });
+    ui.heroTitle = el("h2", { class: "hero__title" });
+    ui.heroSub = el("p", { class: "hero__sub" });
+    ui.nextLabel = el("span", { class: "hero__next-label", text: "Next check in" });
+    ui.nextValue = el("span", { class: "hero__next-value", text: "--:--" });
+    ui.nextSub = el("span", { class: "hero__next-sub" });
+    ui.heroSide = el("a", { class: "hero__side spot", href: "/health.html", title: "Open Health" }, ring,
+      el("span", { class: "hero__next" }, ui.nextLabel, ui.nextValue, ui.nextSub));
+    ui.hero = el("section", { class: "hero", "aria-label": "Summary" },
+      el("div", { class: "hero__main" },
+        el("p", { class: "hero__eyebrow" }, el("span", { class: "live-dot", "aria-hidden": "true" }), ui.heroDate),
+        ui.heroTitle, ui.heroSub),
+      ui.heroSide);
+    document.querySelector(".feed-layout").before(ui.hero);
+    paintHero();
+    tickHero();
+    setInterval(tickHero, 1000);
+  }
+
+  function heroTitle(...parts) {
+    clear(ui.heroTitle);
+    for (const p of parts) ui.heroTitle.append(p);
+  }
+
+  function paintHero() {
+    if (!ui.hero) return;
+    ui.heroDate.textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+    if (!feed.loaded) {
+      heroTitle("Reading the ", el("em", { text: "wire" }));
+      ui.heroSub.textContent = "";
+      return;
+    }
+    let total = 0;
+    for (const r of feed.rows.values()) if (!r.us_person_hidden) total += 1;
+    const n = Math.max(feed.badge, 0);
+    const since = visitLabel();
+    const snap = J.getStatus();
+    const d = snap && snap.data ? snap.data : feed.run;
+    const fl = d && d.first_look;
+    if (n > 0) {
+      heroTitle(el("span", { class: "hero__num", text: fmtNumber(n) }), " ", el("em", { text: "new" }), n === 1 ? " job" : " jobs");
+      ui.heroSub.textContent = "since your last visit" + (since ? " at " + since : "") + " · " + plural(total, "open match", "open matches") + " in all";
+    } else if (total > 0) {
+      heroTitle("All ", el("em", { text: "caught up" }));
+      ui.heroSub.textContent = plural(total, "open match", "open matches") + " · nothing new" + (since ? " since " + since : "");
+    } else if (fl && fl.total > 0 && fl.done < fl.total) {
+      heroTitle("Taking a ", el("em", { text: "first look" }));
+      ui.heroSub.textContent = fmtNumber(fl.done) + " of " + fmtNumber(fl.total) + " companies read so far. New jobs appear here as they are published.";
+    } else {
+      heroTitle("Nothing ", el("em", { text: "yet" }));
+      ui.heroSub.textContent = "New matching jobs appear here within minutes of being published.";
+    }
+  }
+
+  function tickHero() {
+    if (!ui.hero) return;
+    const snap = J.getStatus();
+    const d = snap && snap.data ? snap.data : feed.run;
+    let label = "Next check"; let value = "--:--"; let sub = ""; let progress = 0; let running = false;
+    if (snap && !snap.reachable) {
+      label = "Offline"; sub = "can't reach the app";
+    } else if (d && d.running) {
+      running = true; label = "Checking now"; value = "live"; progress = 0.28;
+      sub = d.first_look && d.first_look.done < d.first_look.total ? "first look: " + fmtNumber(d.first_look.done) + " of " + fmtNumber(d.first_look.total) : "reading company sites";
+    } else if (d && d.next_run_at) {
+      const next = J.parseTime(d.next_run_at);
+      const ms = next ? next - Date.now() : 0;
+      const span = (Number(d.interval_minutes) || 15) * 60000;
+      label = "Next check in";
+      if (ms > 0) {
+        const s = Math.round(ms / 1000);
+        value = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+        progress = Math.min(Math.max(1 - ms / span, 0), 1);
+      } else {
+        value = "due"; progress = 1;
+      }
+      if (d.last_finished_at) sub = "last one " + J.ago(d.last_finished_at) + (d.last_duration_s ? " · took " + J.fmtDuration(d.last_duration_s) : "");
+    }
+    ui.heroSide.classList.toggle("is-running", running);
+    if (ui.nextLabel.textContent !== label) ui.nextLabel.textContent = label;
+    if (ui.nextValue.textContent !== value) ui.nextValue.textContent = value;
+    if (ui.nextSub.textContent !== sub) ui.nextSub.textContent = sub;
+    ui.ringBar.setAttribute("stroke-dashoffset", (RING_C * (1 - progress)).toFixed(2));
+  }
+
   // ================================================================================================ rail
 
   function tickItem(opts) {
     const input = el("input", { type: "checkbox" });
     input.addEventListener("change", () => opts.onToggle(input.checked));
     const count = el("span", { class: "tick__count", text: "0" });
-    const label = el("label", { class: "tick" }, input,
+    const label = el("label", { class: "tick", dataset: opts.role ? { role: opts.role } : {} }, input,
       opts.role ? el("span", { class: "role-dot", dataset: { role: opts.role }, "aria-hidden": "true" }) : null,
       el("span", { class: "tick__name", text: opts.label }), count);
     return {
@@ -809,7 +931,8 @@
       "aria-label": "Search titles, companies, places", "aria-keyshortcuts": "/",
     });
     ui.search.addEventListener("input", () => { F.search = ui.search.value; onFiltersChanged(); });
-    const searchBox = el("label", { class: "search rail__search" }, icon("search"), ui.search);
+    const searchBox = el("label", { class: "search cmd-search" }, icon("search"), ui.search,
+      el("span", { class: "kbd", "aria-hidden": "true", text: "/" }));
 
     // role
     const roleBox = el("div", { class: "tick-list" });
@@ -873,7 +996,11 @@
       el("span", { class: "kbd", text: "/" }), " search  ", el("span", { class: "kbd", text: "j" }), el("span", { class: "kbd", text: "k" }), " move  ",
       el("span", { class: "kbd", text: "Enter" }), " open  ", el("span", { class: "kbd", text: "d" }), " details  ", el("span", { class: "kbd", text: "n" }), " new only");
 
-    body.append(searchBox, rail.sections.role.el, rail.sections.group.el, rail.sections.company.el, rail.sections.workplace.el,
+    const bar = $id("results-bar");
+    bar.insertBefore(searchBox, ui.count);
+    ui.roleBar = el("div", { class: "role-bar", role: "group", "aria-label": "Role" }, roleBox);
+    bar.after(ui.roleBar);
+    body.append(rail.sections.group.el, rail.sections.company.el, rail.sections.workplace.el,
       rail.sections.jobtype.el, rail.sections.exp.el, rail.sections.visa.el,
       el("div", { class: "rail__foot" }, ui.reset), keys);
 
@@ -1191,6 +1318,7 @@
     J.setTitle("Jobs");
     buildBar();
     buildRail();
+    buildHero();
     showSkeleton();
 
     ui.moreBtn.addEventListener("click", loadMore);
@@ -1213,7 +1341,7 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden && feed.loaded) pollFeed(); });
     J.visit.endOnPageHide();       // closing the tab ends the visit: the next visit's NEW mark starts from now
     J.onMinute(scheduleRender);    // keeps "12m" and "Today" honest
-    J.onStatus(() => { if (feed.loaded && feed.panelShown) scheduleRender(); });
+    J.onStatus(() => { tickHero(); if (feed.loaded && feed.panelShown) scheduleRender(); else paintHero(); });
 
     savedView = takeSavedView();
     if (savedView && "scrollRestoration" in history) history.scrollRestoration = "manual";
