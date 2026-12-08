@@ -32,6 +32,69 @@
 </header>
 <main id="page" class="page page--medium" tabindex="-1">
 <noscript><p class="page-sub">This page needs JavaScript.</p></noscript>
+<div class="page-head">
+  <h1 class="page-title">Health</h1>
+  <div class="cluster h-actions">
+    <span class="page-sub" id="h-run-msg" role="status" aria-live="polite"></span>
+    <button type="button" class="btn btn--primary" id="h-run-btn">Run a check now</button>
+  </div>
+</div>
+
+<section class="h-verdict" id="h-verdict" aria-label="Overall status" aria-busy="true"></section>
+
+<div class="h-sections stack stack--loose" id="h-sections">
+  <div class="tiles" id="h-tiles" role="group" aria-label="Key numbers" aria-busy="true"></div>
+
+  <section class="stack" aria-labelledby="h-checks-title">
+    <div class="spread">
+      <h2 id="h-checks-title">Checks, last 24 hours</h2>
+      <span class="t-meta muted" id="h-checks-meta"></span>
+    </div>
+    <div id="h-checks" aria-busy="true"></div>
+  </section>
+
+  <section class="stack" aria-labelledby="h-sources-title">
+    <div class="spread">
+      <h2 id="h-sources-title">Sources</h2>
+      <span class="t-meta muted" id="h-sources-meta"></span>
+    </div>
+    <div class="card" id="h-sources" aria-busy="true"></div>
+  </section>
+
+  <section class="stack" aria-labelledby="h-ai-title">
+    <div class="spread">
+      <h2 id="h-ai-title">AI models</h2>
+      <span class="t-meta muted" id="h-ai-meta"></span>
+    </div>
+    <div id="h-ai" aria-busy="true"></div>
+  </section>
+
+  <section class="stack" aria-labelledby="h-companies-title">
+    <div class="spread">
+      <h2 id="h-companies-title">Companies</h2>
+      <label class="search h-search">
+        <span class="sr-only">Find a company</span>
+        <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-search"></use></svg>
+        <input type="search" id="h-q" placeholder="Find a company" autocomplete="off" spellcheck="false" maxlength="100">
+      </label>
+    </div>
+    <div id="h-tabs"></div>
+    <div id="h-company-panel" role="tabpanel" class="stack" aria-live="off">
+      <div id="h-company-note"></div>
+      <div class="table-wrap" id="h-company-wrap">
+        <table class="table table--dense h-ctable">
+          <caption class="sr-only">Companies in the selected list</caption>
+          <thead id="h-chead"></thead>
+          <tbody id="h-cbody"></tbody>
+        </table>
+      </div>
+      <div class="spread" id="h-cfoot">
+        <span class="t-meta muted" id="h-ccount" role="status" aria-live="polite"></span>
+        <button type="button" class="btn" id="h-more" hidden>Show 100 more</button>
+      </div>
+    </div>
+  </section>
+</div>
 </main>
 <script src="/static/common.js"></script>
 <script src="/static/health.js"></script>

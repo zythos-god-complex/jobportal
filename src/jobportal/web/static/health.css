@@ -1,3 +1,85 @@
 /* health.css: page specific rules for the Health page.
    Owned by the health page agent. Shared tokens and components come from style.css (see its header comment).
    No inline styles from HTML or JS attributes: the CSP forbids them (element.style.x = ... from JS is fine). */
+
+.h-verdict { margin-bottom: var(--s-5); min-height: 40px; }
+.h-reasons { margin: 0; padding-left: var(--s-4); color: var(--ink-2); }
+.h-reasons li + li { margin-top: 2px; }
+.h-actions { justify-content: flex-end; }
+#h-run-msg { font-size: var(--fs-meta); }
+.h-msg--problem { color: var(--problem); }
+
+/* the rest of the page dims when the app cannot be reached; the verdict above stays at full strength */
+.h-sections { transition: opacity var(--t-med); }
+.h-sections.is-offline { opacity: 0.55; }
+
+.h-bad { color: var(--problem); }
+.h-warn { color: var(--caution); }
+.tile .progress { margin: 2px 0; }
+.tile .link-btn { font-size: inherit; }
+
+/* ---------- checks strip ---------- */
+.strip { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: var(--s-2); }
+.strip__y {
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; height: 140px;
+  font-size: var(--fs-small); line-height: var(--lh-small); color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.strip__plot {
+  position: relative; height: 140px; display: flex; align-items: flex-end; justify-content: flex-end; gap: 2px;
+  border-bottom: 1px solid var(--line-strong); border-left: 1px solid var(--line);
+}
+.strip__bar {
+  flex: 1 1 0; min-width: 2px; max-width: 14px; min-height: 3px; border-radius: 2px 2px 0 0; background: var(--ink-3);
+}
+.strip__bar:hover { outline: 2px solid var(--ink-2); outline-offset: 1px; }
+.strip__bar--good { background: var(--good); }
+.strip__bar--caution { background: var(--caution); }
+.strip__bar--problem { background: var(--problem); }
+.strip__bar--running { background: transparent; border: 1.5px solid var(--action); border-bottom: 0; }
+.strip__limit { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dotted var(--ink-3); pointer-events: none; }
+.strip__limit span {
+  position: absolute; right: 0; top: -19px; padding: 0 var(--s-1); font-size: var(--fs-small); line-height: var(--lh-small);
+  color: var(--ink-3); background: var(--surface); border-radius: 3px;
+}
+.strip__x {
+  display: flex; justify-content: space-between; padding-top: var(--s-1); font-size: var(--fs-small); line-height: var(--lh-small);
+  color: var(--ink-3);
+}
+.h-legend { font-size: var(--fs-small); color: var(--ink-2); gap: var(--s-1) var(--s-4); }
+.h-legend__item { display: inline-flex; align-items: center; gap: var(--s-2); }
+.h-hollow { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--action); flex: none; }
+.h-runstart { display: inline-flex; align-items: center; gap: var(--s-2); }
+
+/* ---------- sources ---------- */
+.h-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.h-source {
+  display: grid; grid-template-columns: 10.5rem 3.5rem minmax(0, 1fr) minmax(0, 17rem); align-items: center;
+  column-gap: var(--s-3); padding: 5px 0;
+}
+.h-source + .h-source { border-top: 1px solid var(--line); }
+.h-source__name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-source__n { text-align: right; color: var(--ink-2); }
+.h-source__bar { min-width: 0; }
+.h-source__bar .progress { height: 10px; min-width: 6px; }
+.h-source__note { font-size: var(--fs-meta); color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* ---------- AI models ---------- */
+.h-reason { margin-top: 2px; max-width: 60ch; overflow-wrap: anywhere; }
+
+/* ---------- companies ---------- */
+.h-search { width: 280px; max-width: 100%; }
+.h-co { font-weight: 600; overflow-wrap: anywhere; }
+.h-reasoncell { min-width: 14rem; max-width: 34rem; }
+.h-clamp {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.sort-ind { display: inline-flex; width: 12px; height: 12px; }
+#h-company-wrap { transition: opacity var(--t-fast); }
+#h-company-wrap.is-loading { opacity: 0.65; }
+.h-errs { margin: var(--s-2) 0 0; padding-left: var(--s-4); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .h-source { grid-template-columns: 8rem 3rem minmax(0, 1fr); row-gap: 2px; }
+  .h-source__note { grid-column: 1 / -1; }
+  .strip { grid-template-columns: 44px minmax(0, 1fr); }
+}
