@@ -224,9 +224,10 @@ def _is_primary(row: CompanyRow, adapters: dict[str, Any]) -> bool:
 
 # --------------------------------------------------------------------------- sharing the hosted APIs
 
-# Hosted job-board APIs that many companies share: one host, one lane, one request at a time. Every other
+# Hosted job-board systems whose companies share one lane: one request at a time, at one pace. Every other
 # company is fetched from a host of its own.
-SHARED_API_HOSTS = {"greenhouse": "boards-api.greenhouse.io", "ashby": "api.ashbyhq.com", "lever": "api.lever.co"}
+SHARED_API_HOSTS = {"greenhouse": "boards-api.greenhouse.io", "ashby": "api.ashbyhq.com", "lever": "api.lever.co",
+                    "workday": "myworkdayjobs.com"}      # the lane every Workday tenant shares (fetch.limiter.SHARED_LANES)
 LANE_BUDGET_S = 480.0      # the most of one cycle (15 min) that list requests may book on one shared host
 EXTRA_GROUP = "community"  # boards known only from the public directories: they share what the others leave
 OWN_HOST_STEP_S = 0.5      # companies on hosts of their own enter the queue two a second

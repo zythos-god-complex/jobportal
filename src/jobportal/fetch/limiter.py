@@ -24,7 +24,23 @@ DEFAULT_PROFILES: dict[str, HostProfile] = {
     "api.lever.co": HostProfile(1.0),                 # robots.txt: Crawl-delay 1
     "boards-api.greenhouse.io": HostProfile(1 / 3),   # up to 3 req/s
     "api.ashbyhq.com": HostProfile(1 / 2),            # up to 2 req/s
+    "myworkdayjobs.com": HostProfile(1.0),            # every Workday tenant together (see SHARED_LANES)
+    "myworkdaysite.com": HostProfile(1.0),
 }
+
+# Providers whose tenants each have a host of their own (acme.wd5.myworkdayjobs.com) but sit behind one front
+# door that counts a visitor's requests across all of them. Their hosts share ONE lane and one pace. Seen in
+# practice: with a lane per tenant, fifty tenants at one request a second each drew "too many requests"
+# challenges from Workday until most tenants were refused.
+SHARED_LANES: tuple[str, ...] = ("myworkdayjobs.com", "myworkdaysite.com")
+
+
+def lane_key(host: str) -> str:
+    """The lane a host belongs to: its provider's shared lane, else the host itself."""
+    for suffix in SHARED_LANES:
+        if host == suffix or host.endswith("." + suffix):
+            return suffix
+    return host
 
 
 class HostBusyError(RateLimitedError):
@@ -55,12 +71,12 @@ class HostLimiter:
         self._lanes: dict[str, _Lane] = {}
 
     def _lane(self, host: str) -> _Lane:
-        return self._lanes.setdefault(host, _Lane())
+        return self._lanes.setdefault(lane_key(host), _Lane())
 
     def interval(self, host: str) -> float:
-        """Current minimum gap for the host, before jitter."""
+        """Current minimum gap for the host (or for its provider's shared lane), before jitter."""
         lane = self._lane(host)
-        base = self._profiles.get(host, HostProfile(DEFAULT_INTERVAL)).min_interval
+        base = self._profiles.get(lane_key(host), HostProfile(DEFAULT_INTERVAL)).min_interval
         gap = max(base, lane.crawl_delay)
         return gap * 2 if self._clock() < lane.slow_until else gap
 

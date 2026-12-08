@@ -402,7 +402,7 @@
 
   // ---------------------------------------------------------------------------------------- checks strip and table
 
-  const TONE_WORDS = { running: "Running now", good: "Normal", caution: "Hit the time limit", problem: "Had errors" };
+  const TONE_WORDS = { running: "Running now", good: "Normal", caution: "Hit the time limit", problem: "Many errors" };
 
   function runSummary(r) {
     const tone = A.runTone(r);
@@ -451,7 +451,7 @@
     plot.append(limit);
     plot.setAttribute("role", "img");
     plot.setAttribute("aria-label", A.plural(runs.length, "check") + " in the last 24 hours: " + counts.good + " normal, " +
-      counts.caution + " hit the time limit, " + counts.problem + " had errors" + (counts.running ? ", " + counts.running + " running" : "") +
+      counts.caution + " hit the time limit, " + counts.problem + " with many errors" + (counts.running ? ", " + counts.running + " running" : "") +
       ". The table below lists them.");
     const yAxis = el("div", { class: "strip__y", "aria-hidden": "true" }, el("span", { text: top + " min" }), el("span", { text: "0" }));
     const xAxis = el("div", { class: "strip__x", "aria-hidden": "true" },
@@ -459,7 +459,7 @@
     const legend = el("div", { class: "cluster h-legend" },
       el("span", { class: "h-legend__item" }, el("span", { class: "dot dot--good" }), "Normal"),
       el("span", { class: "h-legend__item" }, el("span", { class: "dot dot--caution" }), "Hit the time limit"),
-      el("span", { class: "h-legend__item" }, el("span", { class: "dot dot--problem" }), "Had errors"),
+      el("span", { class: "h-legend__item", title: "The check itself failed, or more than 2% of the companies it read did" }, el("span", { class: "dot dot--problem" }), "Many errors"),
       el("span", { class: "h-legend__item" }, el("span", { class: "h-hollow" }), "Running"));
     return el("div", { class: "card stack stack--tight" },
       el("div", { class: "strip" }, yAxis, plot, el("span"), xAxis),

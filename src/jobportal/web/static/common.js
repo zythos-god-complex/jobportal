@@ -877,7 +877,11 @@ const JobsApp = (function () {
   /** "running" | "good" | "caution" | "problem" for a run: hollow while running, orange at the limit, red on errors. */
   function runTone(run) {
     if (!run.finished_at) return "running";
-    if (run.errors > 0) return "problem";
+    // With thousands of companies a few always fail (a dead board, a site having a bad minute). A check counts
+    // as a problem when the check itself failed, or more than 2% of the companies it read did (at least 6).
+    const failed = Number(run.errors) || 0;
+    const checked = Number(run.companies_checked) || 0;
+    if (/cycle error/.test(String(run.notes || "")) || failed > Math.max(5, checked * 0.02)) return "problem";
     if (run.deadline_hit) return "caution";
     return "good";
   }

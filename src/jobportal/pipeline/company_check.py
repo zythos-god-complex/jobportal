@@ -7,6 +7,7 @@ cancelled or crashed check re-screens them next time instead of losing them.
 """
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -46,6 +47,7 @@ from jobportal.store.db import parse_ts, ts
 log = logging.getLogger(__name__)
 
 SURGE_MIN = 25               # PLAN.md section 9: more than max(25, 40% of known open jobs) undated new jobs
+FIRST_LOOK_SLACK = 10        # a repeat first-look pass may turn up this many unseen postings (new ones) and still end it
 SURGE_SHARE = 0.40
 MAX_INLINE_DETAILS = 40      # detail requests per company per check; the rest are finished by the background step
 MAX_TEXT_CHARS = 120_000
@@ -55,7 +57,9 @@ RESCREEN_KEY = "rescreen_pending"
 TITLE_RESCREEN_KEY = "title_rescreen"
 BACKFILL_QUEUED_KEY = "backfill_queued"      # {company_id: {job_id: queued_at}} of rescreen_pending ids put there by the backfill
 BACKFILL_GAVE_UP_KEY = "backfill_gave_up"    # {company_id: {job_id: when}} backfill ids a listing never reached; not queued again
-BACKFILL_MAX_AGE = timedelta(hours=24)       # a backfill request still pending after this is given up
+# A backfill request still pending after this is given up. Every company is read within a few hours (directory
+# boards take turns), and a paged source lists in full while a request is pending, so this must not be long.
+BACKFILL_MAX_AGE = timedelta(hours=6)
 BACKFILL_MAX_QUEUE = 1200                    # most backfill ids pending at once
 BACKFILL_PER_CYCLE = 400     # show_posted_since: title-matching seen ids queued for screening at the start of each cycle
 BACKFILL_SCAN_PAGE = 2000    # rows read per candidate query (keyset pages)
@@ -292,7 +296,9 @@ def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
     rescreen = {str(c): list(ids) for c, ids in (repo.get_setting(RESCREEN_KEY, {}) or {}).items()}
     tracked = _backfill_state(repo, BACKFILL_QUEUED_KEY)
     gave_up = _backfill_state(repo, BACKFILL_GAVE_UP_KEY)
-    old_state = (rescreen, tracked, gave_up)
+    # A deep copy: the three structures are changed in place below, and comparing them with themselves would
+    # always say "nothing changed", so the queued requests would never be saved.
+    old_state = copy.deepcopy((rescreen, tracked, gave_up))
 
     # Forget tracked ids that are no longer pending (screened, or gone from the source).
     for cid in list(tracked):
@@ -525,6 +531,17 @@ class _CompanyCheck:
             repo.mark_swept(c.id, now)
             # An empty answer from a source that reports jobs is a glitch: do not go live on it.
             if self.baselining and (listings or not res.total_reported):
+                repo.complete_baseline(c.id, now)
+        elif self.full_listing and listings:
+            # The whole list was asked for and the source stopped short of it: its reader's page cap (a board of
+            # 18,000 postings), or a count that never adds up. The next attempt would end the same way, so this
+            # counts as the day's sweep (nothing is closed on it), and a first look ends once such a pass turns
+            # up next to nothing unseen: the reader has reached as far as it can. Without this the company stays
+            # in its first look forever and its whole list is read again in every cycle.
+            repo.mark_swept(c.id, now)
+            if self.baselining and len(unseen) <= max(FIRST_LOOK_SLACK, len(listings) // 50):
+                log.info("%s: first look ends on a partial list (%d postings read, %s reported, %d unseen)",
+                         c.name, len(listings), res.total_reported, len(unseen))
                 repo.complete_baseline(c.id, now)
         open_seen = res.total_reported if res.total_reported is not None else (len(listings) if res.complete else None)
         validators = _validators(res) if (res.complete or not (self.baselining or self.full_listing)) else None

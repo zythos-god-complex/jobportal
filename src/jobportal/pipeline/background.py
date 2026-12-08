@@ -57,6 +57,7 @@ PURGE_EVERY = timedelta(hours=20)
 PURGE_KEY = "last_purge_at"
 
 _DETAIL_FAILURES: dict[int, int] = {}   # jobs.id -> failed background detail fetches (this process only)
+_GONE_ONCE: set[int] = set()            # jobs.id closed once because their own page answered "gone" (this process only)
 
 
 class WorkPool(Generic[T, R]):
@@ -285,6 +286,12 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
         if fetched.transient:
             break
         if fetched.gone:
+            if job.id in _GONE_ONCE:
+                # Closed for this before, and the company's list brought it straight back: the list is right and
+                # the page address is not. Closing again would only reopen it at the next check, for ever.
+                _DETAIL_FAILURES[job.id] = MAX_DETAIL_FAILURES
+                continue
+            _GONE_ONCE.add(job.id)
             ctx.stats.closed += ctx.repo.close_jobs(company_id, [job.job_id], utcnow())
             continue
         if fetched.text is None:

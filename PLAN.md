@@ -57,6 +57,16 @@ First build (six lists): 3,399 companies, 553 with a working source. Second pass
 5. **Slow sites**: Analog Devices and Nasdaq time out after 120 s during detection and stay in needs review.
 6. **Directory names**: Ashby and Lever do not publish the company name, so about 1,400 directory companies are named from their board id ("Lyrahealth"). The staffing-firm filter for the directory is name based and will have missed some.
 
+**First day of real use (2026-12-08 to 09): what the log and coverage file showed, and what was changed**
+
+- **Backfill requests were never saved.** `show_posted_since` announced "N earlier jobs queued for screening" in every check, but a comparison bug meant the queue was never written, so those title-matching jobs were never screened. Fixed.
+- **Fourteen very large boards could never finish their first look** (CVS, Dollar Tree, O'Reilly and others with 8,000 to 19,000 postings, Capital One just over Workday's 2,000 limit). Their readers stop at a page cap, the list never counted as complete, so each one was read again in full in every check: thousands of wasted requests per check, the background step always cut off at the time limit, and the steps after it (daily sweeps, the daily retry of blocked sites) never ran. Now a first look ends when a repeat pass turns up almost nothing unseen, and a full pass that stops short still counts as that day's sweep.
+- **42 of 74 Workday companies were refused** with "too many requests" challenges. Each Workday tenant has its own address, so the app asked dozens of them at once. All Workday tenants now share one lane at one request a second. Blocked ones are retried once a day and should come back.
+- **Two jobs were closed and reopened in every check** (their own page answers "gone" while the company's list still shows them). Now closed once; if the list brings one back, its page is no longer asked.
+- **One Workday posting without a page address failed Johnson Controls' whole list.** Such postings are skipped now.
+- **The Health chart marked a check red for a single failed company.** With thousands of companies that was nearly every check. It is red now only when the check itself failed or more than 2% of companies did.
+- Not changed: nine Eightfold sites answer "access refused" from this PC and stay blocked (the rule is to leave a blocking site alone). About fifteen Phenom sites give no readable job description; their jobs show without the facts read from it.
+
 **What to do first on your PC**
 
 1. Follow `README.md` (install, `.env`, start).

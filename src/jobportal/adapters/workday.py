@@ -243,7 +243,9 @@ class _Run:
         while True:
             page = page if page is not None else await self._fetch(offset, facets)
             postings = expect(page.get("jobPostings"), list, "jobPostings", self.url)
-            listings = [_listing(p, self.tenant, self.wd, self.site, self.today, self.url) for p in postings]
+            # A posting without its own page address cannot be shown or opened: skip it, do not fail the whole list.
+            listings = [_listing(p, self.tenant, self.wd, self.site, self.today, self.url) for p in postings
+                        if isinstance(p, dict) and p.get("externalPath")]
             for job in listings:
                 if job.job_id not in self.ids:
                     self.ids.add(job.job_id)
@@ -257,7 +259,7 @@ class _Run:
             if offset >= RESULT_CAP:
                 self.complete = False
                 return
-            if all(self.is_seen(j.job_id) for j in listings):
+            if listings and all(self.is_seen(j.job_id) for j in listings):
                 self.complete = False
                 return
             page = None
