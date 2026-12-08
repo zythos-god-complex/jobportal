@@ -19,13 +19,11 @@ Grab,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
 Squarespace,unicorn|vc-accel,https://squarespace.com,unicorn: Direct listing; vc-accel: Acquired in a take-private deal (per Accel company page),"unicorns_excluded.csv, vc_accel_excluded.csv"
 Gojek,unicorn,,unicorn: Merger to GoTo,unicorns_excluded.csv
 Wolt,unicorn,,unicorn: Acquired,unicorns_excluded.csv
-Toast,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Argo AI,unicorn,,unicorn: Defunct,unicorns_excluded.csv
 Tokopedia,unicorn,,unicorn: Merger to GoTo,unicorns_excluded.csv
 Roivant Sciences,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
 Slack Technologies,unicorn,,unicorn: IPO,unicorns_excluded.csv
 "Compass, Inc.",unicorn,,unicorn: IPO,unicorns_excluded.csv
-Gitlab,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Square,unicorn,,unicorn: IPO,unicorns_excluded.csv
 SoFi,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
 Zomato,unicorn,,unicorn: IPO,unicorns_excluded.csv
@@ -46,7 +44,6 @@ e-Shang Redwood,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Udemy,unicorn,,unicorn: IPO,unicorns_excluded.csv
 SmileDirectClub,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Zoox,unicorn,,unicorn: Acquired,unicorns_excluded.csv
-Cloudflare,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Delhivery,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Pure Storage,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Maoyan,unicorn,,unicorn: IPO,unicorns_excluded.csv
@@ -78,7 +75,6 @@ Meitu,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Nutanix,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Uxin,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Careem,unicorn,,unicorn: Acquired,unicorns_excluded.csv
-AppLovin,unicorn,,unicorn: IPO,unicorns_excluded.csv
 ReNew Power,unicorn,,unicorn: SPAC merger,unicorns_excluded.csv
 Deliverr,unicorn,,unicorn: Acquired,unicorns_excluded.csv
 Auth0,unicorn,,unicorn: Acquired,unicorns_excluded.csv
@@ -147,7 +143,6 @@ Shazam,unicorn,,unicorn: Acquired,unicorns_excluded.csv
 Mobike,unicorn,,unicorn: Acquired,unicorns_excluded.csv
 Ele.me,unicorn,,unicorn: Acquired,unicorns_excluded.csv
 Duo Security,unicorn|vc-benchmark,,unicorn: Acquired; vc-benchmark: Acquired: Wikipedia title Duo Security redirects to Cisco,"unicorns_excluded.csv, vc_benchmark_excluded.csv"
-Bloom Energy,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Moderna Therapeutics,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Vlocity,unicorn,,unicorn: Acquired,unicorns_excluded.csv
 JFrog,unicorn,,unicorn: IPO,unicorns_excluded.csv
@@ -165,7 +160,6 @@ Novogene,unicorn,,unicorn: IPO,unicorns_excluded.csv
 MissFresh,unicorn,,unicorn: IPO,unicorns_excluded.csv
 Essential Products,unicorn,,unicorn: Defunct,unicorns_excluded.csv
 AdMob,vc-sequoia|vc-accel,https://admob.com,vc-sequoia: Acquired 2010; vc-accel: Acquired by Google (per Accel company page),"vc_sequoia_excluded.csv, vc_accel_excluded.csv"
-Armis,vc-sequoia,https://armis.com,vc-sequoia: Acquired 2020,vc_sequoia_excluded.csv
 Atari,vc-sequoia,https://atari.com,vc-sequoia: Acquired 1976,vc_sequoia_excluded.csv
 Bridge,vc-sequoia,https://bridge.xyz,vc-sequoia: Acquired 2024,vc_sequoia_excluded.csv
 Deno,vc-sequoia,https://deno.land,vc-sequoia: Acquired 2026,vc_sequoia_excluded.csv

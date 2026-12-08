@@ -22,8 +22,8 @@ Open in Excel, save as **CSV UTF-8** (plain "CSV" also works). Picked up on the 
 
 | Column | Meaning |
 |---|---|
-| name | Company name (the only required column; must be unique) |
-| groups | `fortune500`, `unicorn`, `vc-sequoia`, `vc-a16z`, `vc-accel`, `vc-benchmark` (several separated by `\|`) |
+| name | Company name (the only required column) |
+| groups | `fortune500`, `sp500`, `unicorn`, `cloud100`, `ai50`, `fast500`, `vc-sequoia`, `vc-a16z`, `vc-accel`, `vc-benchmark`, `community` (several separated by `\|`) |
 | website | Company website |
 | careers_url | Page listing its jobs |
 | ats_type, ats_id | The job-board system (for example greenhouse) and the company's id in it. Leave empty if unknown |
@@ -31,6 +31,14 @@ Open in Excel, save as **CSV UTF-8** (plain "CSV" also works). Picked up on the 
 | notes | Free text |
 
 If the file cannot be read, the last good list stays in force and Health shows why.
+
+### The "Board directory" companies (group `community`)
+Besides your own lists (Fortune 500, S&P 500, unicorns, Cloud 100, AI 50, Fast 500, the VC portfolios), the file holds a few thousand companies taken from public directories of Greenhouse, Ashby and Lever job boards. Their board id is known directly, so they work without any detection. Where they come from, how they were chosen and what was left out (staffing firms, job aggregators, demo boards): `data_src\README_boards.md`. Directory data: StoreSignal, "ATS job boards directory" (github.com/storesignalhq/ats-job-boards, CC BY 4.0) and gilmetdinov/ats-job-boards (MIT).
+- **How often they are checked.** Greenhouse, Ashby and Lever each serve all their companies from one address, and the app asks each address at a fixed gentle pace (and only for about half of every 15 minutes, to stay a polite guest). Your own lists always come first and are checked every 15 minutes. The directory companies come after them and **take turns**: boards with 80 or more open jobs come round every cycle or two, boards with fewer than 20 about once an hour on Greenhouse and about every hour and a half on Ashby. Health shows a note such as "taking turns: 900 boards on api.ashbyhq.com wait for a later cycle"; that is normal, not an error.
+- **First hours after adding them.** Each new company is read once silently (the baseline), several hundred per cycle, so the whole directory needs an hour or two before every board is live. Postings dated today still show up, as long as `show_posted_since` in `config\app.yaml` is set to today (see below).
+- **Do not run `tools\build_registry.py` while the app is running.** Both talk to the same three addresses; together they go over Greenhouse's limit (it answers "too many requests"), and the app then halves its pace there for an hour. Stop the app first.
+- **Too many jobs from them?** In the feed, tick the lists you want to see (every list except "Board directory", for example). To stop watching one company, set its `enabled` to `no`.
+- **A company name looks odd** ("Lyrahealth"). Ashby and Lever do not publish the company name, so it is built from the board id. Rename it in the `name` column if you like.
 
 ## Edit filters
 Open the **Settings** page in the dashboard (roles to include/exclude, experience range, job types, toggles). Changes apply at once to jobs already stored.

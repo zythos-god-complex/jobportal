@@ -5,7 +5,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-GROUPS = ("fortune500", "unicorn", "vc-sequoia", "vc-a16z", "vc-accel", "vc-benchmark")
+# Company lists a row can belong to. "community" = found only through the public job-board directories.
+GROUPS = ("fortune500", "sp500", "unicorn", "cloud100", "ai50", "fast500", "vc-sequoia", "vc-a16z", "vc-accel",
+          "vc-benchmark", "community")
 
 # Company status values (stored in companies.status)
 STATUS_WORKING = "working"

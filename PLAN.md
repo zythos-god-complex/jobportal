@@ -19,7 +19,7 @@ Status: built, but never run. Written 2026-12-07, built 2026-12-07 to 2026-12-08
 | Store, cycle, new-only logic, scheduler, AI worker | Written. |
 | Dashboard (Feed, Job detail, Settings, Health) | Written. |
 | App entry point, Windows scripts, README | Written. The `.bat` files have never run on Windows. |
-| Company registry | Built from six lists. Numbers below. |
+| Company registry | Built from ten lists plus a public directory of job boards. Numbers below. |
 
 **Not delivered, because of the no-testing rule**
 
@@ -31,12 +31,22 @@ Status: built, but never run. Written 2026-12-07, built 2026-12-07 to 2026-12-08
 
 **Company registry, as built (probes made from a cloud address on 2026-12-08)**
 
-- 3,399 companies after merging: Fortune 500 500, unicorns 646, Sequoia 392, a16z 1,462, Accel 624, Benchmark 46. 210 are in two groups and 32 in three. 355 acquired or shut-down companies are in `config/excluded_companies.csv`.
-- `config/companies.csv` has 3,411 rows: 553 enabled, 2,858 disabled.
-- Detection outcome: verified 548, blocked 276, unsupported 46, needs review 2,529.
-- Enabled rows by ATS: Ashby 221, Greenhouse 131, Workday 49, Phenom 46, Oracle 22, Eightfold 19, SuccessFactors 19, Lever 18, iCIMS 8, generic 5, SmartRecruiters 4, Taleo 3, Jobvite 1.
-- Fortune 500: 165 enabled. Walmart, Amazon, Apple, Microsoft, Alphabet and Nvidia are not (custom sites or bot challenges).
-- The total is above the 2,000 to 3,000 estimate, but only about 16% of companies are enabled. Most of the rest are disabled because no careers page or ATS could be found automatically.
+First build (six lists): 3,399 companies, 553 with a working source. Second pass the same day added four more lists and a public directory of job boards:
+
+- **Lists added:** S&P 500 (500), Forbes Cloud 100 (100, 2025 edition), Forbes AI 50 (50, 2026), Deloitte Technology Fast 500 (500, 2025 rankings). Inc. 5000 is not included (its site answers with a CAPTCHA wall; not worked around). Russell 1000 is not included (S&P 500 used instead). Details: `data_src/README_curated.md`.
+- **Board directory added:** public lists of Greenhouse, Ashby and Lever boards give the board id directly. 7,893 boards were read once; 3,453 with matching US jobs were kept, and 59 staffing firms, job aggregators, talent boards and demo boards are listed as left out. Details: `data_src/README_boards.md`.
+- **Now:** 4,033 list companies after merging, plus 2,813 companies known only from the directory (group `community`). `config/companies.csv` has 6,862 rows: **3,808 with a working source and switched on** (was 553), 3,054 without.
+- **By system (switched on):** Ashby 1,744, Greenhouse 1,700, Lever 133, Workday 74, Phenom 55, Oracle 35, SuccessFactors 21, Eightfold 20, iCIMS 10, generic 6, SmartRecruiters 5, Taleo 4, Jobvite 1.
+- **By list (switched on):** Fortune 500 178, S&P 500 184, unicorns 179, Cloud 100 67, AI 50 39, Fast 500 86, Sequoia 201, a16z 245, Accel 207, Benchmark 26, directory only 2,813.
+- 364 companies of your lists that had no source before got one through the directory (matched by name: Anduril, Ramp, Mistral AI, Replit, Flexport, Coinbase, Okta, Twilio and others). A namesake is possible in a few cases; the row's note says "matched by name".
+- Detection of the 660 newly listed companies: verified 74, blocked 46, unsupported 10, needs review 530 (most Fast 500 companies have no website in the source).
+- Fortune 500: Walmart, Amazon, Apple, Microsoft, Alphabet and Nvidia are still not covered (custom sites or bot challenges).
+
+**How the cycle copes with seven times more companies (written, never run)**
+
+- Greenhouse, Ashby and Lever each serve every board from one address, asked one request at a time at a fixed pace. The cycle now mixes those boards into the queue at each address's pace, so a long run of boards on one address cannot hold up the others.
+- Your own lists are checked first, every cycle. The directory boards start when those are done, run alongside the background work, and take turns when there are more than fit: list requests use at most 8 of every 15 minutes per address. Larger boards come round more often than small ones.
+- Seen on 2026-12-08: Greenhouse answered "too many requests" when two of my own runs overlapped (about 5 to 6 requests a second from one address). The app's own pace (3 a second) drew none in 28 minutes. Do not run `tools/build_registry.py` while the app runs.
 
 **Known gaps and how to close them**
 
@@ -45,6 +55,7 @@ Status: built, but never run. Written 2026-12-07, built 2026-12-07 to 2026-12-08
 3. **Blocks were measured from a cloud address.** Many Workday sites answered with a bot challenge. From your PC more of them may work. Re-run detection from your PC to refresh: `uv run python tools/build_registry.py --only-detect`.
 4. **Known bug candidates**: a Taleo probe failed with a zlib "incorrect header check" decoding error (UnitedHealth), which may point to a response-decompression problem in `fetch/client.py`. The AI chain is not created at all when no Groq key is present (the Health page shows no chain rather than an unhealthy one). A paged source that fails mid-way restarts its baseline from page one.
 5. **Slow sites**: Analog Devices and Nasdaq time out after 120 s during detection and stay in needs review.
+6. **Directory names**: Ashby and Lever do not publish the company name, so about 1,400 directory companies are named from their board id ("Lyrahealth"). The staffing-firm filter for the directory is name based and will have missed some.
 
 **What to do first on your PC**
 
@@ -197,7 +208,7 @@ Company websites come from the list sources where given, otherwise from Wikidata
 | Column | Meaning |
 |---|---|
 | `name` | Company name as shown in the dashboard |
-| `groups` | One or more of `fortune500`, `unicorn`, `vc-sequoia`, `vc-a16z`, `vc-accel`, `vc-benchmark`, separated by `\|` |
+| `groups` | One or more of `fortune500`, `sp500`, `unicorn`, `cloud100`, `ai50`, `fast500`, `vc-sequoia`, `vc-a16z`, `vc-accel`, `vc-benchmark`, `community`, separated by `\|` |
 | `website` | Company home page |
 | `careers_url` | Careers page. May be left blank for a new row. |
 | `ats_type` | For example `greenhouse`, `workday`. Leave blank to auto-detect. |

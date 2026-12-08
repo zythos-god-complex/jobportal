@@ -20,8 +20,12 @@ from .names import normalise_name, registrable_domain, site_url
 
 log = logging.getLogger(__name__)
 
-GROUP_ORDER = ("fortune500", "unicorn", "vc-sequoia", "vc-accel", "vc-benchmark", "vc-a16z")  # also merge priority
-OUTPUT_GROUP_ORDER = ("fortune500", "unicorn", "vc-sequoia", "vc-a16z", "vc-accel", "vc-benchmark")
+# Also the merge priority. New lists go at the END: a company keeps the name and key the earlier lists gave it,
+# so detection results already stored for it stay valid.
+GROUP_ORDER = ("fortune500", "unicorn", "vc-sequoia", "vc-accel", "vc-benchmark", "vc-a16z",
+               "sp500", "cloud100", "ai50", "fast500")
+OUTPUT_GROUP_ORDER = ("fortune500", "sp500", "unicorn", "cloud100", "ai50", "fast500", "vc-sequoia", "vc-a16z", "vc-accel",
+                      "vc-benchmark", "community")
 
 # (file stem, group, is_excluded_file)
 SOURCES: tuple[tuple[str, str, bool], ...] = (
@@ -31,6 +35,10 @@ SOURCES: tuple[tuple[str, str, bool], ...] = (
     ("vc_accel", "vc-accel", False),
     ("vc_benchmark", "vc-benchmark", False),
     ("vc_a16z", "vc-a16z", False),
+    ("sp500", "sp500", False),
+    ("forbes_cloud100", "cloud100", False),
+    ("forbes_ai50", "ai50", False),
+    ("deloitte_fast500", "fast500", False),
     ("unicorns_excluded", "unicorn", True),
     ("vc_sequoia_excluded", "vc-sequoia", True),
     ("vc_accel_excluded", "vc-accel", True),

@@ -1,9 +1,14 @@
 """The 15-minute fetch cycle (PLAN.md section 8) and the instant re-check after a settings change (section 10).
 
 Timeline of one cycle, measured from its start:
-  * every due company is checked through a worker pool (carried-over companies first, then oldest success);
-  * when that queue is drained and less than the soft deadline (10 min) has passed, background work runs
-    with the time that is left (pipeline.background);
+  * every due company of the owner's own lists is checked through a worker pool (carried-over companies
+    first, then oldest success); companies that share one hosted API (Greenhouse, Ashby, Lever) are mixed
+    into the queue at that host's own pace (see plan_queue);
+  * when that queue is drained, the boards known only from the public directories start in a pool of their
+    own. They take turns when a host has more of them than fit in a cycle, and they run alongside the next
+    step instead of delaying it;
+  * when the first queue is drained and less than the soft deadline (10 min) has passed, background work
+    runs with the time that is left (pipeline.background);
   * at the hard deadline (13 min) no new company is started; companies not finished, plus those never
     started, are stored as carried_over and lead the next cycle. In-flight work gets a short grace period.
 
@@ -16,13 +21,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from jobportal.config import AppConfig, active_show_since
 from jobportal.fetch.client import PoliteFetcher
+from jobportal.fetch.limiter import DEFAULT_INTERVAL, DEFAULT_PROFILES, JITTER
 from jobportal.fetch.types import Fetcher
 from jobportal.pipeline.ai_worker import AIQueue, AIWorker, build_ai
 from jobportal.pipeline.background import BackgroundContext, WorkPool, run_background
@@ -212,6 +221,76 @@ def _is_primary(row: CompanyRow, adapters: dict[str, Any]) -> bool:
     return row.state == "live" or adapter is None or adapter.whole_list
 
 
+# --------------------------------------------------------------------------- sharing the hosted APIs
+
+# Hosted job-board APIs that many companies share: one host, one lane, one request at a time. Every other
+# company is fetched from a host of its own.
+SHARED_API_HOSTS = {"greenhouse": "boards-api.greenhouse.io", "ashby": "api.ashbyhq.com", "lever": "api.lever.co"}
+LANE_BUDGET_S = 480.0      # the most of one cycle (15 min) that list requests may book on one shared host
+EXTRA_GROUP = "community"  # boards known only from the public directories: they share what the others leave
+OWN_HOST_STEP_S = 0.5      # companies on hosts of their own enter the queue two a second
+LANE_QUEUE_S = 20.0        # at most this much waiting is queued on one shared host at a time
+
+
+def _pace(host: str) -> float:
+    """Average seconds between two request starts on a host (the limiter's spacing plus its mean jitter)."""
+    profile = DEFAULT_PROFILES.get(host)
+    return (profile.min_interval if profile else DEFAULT_INTERVAL) * (1 + JITTER / 2)
+
+
+def _is_extra(row: CompanyRow) -> bool:
+    return list(row.groups) == [EXTRA_GROUP]
+
+
+def _turn_score(row: CompanyRow, now: datetime) -> float:
+    """How overdue a directory board is: the time since its last good check, counted faster for larger boards
+    (by the square root of their open jobs, at most 8 times). A board with 5 open jobs waits about four times
+    as long between checks as one with 80: large boards post new jobs more often."""
+    if row.last_success_at is None:
+        return math.inf                       # never read yet: first
+    age = max((now - row.last_success_at).total_seconds(), 0.0)
+    return age * min(8.0, max(1.0, math.sqrt((row.open_jobs_seen or 0) / 5.0)))
+
+
+def plan_queue(due: Sequence[CompanyRow], now: datetime) -> tuple[list[CompanyRow], list[CompanyRow], dict[str, int]]:
+    """Split the due companies (already in priority order) into this cycle's two queues, and count the boards
+    per shared host that are left for a later cycle. Returns (main queue, directory queue, left for later).
+
+    Main queue: every company of the owner's own lists. Directory queue: the boards known only from the public
+    directories (EXTRA_GROUP), which run after the main queue is drained.
+
+    Mixing (both queues): the n-th company of a shared host is placed at the moment that host's pace reaches
+    it, and the queue is sorted by that moment. The priority order is kept inside each host, but a long run of
+    boards on one host can no longer park every worker in that host's lane while the other hosts sit idle.
+
+    Turns: list requests may book at most LANE_BUDGET_S of a cycle on one shared host. The owner's own
+    companies always fit first. The directory boards fill the rest of that room, the most overdue first (see
+    _turn_score), with at least a quarter of the room. A board left out is not a failure and is not carried
+    over: it is simply more overdue next time, so the directory boards take turns."""
+    hosts: dict[str, list[tuple[int, CompanyRow]]] = defaultdict(list)
+    for pos, row in enumerate(due):
+        hosts[SHARED_API_HOSTS.get(row.ats_type, "")].append((pos, row))
+    main: list[tuple[float, int, CompanyRow]] = []
+    directory: list[tuple[float, int, CompanyRow]] = []
+    later: dict[str, int] = {}
+    for host, rows in hosts.items():
+        step = _pace(host) if host else OWN_HOST_STEP_S
+        core = [r for r in rows if not (host and _is_extra(r[1]))]
+        main.extend((n * step, pos, row) for n, (pos, row) in enumerate(core))
+        if not host:
+            continue
+        extra = sorted((r for r in rows if _is_extra(r[1])), key=lambda r: (-_turn_score(r[1], now), r[0]))
+        room = int(LANE_BUDGET_S / step)
+        keep = max(room - len(core), room // 4)
+        if len(extra) > keep:
+            later[host] = len(extra) - keep
+            extra = extra[:keep]
+        directory.extend((n * step, pos, row) for n, (pos, row) in enumerate(extra))
+    main.sort(key=lambda t: (t[0], t[1]))
+    directory.sort(key=lambda t: (t[0], t[1]))
+    return [row for _, _, row in main], [row for _, _, row in directory], later
+
+
 async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: set[int]) -> None:
     cfg, repo, fetcher = app.config, app.repo, app.fetcher
     elapsed = lambda: time.monotonic() - t0   # noqa: E731
@@ -232,26 +311,61 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
 
     due = [row for row in repo.due_companies(result.started_at) if _is_primary(row, adapters)]
     due.sort(key=lambda r: (r.id not in carried_prev, r.last_success_at or _EPOCH))
+    queue, directory, later = plan_queue(due, result.started_at)
+    if later:
+        result.notes.append("taking turns: " + ", ".join(f"{n} boards on {host} wait for a later cycle"
+                                                         for host, n in sorted(later.items())))
+    # No more than LANE_QUEUE_S of waiting is ever queued on a shared host: a worker that would queue behind
+    # that waits here instead, so the limiter never has to refuse a company because its host is booked out.
+    lane_slots = {host: asyncio.Semaphore(max(4, int(LANE_QUEUE_S / _pace(host)))) for host in SHARED_API_HOSTS.values()}
 
     async def check(row: CompanyRow) -> CheckOutcome:
-        return await check_company(row, adapter_for(row.ats_type, adapters), fetcher, repo, repo.get_filter_settings(),
-                                   utcnow(), app.ai_queue)
+        async def run() -> CheckOutcome:
+            return await check_company(row, adapter_for(row.ats_type, adapters), fetcher, repo,
+                                       repo.get_filter_settings(), utcnow(), app.ai_queue)
+
+        slot = lane_slots.get(SHARED_API_HOSTS.get(row.ats_type, ""))
+        if slot is None:
+            return await run()
+        async with slot:
+            return await run()
+
+    def before_hard_deadline() -> bool:
+        return elapsed() < cfg.hard_deadline_s
+
+    def time_left() -> float:
+        return max(cfg.hard_deadline_s + cfg.grace_s - elapsed(), 1.0)
 
     pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
-        due, check, concurrency=cfg.company_tasks, can_start=lambda: elapsed() < cfg.hard_deadline_s)
-    await pool.run(give_up_after=max(cfg.hard_deadline_s + cfg.grace_s - elapsed(), 1.0))
-    outcomes = pool.results
-    result.companies_checked = len(outcomes)
-    result.new_jobs = sum(o.new_jobs for o in outcomes)
-    result.matches = sum(o.matches for o in outcomes)
-    result.errors = sum(1 for o in outcomes if not o.ok) + pool.errors
+        queue, check, concurrency=cfg.company_tasks, can_start=before_hard_deadline)
+    await pool.run(give_up_after=time_left())
     result.carried_over = [row.id for row in pool.leftover]
     if result.carried_over:
         result.deadline_hit = True
         result.notes.append(f"{len(result.carried_over)} companies carried over to the next cycle")
 
-    if elapsed() < cfg.soft_deadline_s:
-        await _background(app, result, settings, adapters, elapsed)
+    # The directory boards start once the owner's own companies are done, and run alongside the background
+    # work below (they use the three shared hosts, the background mostly everybody else's).
+    extra_pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
+        directory, check, concurrency=cfg.company_tasks, can_start=before_hard_deadline)
+    extra_task = asyncio.create_task(extra_pool.run(give_up_after=time_left()), name="directory-boards")
+    try:
+        if elapsed() < cfg.soft_deadline_s:
+            await _background(app, result, settings, adapters, elapsed)
+        await extra_task
+    finally:
+        if not extra_task.done():
+            extra_task.cancel()
+            await asyncio.gather(extra_task, return_exceptions=True)
+    if extra_pool.leftover:
+        result.notes.append(f"{len(extra_pool.leftover)} directory boards not reached this cycle")
+
+    outcomes = [*pool.results, *extra_pool.results]
+    result.companies_checked += len(outcomes)
+    result.new_jobs += sum(o.new_jobs for o in outcomes)
+    result.matches += sum(o.matches for o in outcomes)
+    result.errors += sum(1 for o in outcomes if not o.ok) + pool.errors + extra_pool.errors
+
     try:
         write_coverage_csv(repo, cfg.reports_dir)
     except Exception:

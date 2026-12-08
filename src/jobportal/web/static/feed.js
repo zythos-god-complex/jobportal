@@ -28,7 +28,8 @@
   const RESTORE_KEY = "jobs.feedRestore";
 
   const ROLES = ["product_manager", "business_analyst", "ai_engineer", "software_engineer", "cybersecurity"];
-  const GROUP_ORDER = ["fortune500", "unicorn", "vc-sequoia", "vc-a16z", "vc-accel", "vc-benchmark"];
+  const GROUP_ORDER = ["fortune500", "sp500", "unicorn", "cloud100", "ai50", "fast500", "vc-sequoia", "vc-a16z", "vc-accel",
+    "vc-benchmark", "community"];
   const WORKPLACES = ["remote", "hybrid", "onsite"];
   const TYPE_MAIN = ["full_time", "part_time", "contract", "contract_to_hire"];
   const TYPE_EXTRA = ["internship", "temporary", "other"];

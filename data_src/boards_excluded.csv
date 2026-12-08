@@ -1,0 +1,60 @@
+name,ats_type,ats_id,open_jobs,matching_us_jobs,reason
+Jobgether,lever,jobgether,3480,113,job aggregator (lists other companies' jobs)
+Clera,ashby,Clera,275,78,recruiting firm (posts clients' roles)
+True Talent Solutions Partners,ashby,true-talent-solutions-partners,196,76,"staffing or recruiting firm, or a job board (by its name)"
+Leverdemo,lever,leverdemo-8,430,49,"demo, test or internal-only board"
+Pear VC,ashby,Pear-VC,111,39,investor talent board (portfolio companies' jobs)
+Embedding VC,ashby,embedding-vc,52,24,investor talent board (portfolio companies' jobs)
+Deaa6ad2 D184 436b B69e 17f761da1d94,ashby,deaa6ad2-d184-436b-b69e-17f761da1d94,108,14,board has no usable name (its id is a random code)
+Coupang Internal,greenhouse,coupanginternal,420,12,"demo, test or internal-only board"
+Designworkstalent,ashby,designworkstalent,20,7,recruiting firm
+People Culture Talent,ashby,people-culture-talent,11,6,recruiting firm
+Demo UiPath,ashby,demo.uipath.com,40,4,"demo, test or internal-only board"
+mthree Recruiting Portal,greenhouse,mthreerecruitingportal,60,4,staffing and placement firm
+Axiom Talent Platform,greenhouse,axiomtalentplatform,198,3,talent marketplace
+Batoncorporation,ashby,batoncorporation,16,3,looks like a recruiter's board (titles quote salary ranges for client roles)
+Meridial,greenhouse,agency,827,3,freelance project marketplace
+Dev Talent Network,greenhouse,devfuturetalent,8,2,"campus, internship or talent-pool board (no regular openings)"
+Attain Talent,greenhouse,attaintalent,12,1,recruiting firm
+"CTC Campus - External, Not Advertised",greenhouse,ctccampusboard,3,1,"campus, internship or talent-pool board (no regular openings)"
+CTC Campus - Website,greenhouse,chicagotradingcampus,5,1,"campus, internship or talent-pool board (no regular openings)"
+Home Chef (Internal Employees),greenhouse,homechefinternalemployees,84,1,"demo, test or internal-only board"
+IDMe University Recruiting,greenhouse,idmeuniversityrecruiting,6,1,"campus, internship or talent-pool board (no regular openings)"
+Samsung Research America Internship,greenhouse,samsungresearchamericainternship,10,1,"campus, internship or talent-pool board (no regular openings)"
+SanMar-Internal,greenhouse,sanmaremployeeopenings,48,1,"demo, test or internal-only board"
+Sony Playstation Workday Sandbox,greenhouse,sonyplaystationworkdaysandbox,29,1,"demo, test or internal-only board"
+Tenstorrent University,greenhouse,tenstorrentuniversity,12,1,"campus, internship or talent-pool board (no regular openings)"
+Trinity Park Talent Opportunities,greenhouse,trinityparktalent,7,1,"staffing or recruiting firm, or a job board (by its name)"
+ACLU - Internships,greenhouse,acluinternships,37,0,"campus, internship or talent-pool board (no regular openings)"
+Acorn Health - Internal,greenhouse,internalacornhealth,5,0,"demo, test or internal-only board"
+AKS Internships,greenhouse,aks-internships,10,0,"campus, internship or talent-pool board (no regular openings)"
+AlphaSights Campus Recruiting,greenhouse,alphasightsresumedrop,16,0,"campus, internship or talent-pool board (no regular openings)"
+Aogarciaagency,lever,aogarciaagency,3161,0,agency recruiting board
+Atwell Internships,greenhouse,atwellinternships,8,0,"campus, internship or talent-pool board (no regular openings)"
+BETA Technologies Summer 2027 Internships,greenhouse,summer2027,7,0,"campus, internship or talent-pool board (no regular openings)"
+BGE Inc. Campus Recruiting,greenhouse,bgeinccampus,52,0,"campus, internship or talent-pool board (no regular openings)"
+Charles River Associates - Private,greenhouse,mbarecruitingcra,6,0,"campus, internship or talent-pool board (no regular openings)"
+Connected Internal,greenhouse,connectedcannabisco,11,0,"demo, test or internal-only board"
+"Crestwood Behavioral Health, Inc.",greenhouse,crestwoodziprecruiterjobs,18,0,"staffing or recruiting firm, or a job board (by its name)"
+Crisp Recruit,greenhouse,crisprecruit,78,0,"staffing or recruiting firm, or a job board (by its name)"
+Ducera Partners - Campus Hires,greenhouse,ducerapartnerscampus,4,0,"campus, internship or talent-pool board (no regular openings)"
+Grayscale (Sandbox),greenhouse,grayscale,2,0,"demo, test or internal-only board"
+HRT Talent Community,greenhouse,hrttalentcommunity,3,0,"campus, internship or talent-pool board (no regular openings)"
+Integra FEC - Internships,greenhouse,integrainterns,7,0,"campus, internship or talent-pool board (no regular openings)"
+Internal,greenhouse,internaljobsatlush,54,0,"demo, test or internal-only board"
+LandDesign Internships,greenhouse,ldinternships,1,0,"campus, internship or talent-pool board (no regular openings)"
+Liquid Personnel,greenhouse,liquidpersonnel,1806,0,staffing agency
+Marshall Wace Internship Programmes,greenhouse,mwinternshipprogram,8,0,"campus, internship or talent-pool board (no regular openings)"
+Misfits Market Internal,greenhouse,misfitsinternaljobs,13,0,"demo, test or internal-only board"
+NYCEDC Talent Community,greenhouse,nycedctalentcommunity,36,0,"campus, internship or talent-pool board (no regular openings)"
+PR Consulting Internships,greenhouse,prcinternships,5,0,"campus, internship or talent-pool board (no regular openings)"
+Print Recruiting,lever,print-recruiting,133,0,"staffing or recruiting firm, or a job board (by its name)"
+Radix Trading University,greenhouse,radixuniversity,6,0,"campus, internship or talent-pool board (no regular openings)"
+San Francisco Campus for Jewish Living,greenhouse,sanfranciscocampusforjewishliving,39,0,"campus, internship or talent-pool board (no regular openings)"
+SEI,greenhouse,seisandbox,58,0,"demo, test or internal-only board"
+Sustainable Talent,greenhouse,sustainabletalent,30,0,"staffing or recruiting firm, or a job board (by its name)"
+The Global Talent Co,ashby,the-global-talent-co,20,0,"staffing or recruiting firm, or a job board (by its name)"
+US Internships Public Careers Site,greenhouse,usinternshipspubliccareerssite,2,0,"campus, internship or talent-pool board (no regular openings)"
+Usasurveyjob,lever,usasurveyjob,1557,0,survey-job listing site
+VEGA Americas Internal Applications,greenhouse,vegaamericasinternalapplications,28,0,"demo, test or internal-only board"
+Welcome to the Tarsanet Internal Career Center!,greenhouse,itcss,26,0,"demo, test or internal-only board"

@@ -10,7 +10,8 @@ Steps
            missing websites are looked up on Wikidata unless --no-network-websites
   detect   async, bounded concurrency (8), through PoliteFetcher; every finished company is appended to
            reports/registry_detect_progress.jsonl, so an interrupted run continues with --resume
-  write    config/companies.csv, config/excluded_companies.csv, reports/registry_evidence.csv
+  write    config/companies.csv, config/excluded_companies.csv, reports/registry_evidence.csv; the directly known
+           job boards of data_src/boards_community.csv are merged in last (see tools/add_boards.py)
   summary  reports/registry_summary.md
 
 Politeness: honest User-Agent, robots.txt, per-host lanes, no logins, no CAPTCHA solving, no proxies; a blocked site is
@@ -45,6 +46,11 @@ from jobportal.registry.merge import (  # noqa: E402
     EXCLUDED_COLUMNS, FOREIGN_NOTE, OUTPUT_GROUP_ORDER, REVIEW_COLUMNS, load_candidates, merge_sources,
     resolve_websites, save_candidates, write_dict_csv,
 )
+
+try:   # python -m tools.build_registry
+    from tools.add_boards import apply_boards, merge_same_source, read_boards  # noqa: E402
+except ImportError:   # python tools/build_registry.py
+    from add_boards import apply_boards, merge_same_source, read_boards  # type: ignore[no-redef]  # noqa: E402
 
 log = logging.getLogger("build_registry")
 
@@ -263,6 +269,11 @@ def build_rows(companies: list[dict[str, Any]], results: dict[str, DetectResult]
 
 def write_outputs(companies: list[dict[str, Any]], results: dict[str, DetectResult]) -> list[dict[str, str]]:
     rows = build_rows(companies, results)
+    # job boards known directly from the public directories (data_src/boards_community.csv): no detection needed
+    folded = merge_same_source(rows)       # two list entries for one board become one row with both lists
+    added = apply_boards(rows, read_boards())
+    if added or folded:
+        log.info("write: %d rows folded (same board); public board directory applied: %s", folded, dict(added))
     COMPANIES_CSV.parent.mkdir(parents=True, exist_ok=True)
     with COMPANIES_CSV.open("w", newline="", encoding="utf-8-sig") as fh:
         w = csv.DictWriter(fh, fieldnames=COLUMNS)

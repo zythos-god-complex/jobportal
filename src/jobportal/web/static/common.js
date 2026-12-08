@@ -252,8 +252,9 @@ const ROLE_NAMES = {
   software_engineer: "Software Engineer", cybersecurity: "Cybersecurity",
 };
 const GROUP_NAMES = {
-  fortune500: "Fortune 500", unicorn: "Unicorn", "vc-a16z": "a16z", "vc-sequoia": "Sequoia", "vc-accel": "Accel",
-  "vc-benchmark": "Benchmark",
+  fortune500: "Fortune 500", sp500: "S&P 500", unicorn: "Unicorn", cloud100: "Cloud 100", ai50: "AI 50",
+  fast500: "Fast 500", "vc-a16z": "a16z", "vc-sequoia": "Sequoia", "vc-accel": "Accel", "vc-benchmark": "Benchmark",
+  community: "Board directory",
 };
 const ATS_NAMES = {
   ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", workday: "Workday", workable: "Workable", icims: "iCIMS",
