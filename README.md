@@ -43,6 +43,13 @@ Besides your own lists (Fortune 500, S&P 500, unicorns, Cloud 100, AI 50, Fast 5
 ## Edit filters
 Open the **Settings** page in the dashboard (roles to include/exclude, experience range, job types, toggles). Changes apply at once to jobs already stored.
 
+### Narrowing the feed
+The filters on the left of the feed only narrow what you are looking at; they do not change what the app collects, and they are remembered between visits.
+- **Location**: pick one or more states (the number is how many jobs are there). Type in the box to find a city as well ("austin", or "tx" for Texas and its cities). "US, state not given" holds jobs that say only "United States" or "Remote". Places are read from each job's location text, so an unusual spelling can land a job in "state not given".
+- **Arrangement**: remote, hybrid or on-site. **Posted within**: the last 24 hours, 3 or 7 days (by the job's own posted date; when it has none, by when the app first saw it).
+- **Level**: intern, junior, senior, staff, lead and so on, read from the words of the title. A title with no level word ("Software Engineer") is "No level in the title".
+- **Experience**, **Group** (your lists), **Company**, **Job type**, **Visa and flags** work as before. "Reset filters" clears everything.
+
 ## Show today's postings once
 Normally the app shows only postings that are **new since it first looked** at a company. The setting `show_posted_since` in `config\app.yaml` makes one exception: any posting whose **own posted date** is on or after that day (a date like `2026-12-08`, read as your PC's local calendar day) is shown, even if it already existed when the app first looked. Older postings, and everything else, behave as before. The same filters (roles, US location, experience, job type) still apply, and these postings appear in the feed like any other new job (listed by their posted date).
 - **Change the day:** edit the date in `config\app.yaml`, then **stop.bat** and **start.bat**.

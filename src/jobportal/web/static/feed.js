@@ -8,6 +8,7 @@
 //
 // Stored filters (/api/ui-state last_filters) keep the old keys: role, group, company, workplace, jobtype, expmin,
 // expmax, expunstated, nosponsor, us, search. role and group are now arrays; old scalar values are accepted on load.
+// Newer keys: place (list of place keys from places.js), posted ("" | "1" | "3" | "7" days), level (list).
 //
 // Shared with the job page through sessionStorage (this tab only):
 //   jobs.feedOrder    JSON array of job ids in the order the feed shows them (after filters), for Previous / Next
@@ -16,6 +17,11 @@
 // All third-party text goes in through textContent / el(); links go through safeUrl (extLink).
 (function () {
   const J = JobsApp;
+  // places.js: states and cities read out of location text. Without it the page still works; every job is then
+  // simply "state not given".
+  const P = window.JobsPlaces || {
+    NONE: "s:--", placesOf: () => ["s:--"], isState: () => true, stateCode: () => "", label: () => "US, state not given",
+  };
   const { icon, chips, plural, fmtNumber } = J;
 
   const PAGE_SIZE = 200;
@@ -23,6 +29,8 @@
   const POLL_RETRY_MS = 6000;
   const TOP_PX = 120;                    // "at the top": new arrivals may slide in
   const CO_STEP = 8;                     // company list length in the rail
+  const PLACE_STEP = 8;                  // place list length in the rail
+  const DAY_MS = 86400000;
   const ORDER_KEY = "jobs.feedOrder";
   const VIEW_KEY = "jobs.feedView";
   const RESTORE_KEY = "jobs.feedRestore";
@@ -34,9 +42,17 @@
   const TYPE_MAIN = ["full_time", "part_time", "contract", "contract_to_hire"];
   const TYPE_EXTRA = ["internship", "temporary", "other"];
   const ROLE_SHORT = { product_manager: "Product", business_analyst: "Analyst", ai_engineer: "AI", software_engineer: "Software", cybersecurity: "Security" };
+  const POSTED = [["", "Any time"], ["1", "24 hours"], ["3", "3 days"], ["7", "7 days"]];
+  // Level, read from the words of the title (see levelOf). "mid" = the title carries no level word.
+  const LEVELS = ["intern", "junior", "mid", "senior", "staff", "lead"];
+  const LEVEL_NAMES = {
+    intern: "Intern or new grad", junior: "Junior or associate", mid: "No level in the title", senior: "Senior",
+    staff: "Staff or principal", lead: "Lead, manager, director",
+  };
 
   // Failing-filter bits (see failBits): a row passes everything when its mask is 0.
-  const B = { US: 1, ROLE: 2, GROUP: 4, COMPANY: 8, WORKPLACE: 16, JOBTYPE: 32, EXP: 64, SPONSOR: 128, SEARCH: 256, NEW: 512 };
+  const B = { US: 1, ROLE: 2, GROUP: 4, COMPANY: 8, WORKPLACE: 16, JOBTYPE: 32, EXP: 64, SPONSOR: 128, SEARCH: 256, NEW: 512,
+    PLACE: 1024, POSTED: 2048, LEVEL: 4096 };
 
   const feed = {
     rows: new Map(),          // group_key -> row (all rows the server sent, held ones included)
@@ -63,6 +79,8 @@
     railOpen: false,
     coLimit: CO_STEP,
     coQuery: "",
+    placeLimit: PLACE_STEP,
+    placeQuery: "",
     companyNames: new Map(),  // company id (string) -> name, remembered so a chosen company stays listed
     typeSig: "",
     groupSig: null,
@@ -74,11 +92,12 @@
   const F = {
     role: new Set(), group: new Set(), company: "", workplace: "", jobtype: "", expmin: "", expmax: "",
     expunstated: true, nosponsor: false, us: false, search: "",
+    place: new Set(), posted: "", level: new Set(),
   };
 
   const nodes = new Map();   // list item key ("r:<group_key>", "d:<day>", "rule") -> element
   const ui = {};             // element references, filled in by buildPage
-  const rail = { roleItems: new Map(), groupItems: new Map(), sections: {} };
+  const rail = { roleItems: new Map(), groupItems: new Map(), levelItems: new Map(), sections: {} };
 
   const $id = (id) => document.getElementById(id);
   const toNum = (v) => (v === "" || v === null || v === undefined ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
@@ -90,6 +109,7 @@
   function resetFilterState() {
     F.role = new Set(); F.group = new Set(); F.company = ""; F.workplace = ""; F.jobtype = "";
     F.expmin = ""; F.expmax = ""; F.expunstated = true; F.nosponsor = false; F.us = false; F.search = "";
+    F.place = new Set(); F.posted = ""; F.level = new Set();
   }
 
   /** What is stored in /api/ui-state (same keys as the old page; role and group are lists now). */
@@ -97,6 +117,7 @@
     return {
       role: [...F.role], group: [...F.group], company: F.company, workplace: F.workplace, jobtype: F.jobtype,
       expmin: F.expmin, expmax: F.expmax, expunstated: F.expunstated, nosponsor: F.nosponsor, us: F.us, search: F.search,
+      place: [...F.place], posted: F.posted, level: [...F.level],
     };
   }
 
@@ -129,6 +150,42 @@
     F.nosponsor = !!s.nosponsor;
     F.us = !!s.us;
     F.search = typeof s.search === "string" ? s.search : "";
+    // A saved place stays chosen even when no job is there right now (it is listed with a count of 0).
+    F.place = new Set(listOf(s.place).map(String).filter((k) => /^[sc]:[A-Z-]{2}(:|$)/.test(k)).slice(0, 40));
+    const posted = s.posted === null || s.posted === undefined ? "" : String(s.posted);
+    F.posted = POSTED.some(([v]) => v === posted) ? posted : "";
+    F.level = new Set(listOf(s.level).map(String).filter((x) => LEVELS.includes(x)));
+  }
+
+  /** The moment a job counts as posted, in ms: its own posted date, else when the app first saw it. A date
+   *  without a time of day (00:00:00 UTC) counts as the end of that day, so "posted today" is inside 24 hours. */
+  function postedTime(r) {
+    if (r._posted === undefined) {
+      const raw = r.posted_at || r.first_seen_at || "";
+      const t = Date.parse(raw);
+      r._posted = Number.isNaN(t) ? Infinity : (r.posted_at && /T00:00:00(\.0+)?Z$/.test(raw) ? t + DAY_MS - 1000 : t);
+    }
+    return r._posted;
+  }
+
+  /** Level from the words of the title. Order matters: "Senior Staff Engineer" is staff, "Associate Director" is
+   *  lead, "Software Engineer Intern" is intern. "Product Manager" itself is a role, not a level. */
+  function levelOf(r) {
+    if (r._level !== undefined) return r._level;
+    const title = String(r.title || "");
+    const t = " " + title.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\b(member of )?technical staff\b/g, " ") + " ";
+    const numeral = /(?:^|\s)(I{1,3}|IV|V|[1-5])\s*(?:$|[,(\/|:–—-])/.exec(title);
+    let level = "mid";
+    if (/ (intern|interns|internship|co op|coop|apprentice|apprenticeship|trainee|working student|new grad|new graduate|graduate|early career|early in career|entry level|university grad) /.test(t)) level = "intern";
+    else if (/ (director|vp|svp|evp|avp|vice president|head|chief|lead|leader) /.test(t)
+      || / group product manager /.test(t)
+      || / (?<!product |program |project |account |community |case |category |brand )managers? /.test(t)) level = "lead";
+    else if (/ (staff|principal|distinguished) /.test(t)) level = "staff";
+    else if (/ (senior|sr|snr) /.test(t)) level = "senior";
+    else if (/ (junior|jr|associate|assoc) /.test(t)) level = "junior";
+    else if (numeral) level = { I: "junior", 1: "junior", III: "senior", 3: "senior", IV: "staff", V: "staff", 4: "staff", 5: "staff" }[numeral[1]] || "mid";
+    r._level = level;
+    return level;
   }
 
   function isNew(r) {
@@ -145,6 +202,9 @@
       lo: toNum(F.expmin), hi: toNum(F.expmax), expunstated: F.expunstated, nosponsor: F.nosponsor,
       words: F.search.toLowerCase().split(/\s+/).filter(Boolean),
       newOnly: feed.newOnly,
+      places: F.place.size ? F.place : null,
+      postedAfter: F.posted ? Date.now() - Number(F.posted) * DAY_MS : null,
+      levels: F.level.size && F.level.size < LEVELS.length ? F.level : null,
     };
   }
 
@@ -172,6 +232,9 @@
       if (!c.words.every((w) => r._hay.includes(w))) m |= B.SEARCH;
     }
     if (c.newOnly && !isNew(r)) m |= B.NEW;
+    if (c.places && !P.placesOf(r).some((k) => c.places.has(k))) m |= B.PLACE;
+    if (c.postedAfter !== null && postedTime(r) < c.postedAfter) m |= B.POSTED;
+    if (c.levels && !c.levels.has(levelOf(r))) m |= B.LEVEL;
     return m;
   }
 
@@ -190,7 +253,8 @@
     const sorted = sortedRows();
     const base = feed.held.size ? sorted.filter((r) => !feed.held.has(r.group_key)) : sorted;
     const matched = [];
-    const counts = { role: new Map(), group: new Map(), company: new Map() };
+    const counts = { role: new Map(), group: new Map(), company: new Map(), place: new Map(), level: new Map() };
+    const places = new Set();
     const companies = new Map();
     const types = new Set();
     const groups = new Set();
@@ -212,13 +276,20 @@
       if (r.role && (m & ~B.ROLE) === 0) counts.role.set(r.role, (counts.role.get(r.role) || 0) + 1);
       if ((m & ~B.GROUP) === 0) for (const g of r.company_groups || []) counts.group.set(g, (counts.group.get(g) || 0) + 1);
       if ((m & ~B.COMPANY) === 0) counts.company.set(cid, (counts.company.get(cid) || 0) + 1);
+      const here = P.placesOf(r);
+      for (const k of here) places.add(k);
+      if ((m & ~B.PLACE) === 0) for (const k of here) counts.place.set(k, (counts.place.get(k) || 0) + 1);
+      if ((m & ~B.LEVEL) === 0) {
+        const lv = levelOf(r);
+        counts.level.set(lv, (counts.level.get(lv) || 0) + 1);
+      }
     }
     let heldMatching = 0;
     for (const k of feed.held) {
       const r = feed.rows.get(k);
       if (r && failBits(r, c) === 0) heldMatching += 1;
     }
-    return { c, base, matched, counts, companies, types, groups, newCount, usOk, matchedAll, heldMatching };
+    return { c, base, matched, counts, companies, places, types, groups, newCount, usOk, matchedAll, heldMatching };
   }
 
   function badgeNewCount() {
@@ -957,6 +1028,12 @@
     ui.coList = el("div", { class: "co-list" });
     rail.sections.company = section("Company", el("label", { class: "search" }, icon("search"), ui.coSearch), ui.coList);
 
+    // location: states with counts; typing in the box also finds cities
+    ui.placeSearch = el("input", { type: "search", autocomplete: "off", placeholder: "Find a state or city", "aria-label": "Find a state or city" });
+    ui.placeSearch.addEventListener("input", () => { feed.placeQuery = ui.placeSearch.value; feed.placeLimit = PLACE_STEP; scheduleRender(); });
+    ui.placeList = el("div", { class: "co-list" });
+    rail.sections.place = section("Location", el("label", { class: "search" }, icon("search"), ui.placeSearch), ui.placeList);
+
     // arrangement and job type
     ui.segWork = J.segmented({
       label: "Arrangement", wrap: true, class: "seg--rail", value: F.workplace,
@@ -968,6 +1045,26 @@
     ui.typeHost = el("div", { class: "rail__seg" });
     rail.sections.jobtype = section("Job type", ui.typeHost);
     buildTypeSeg([]);
+
+    // posted
+    ui.segPosted = J.segmented({
+      label: "Posted within", wrap: true, class: "seg--rail", value: F.posted,
+      options: POSTED.map(([value, label]) => ({ value, label })),
+      onChange: (v) => { F.posted = v; onFiltersChanged(); },
+    });
+    rail.sections.posted = section("Posted within", ui.segPosted.el);
+
+    // level (read from the title)
+    const levelBox = el("div", { class: "tick-list" });
+    for (const level of LEVELS) {
+      const item = tickItem({
+        label: LEVEL_NAMES[level],
+        onToggle: (on) => { if (on) F.level.add(level); else F.level.delete(level); onFiltersChanged(); },
+      });
+      rail.levelItems.set(level, item);
+      levelBox.append(item.el);
+    }
+    rail.sections.level = section("Level", levelBox, el("p", { class: "rail__hint muted-2", text: "Read from the words of the job title." }));
 
     // experience
     const numInput = (id, label, key) => {
@@ -1001,9 +1098,9 @@
     bar.insertBefore(searchBox, ui.count);
     ui.roleBar = el("div", { class: "role-bar", role: "group", "aria-label": "Role" }, roleBox);
     bar.after(ui.roleBar);
-    body.append(rail.sections.group.el, rail.sections.company.el, rail.sections.workplace.el,
-      rail.sections.jobtype.el, rail.sections.exp.el, rail.sections.visa.el,
-      el("div", { class: "rail__foot" }, ui.reset), keys);
+    body.append(rail.sections.place.el, rail.sections.workplace.el, rail.sections.posted.el, rail.sections.level.el,
+      rail.sections.exp.el, rail.sections.group.el, rail.sections.company.el, rail.sections.jobtype.el,
+      rail.sections.visa.el, el("div", { class: "rail__foot" }, ui.reset), keys);
 
     $id("rail-done").addEventListener("click", () => setRailOpen(false, true));
   }
@@ -1018,13 +1115,17 @@
     ui.showUs.checked = F.us;
     ui.segWork.set(F.workplace);
     ui.segType.set(F.jobtype);
+    ui.segPosted.set(F.posted);
     ui.coSearch.value = feed.coQuery;
+    ui.placeSearch.value = feed.placeQuery;
   }
 
   function resetFilters() {
     resetFilterState();
     feed.coQuery = "";
     feed.coLimit = CO_STEP;
+    feed.placeQuery = "";
+    feed.placeLimit = PLACE_STEP;
     syncRailFromState();
     onFiltersChanged();
   }
@@ -1036,6 +1137,7 @@
       role: roles, group: F.group.size > 0, company: F.company !== "", workplace: F.workplace !== "",
       jobtype: F.jobtype !== "", exp: F.expmin !== "" || F.expmax !== "" || F.expunstated === false,
       visa: F.nosponsor || F.us,
+      place: F.place.size > 0, posted: F.posted !== "", level: F.level.size > 0 && F.level.size < LEVELS.length,
     };
   }
 
@@ -1095,10 +1197,51 @@
     }
   }
 
+  /** The Location list: the chosen places first, then states by number of jobs. With text in the box it lists the
+   *  states and cities whose name contains it (or whose state code it is: "tx" finds Texas and its cities). */
+  function updatePlaceList(a) {
+    const q = feed.placeQuery.trim().toLowerCase();
+    const entry = (key) => ({ key, name: P.label(key), n: a.counts.place.get(key) || 0 });
+    let items = [...a.places].filter((key) => !F.place.has(key));
+    items = q ? items.filter((key) => P.label(key).toLowerCase().includes(q) || P.stateCode(key).toLowerCase() === q)
+      : items.filter(P.isState);
+    items = items.map(entry).sort((x, y) => (y.n - x.n) || x.name.localeCompare(y.name));
+    const chosen = [...F.place].map(entry).sort((x, y) => x.name.localeCompare(y.name));
+    const visible = chosen.concat(items.slice(0, feed.placeLimit));
+
+    const ae = document.activeElement;
+    const focusId = ae && ui.placeList.contains(ae) && ae.dataset ? ae.dataset.id : null;
+    const list = clear(ui.placeList);
+    if (!visible.length) {
+      list.append(el("p", { class: "rail__none muted-2", text: q ? "No state or city matches." : "No places yet." }));
+    }
+    for (const it of visible) {
+      const on = F.place.has(it.key);
+      list.append(el("button", {
+        type: "button", class: ["co-item", it.n === 0 && "is-zero"], "aria-pressed": on ? "true" : "false",
+        dataset: { id: it.key },
+        onclick: () => { if (F.place.has(it.key)) F.place.delete(it.key); else F.place.add(it.key); onFiltersChanged(); },
+      }, el("span", { class: "co-item__name", text: it.name }), el("span", { class: "tick__count", text: fmtNumber(it.n) })));
+    }
+    if (items.length > feed.placeLimit) {
+      list.append(el("button", {
+        type: "button", class: "link-btn co-more", dataset: { id: "more" },
+        text: "Show " + Math.min(PLACE_STEP, items.length - feed.placeLimit) + " more",
+        onclick: () => { feed.placeLimit += PLACE_STEP; scheduleRender(); },
+      }));
+    }
+    if (focusId) {
+      const t = Array.from(list.children).find((n) => n.dataset && n.dataset.id === focusId);
+      if (t && document.activeElement !== t) t.focus({ preventScroll: true });
+    }
+  }
+
   function updateRail(a) {
     for (const [role, item] of rail.roleItems) item.set(a.counts.role.get(role) || 0, F.role.has(role));
+    for (const [level, item] of rail.levelItems) item.set(a.counts.level.get(level) || 0, F.level.has(level));
     updateGroupList(a);
     updateCompanyList(a);
+    updatePlaceList(a);
 
     const extras = [...TYPE_EXTRA.filter((t) => a.types.has(t)),
       ...[...a.types].filter((t) => !TYPE_MAIN.includes(t) && !TYPE_EXTRA.includes(t)).sort()];
@@ -1119,6 +1262,9 @@
     rail.sections.jobtype.set(act.jobtype);
     rail.sections.exp.set(act.exp);
     rail.sections.visa.set(act.visa);
+    rail.sections.place.set(act.place);
+    rail.sections.posted.set(act.posted);
+    rail.sections.level.set(act.level);
     const n = Object.values(act).filter(Boolean).length;
     ui.reset.disabled = n === 0;
     ui.filtersCount.textContent = String(n);
