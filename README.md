@@ -35,6 +35,14 @@ If the file cannot be read, the last good list stays in force and Health shows w
 ## Edit filters
 Open the **Settings** page in the dashboard (roles to include/exclude, experience range, job types, toggles). Changes apply at once to jobs already stored.
 
+## Show today's postings once
+Normally the app shows only postings that are **new since it first looked** at a company. The setting `show_posted_since` in `config\app.yaml` makes one exception: any posting whose **own posted date** is on or after that day (a date like `2026-12-08`, read as your PC's local calendar day) is shown, even if it already existed when the app first looked. Older postings, and everything else, behave as before. The same filters (roles, US location, experience, job type) still apply, and these postings appear in the feed like any other new job (listed by their posted date).
+- **Change the day:** edit the date in `config\app.yaml`, then **stop.bat** and **start.bat**.
+- **It is one-time:** it stops working by itself 2 days after that day (companies you add later are never backfilled), and a posting that was not reached within 24 hours of being queued is given up. Still, blank it once today's postings have appeared.
+- **Turn it off:** set `show_posted_since: ""` (blank) and restart the same way. Postings already shown stay shown (they are marked as backfilled and are not hidden again as "old"); postings still waiting in the queue are dropped.
+- **Undated sources are excluded:** a company whose job list gives no posted date cannot be backfilled; its old postings stay hidden. Sources that give only a day count the whole day.
+- It works through the backlog in batches (up to 200 postings per 15-minute cycle), so a large first pass takes a few cycles to appear.
+
 ## Edit the AI chain: `config/ai_chain.yaml`
 A list of AI models tried in order for postings the fixed rules cannot read. Edit in Notepad, then **stop.bat** and **start.bat**. Only the *name* of the key variable is in this file, never the key.
 

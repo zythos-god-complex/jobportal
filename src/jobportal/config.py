@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,63 @@ def project_root() -> Path:
     """JOBPORTAL_HOME if set, else the repository root (this file is src/jobportal/config.py)."""
     override = os.environ.get("JOBPORTAL_HOME")
     return Path(override).resolve() if override else Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class ShowSince:
+    """The one-time "show postings from this day on" cutoff (app.yaml: show_posted_since).
+    day is the calendar day the owner typed; start_utc is the start of that day in the PC's local time zone,
+    converted to UTC."""
+    day: date
+    start_utc: datetime
+
+
+def posted_on_or_after(posted_at: datetime | None, since: ShowSince | None) -> bool:
+    """True when the posting's OWN date is on or after the cutoff. False without a cutoff or without a date.
+
+    A date at exactly 00:00:00 UTC is how sources that only give a day (Workday, Oracle, iCIMS classic, ...)
+    arrive: it is compared by calendar day, so the whole day counts. Every other time is a real timestamp and
+    is compared with the local start of the day. Naive values are taken as UTC."""
+    if since is None or posted_at is None:
+        return False
+    posted = posted_at if posted_at.tzinfo else posted_at.replace(tzinfo=timezone.utc)
+    posted = posted.astimezone(timezone.utc)
+    if (posted.hour, posted.minute, posted.second, posted.microsecond) == (0, 0, 0, 0):
+        return posted.date() >= since.day
+    return posted >= since.start_utc
+
+
+SHOW_SINCE_GRACE_DAYS = 2    # the cutoff stops working this many days after its day (it is a one-time thing)
+
+
+def active_show_since(since: ShowSince | None, today: date | None = None) -> ShowSince | None:
+    """The cutoff while it is still worth using, else None. show_posted_since is meant for "today's postings, once":
+    two days after the chosen day it is ignored (even if the owner forgot to blank it), so companies added later
+    get the normal "new since first look" behaviour. `today` is the PC's local date (injectable)."""
+    if since is None:
+        return None
+    return since if (today or date.today()) <= since.day + timedelta(days=SHOW_SINCE_GRACE_DAYS) else None
+
+
+def _show_since(value: Any) -> ShowSince | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, datetime):
+        day = value.date()
+    elif isinstance(value, date):          # YAML turns an unquoted 2026-12-08 into a date
+        day = value
+    elif isinstance(value, str):
+        try:
+            day = datetime.strptime(value.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("app.yaml: show_posted_since must be a date like 2026-12-08 (or empty)") from None
+    else:
+        raise ValueError("app.yaml: show_posted_since must be a date like 2026-12-08 (or empty)")
+    try:
+        start = datetime.combine(day, time.min).astimezone(timezone.utc)   # naive = PC local time
+    except (OverflowError, OSError, ValueError):
+        raise ValueError("app.yaml: show_posted_since is out of range") from None
+    return ShowSince(day=day, start_utc=start)
 
 
 @dataclass(frozen=True)
@@ -44,6 +102,8 @@ class AppConfig:
     grace_s: float
     # Environment (real variables win over .env). Holds secrets: never log or print it.
     env: Mapping[str, str] = field(default_factory=dict, repr=False)
+    # One-time backfill (README: "Show today's postings once"); None = off.
+    show_posted_since: ShowSince | None = None
 
     @property
     def cycle_interval_s(self) -> float:
@@ -110,4 +170,5 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
         hard_deadline_s=hard,
         grace_s=float(data.get("grace_s", DEFAULT_GRACE_S)),
         env=load_env(root, environ),
+        show_posted_since=active_show_since(_show_since(data.get("show_posted_since"))),
     )

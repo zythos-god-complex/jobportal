@@ -13,13 +13,14 @@ import json
 import logging
 import sqlite3
 import zlib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from jobportal.classify.facts import Facts
+from jobportal.config import ShowSince
 from jobportal.models import (
     STATUS_NEEDS_REVIEW,
     STATUS_WORKING,
@@ -221,6 +222,7 @@ class JobUpsert:
     description: str | None = None       # stored (compressed) only if shown
     extra: dict[str, Any] = field(default_factory=dict)   # JobListing.extra, needed for later detail/liveness calls
     ats_group_key: str | None = None     # JobListing.group_key (the ATS's own shared id), not the prefixed group_key
+    backfilled: bool = False             # shown through the show_posted_since backfill; never cleared once set
 
     @classmethod
     def from_pipeline(cls, company_id: int, listing: JobListing, decision: Decision, group_key: str,
@@ -281,6 +283,7 @@ class JobRow:
     company_is_delayed: bool
     extra: dict[str, Any]            # the JobListing.extra stored when the job was found
     ats_group_key: str | None
+    backfilled: bool = False         # shown through the show_posted_since backfill (company_baseline_at is then None)
 
     @classmethod
     def from_row(cls, r: sqlite3.Row, with_description: bool) -> JobRow:
@@ -299,7 +302,11 @@ class JobRow:
             has_description=blob is not None, description=_decompress(blob) if with_description else None,
             state=r["state"], closed_at=parse_ts(r["closed_at"]), company_name=r["company_name"],
             company_groups=[str(x) for x in _list(r["company_groups"])], company_ats_type=r["company_ats_type"],
-            company_baseline_at=parse_ts(r["company_baseline_at"]), company_is_delayed=bool(r["company_is_delayed"]),
+            # A backfilled job was posted before its company's baseline by definition and must never be hidden as "old"
+            # again. Dropping the baseline here covers every decide() caller (AI worker included), also after the
+            # show_posted_since setting expires or is blanked.
+            company_baseline_at=None if r["backfilled"] else parse_ts(r["company_baseline_at"]),
+            backfilled=bool(r["backfilled"]), company_is_delayed=bool(r["company_is_delayed"]),
             extra=_obj(r["extra"]), ats_group_key=r["ats_group_key"],
         )
 
@@ -475,6 +482,9 @@ _RUN_FIELDS = {"finished_at", "duration_s", "requests", "not_modified", "compani
 class Repository:
     def __init__(self, db: Database):
         self.db = db
+        # The one-time backfill cutoff (config show_posted_since). Set by AppRuntime from the config; every
+        # place that runs decide() reads it here so a backfilled job is not hidden again as "old".
+        self.show_posted_since: ShowSince | None = None
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -816,13 +826,15 @@ class Repository:
                          "LIMIT 1", (company_id,)) is not None
 
     def record_seen(self, company_id: int, listings: Iterable[JobListing], now: datetime, *, baseline: bool,
-                    group_keys: Mapping[str, str] | None = None) -> SeenResult:
+                    group_keys: Mapping[str, str] | None = None, not_old_ids: Collection[str] = ()) -> SeenResult:
         """Record every listed job as seen. Existing ones get last_seen_at, miss_count 0, new title; closed ones
         that reappear are reopened (and reported in reopened_ids, never as new).
 
         baseline=True: all unseen jobs are stored as old (is_old=1), none reported as new.
         baseline=False: an unseen job is new unless its own posted_at is before the company's baseline_at.
         group_keys maps job_id -> group key (see pipeline.grouping.group_key); default is listing.group_key.
+        not_old_ids: unseen ids that are being screened through the show_posted_since backfill; they are stored
+        as is_old=0 (and reported as new) even during a baseline or when posted before it.
         """
         now_s = ts(now)
         latest = {listing.job_id: listing for listing in listings}
@@ -842,7 +854,8 @@ class Repository:
                     if known[job_id] == "closed":
                         result.reopened_ids.append(job_id)
                     continue
-                old = baseline or bool(listing.posted_at and baseline_at and _utc(listing.posted_at) < baseline_at)
+                old = (baseline or bool(listing.posted_at and baseline_at and _utc(listing.posted_at) < baseline_at)) \
+                    and job_id not in not_old_ids
                 inserts.append((company_id, job_id, listing.title, now_s, now_s, posted, gk, int(old),
                                 "baseline" if baseline else "seen"))
                 (result.old_ids if old else result.new_ids).append(job_id)
@@ -872,13 +885,29 @@ class Repository:
     def mark_screened(self, company_id: int, rows: Iterable[tuple[str, bool, str]]) -> None:
         """rows: (job_id, title_matched, stage_reached) with stage one of "title", "location", "details"."""
         with self.db.write() as c:
-            c.executemany("UPDATE seen_jobs SET title_matched = ?, stage = ? WHERE company_id = ? AND job_id = ?",
+            # is_old = 0: a screened job is no longer "old" (matters for backfilled jobs, which were stored as old),
+            # so a later role-keyword change can re-screen its title like any other post-baseline job.
+            c.executemany("UPDATE seen_jobs SET title_matched = ?, stage = ?, is_old = 0 "
+                          "WHERE company_id = ? AND job_id = ?",
                           [(int(matched), stage, company_id, job_id) for job_id, matched, stage in rows])
 
     def unmatched_titles(self) -> list[SeenTitle]:
         """Open post-baseline jobs whose title matched no role: re-screen these after role keywords are added."""
         return [SeenTitle(r["company_id"], r["job_id"], r["title"], parse_ts(r["posted_at"]), r["group_key"])
                 for r in self._rows(queries.UNMATCHED_TITLES_SQL)]
+
+    def backfill_candidates(self, since: ShowSince, limit: int) -> list[tuple[int, str]]:
+        """(company_id, job_id) of open seen jobs of live companies that were never screened, have no jobs row
+        and whose own posted date is on or after the cutoff; newest posting first, at most `limit`."""
+        rows = self._rows(queries.BACKFILL_CANDIDATES_SQL + " LIMIT :limit",
+                          {"start": ts(since.start_utc), "day": since.day.isoformat(), "limit": limit})
+        return [(r["company_id"], r["job_id"]) for r in rows]
+
+    def backfill_company_ids(self, company_id: int, since: ShowSince, limit: int) -> set[str]:
+        """Same rule for one company, whatever its state (a baselining company reads this directly)."""
+        rows = self._rows(queries.BACKFILL_COMPANY_SQL, {"company_id": company_id, "start": ts(since.start_utc),
+                                                         "day": since.day.isoformat(), "limit": limit})
+        return {r["job_id"] for r in rows}
 
     def mark_missing(self, company_id: int, job_ids: Sequence[str], now: datetime, *,
                      close_after: int = CLOSE_AFTER_MISSES) -> list[str]:
@@ -963,6 +992,7 @@ class Repository:
             "hidden_reasons": _dumps(job.hidden_reasons), "labels": _dumps(job.labels),
             "description": _compress(job.description) if job.description and job.shown else None,
             "extra": _dumps(_json_safe(job.extra)), "ats_group_key": job.ats_group_key,
+            "backfilled": int(job.backfilled),
         }
         with self.db.write() as c:
             c.execute(
@@ -970,12 +1000,12 @@ class Repository:
                 "location_status, workplace, employment_type, department, posted_at, first_seen_at, last_seen_at, "
                 "updated_at, group_key, source_family, facts_json, min_years, max_years, sponsorship, us_person_only, "
                 "ai_state, ai_model, details_fetched, shown, us_person_hidden, hidden_reasons, labels, "
-                "description_compressed, extra, ats_group_key) VALUES (:company_id, :job_id, :url, :title, :role, :role_keyword, :locations, "
+                "description_compressed, extra, ats_group_key, backfilled) VALUES (:company_id, :job_id, :url, :title, :role, :role_keyword, :locations, "
                 ":countries, :location_status, :workplace, :employment_type, :department, :posted_at, :now, :now, "
                 ":now, :group_key, :source_family, :facts_json, :min_years, :max_years, :sponsorship, "
                 "COALESCE(:us_person_only, 0), COALESCE(:ai_state, 'not_needed'), :ai_model, :details_fetched, :shown, "
                 ":us_person_hidden, :hidden_reasons, :labels, CASE WHEN :shown = 1 THEN :description ELSE NULL END, "
-                ":extra, :ats_group_key) "
+                ":extra, :ats_group_key, :backfilled) "
                 "ON CONFLICT(company_id, job_id) DO UPDATE SET url = excluded.url, title = excluded.title, "
                 "role = excluded.role, role_keyword = excluded.role_keyword, locations = excluded.locations, "
                 "countries = excluded.countries, location_status = excluded.location_status, "
@@ -997,6 +1027,7 @@ class Repository:
                 "ELSE COALESCE(excluded.description_compressed, description_compressed) END, "
                 "extra = CASE WHEN excluded.extra = '{}' THEN extra ELSE excluded.extra END, "
                 "ats_group_key = COALESCE(excluded.ats_group_key, ats_group_key), "
+                "backfilled = MAX(backfilled, excluded.backfilled), "
                 "state = 'open', closed_at = NULL", params)
             row = c.execute("SELECT id FROM jobs WHERE company_id = ? AND job_id = ?",
                             (job.company_id, job.job_id)).fetchone()
@@ -1263,7 +1294,7 @@ class Repository:
 
     def feed(self, filters: FeedFilters | None = None) -> list[FeedRow]:
         """Shown open jobs, same-job postings collapsed into one row, newest first by first_seen_at of the
-        earliest member."""
+        earliest member (backfilled jobs: by their own posted_at, see queries.FEED_SQL)."""
         f = filters or FeedFilters()
         where, params = self._feed_where(f)
         since = ""

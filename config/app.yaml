@@ -5,3 +5,11 @@ user_agent: "JobPortalLocal/1.0 (personal single-user job reader; checks every 1
 max_concurrency: 16
 db_path: data/jobportal.db
 closed_job_retention_days: 45
+
+# Show today's postings once. Postings whose OWN posted date is on or after this day (YYYY-MM-DD, your PC's
+# local calendar day) are shown even if they already existed when the app first looked at the company.
+# Older postings and everything else keep the normal "new since install" behaviour.
+# It is ONE-TIME: it stops working by itself 2 days after that day, so companies added later are not affected.
+# Blank it (show_posted_since: "") once today's postings have appeared, or to turn it off sooner. Sources that give no posted date cannot be backfilled.
+# Changes need stop.bat, then start.bat.
+show_posted_since: "2026-12-08"

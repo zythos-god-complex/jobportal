@@ -30,6 +30,7 @@ from jobportal.pipeline.company_check import (
     adapter_for,
     assign_ai_state,
     check_company,
+    effective_baseline,
     extract_job_facts,
     fetch_text,
     robots_unavailable,
@@ -290,7 +291,8 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
             continue
         refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
-        decision = decide(refined, facts, ctx.repo.get_filter_settings(), job.company_baseline_at)
+        decision = decide(refined, facts, ctx.repo.get_filter_settings(),
+                          effective_baseline(job.company_baseline_at, refined.posted_at, ctx.repo.show_posted_since))
         wants_ai = assign_ai_state(facts, decision, ctx.ai_enabled)
         keyed = replace(refined, description=text)
         upsert = JobUpsert.from_pipeline(company_id, refined, decision, group_key(company.name, keyed),

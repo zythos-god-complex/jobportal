@@ -10,12 +10,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple, Protocol
 
 from jobportal.adapters import get_adapter
 from jobportal.adapters.base import Adapter
 from jobportal.classify.facts import Facts
+from jobportal.config import ShowSince, posted_on_or_after
 from jobportal.errors import (
     BlockedError,
     FetchError,
@@ -39,6 +40,7 @@ from jobportal.pipeline.decision import Decision, decide
 from jobportal.pipeline.grouping import group_key
 from jobportal.pipeline.settings_model import FilterSettings
 from jobportal.store import CompanyRow, JobUpsert, Repository
+from jobportal.store.db import parse_ts, ts
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,12 @@ SURGE_SHARE = 0.40
 MAX_INLINE_DETAILS = 40      # detail requests per company per check; the rest are finished by the background step
 MAX_TEXT_CHARS = 120_000
 RESCREEN_KEY = "rescreen_pending"
+BACKFILL_QUEUED_KEY = "backfill_queued"      # {company_id: {job_id: queued_at}} of rescreen_pending ids put there by the backfill
+BACKFILL_GAVE_UP_KEY = "backfill_gave_up"    # {company_id: {job_id: when}} backfill ids a listing never reached; not queued again
+BACKFILL_MAX_AGE = timedelta(hours=24)       # a backfill request still pending after this is given up
+BACKFILL_MAX_QUEUE = 600                     # most backfill ids pending at once
+BACKFILL_PER_CYCLE = 200     # show_posted_since: seen ids queued for screening at the start of each cycle
+BACKFILL_PER_COMPANY = 200   # ... and the most a baselining company screens from its own seen ids per check
 
 
 class AIQueueLike(Protocol):
@@ -159,6 +167,14 @@ def assign_ai_state(facts: Facts, decision: Decision, ai_enabled: bool) -> bool:
     return wants
 
 
+def effective_baseline(baseline_at: datetime | None, posted_at: datetime | None,
+                       since: ShowSince | None) -> datetime | None:
+    """The baseline to give decide(). A posting whose own date is on or after the show_posted_since cutoff is
+    exempt from the "posted before the company's baseline = old" rule (None = no baseline), everything else
+    keeps the company's baseline. With no cutoff this returns baseline_at unchanged."""
+    return None if posted_on_or_after(posted_at, since) else baseline_at
+
+
 # --------------------------------------------------------------------------- rescreen requests
 
 def get_rescreen(repo: Repository, company_id: int) -> set[str]:
@@ -199,6 +215,88 @@ def clear_rescreen(repo: Repository, company_id: int, job_ids: Iterable[str], no
         repo.set_setting(RESCREEN_KEY, data, now)
 
 
+def _backfill_state(repo: Repository, key: str) -> dict[str, dict[str, str]]:
+    data = repo.get_setting(key, {}) or {}
+    return {str(c): {str(j): str(t) for j, t in ids.items()} for c, ids in data.items() if isinstance(ids, dict)}
+
+
+def queue_backfill(repo: Repository, now: datetime, limit: int = BACKFILL_PER_CYCLE) -> int:
+    with repo.transaction():     # read-modify-write of the settings rows must not interleave with clear_rescreen
+        return _queue_backfill(repo, now, limit)   # see its docstring
+
+
+def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
+    """show_posted_since, retroactive part. Run once per cycle start: find open seen jobs of live companies
+    whose own posted date is on or after the cutoff and that were never screened (they were recorded silently by
+    an earlier baseline), and queue at most `limit` of them that are not queued yet as rescreen requests. The
+    company's next check then lists it afresh (no 304 shortcut while requests are pending) and screens the
+    ids it still lists through the normal path; the ids it no longer lists are dropped (closed) there.
+
+    Bounded: every queued id remembers when it was queued (BACKFILL_QUEUED_KEY). One that is still pending after
+    BACKFILL_MAX_AGE (a paged source whose listing never reaches it) is given up (BACKFILL_GAVE_UP_KEY, never
+    queued again) so it cannot force wide, validator-free listings forever; the queue never holds more than
+    BACKFILL_MAX_QUEUE ids. With no active cutoff all backfill requests are removed again.
+
+    Idempotent and resumable: a screened id gets title_matched set, so the query never returns it again; ids
+    already queued are skipped, so each cycle moves on to the next batch. Returns how many ids were queued."""
+    since = repo.show_posted_since
+    rescreen = {str(c): list(ids) for c, ids in (repo.get_setting(RESCREEN_KEY, {}) or {}).items()}
+    tracked = _backfill_state(repo, BACKFILL_QUEUED_KEY)
+    gave_up = _backfill_state(repo, BACKFILL_GAVE_UP_KEY)
+    old_state = (rescreen, tracked, gave_up)
+
+    # Forget tracked ids that are no longer pending (screened, or gone from the source).
+    for cid in list(tracked):
+        pending = set(rescreen.get(cid, ()))
+        tracked[cid] = {j: t for j, t in tracked[cid].items() if j in pending}
+        if not tracked[cid]:
+            del tracked[cid]
+    # Drop backfill requests that are expired, or all of them once the cutoff is off.
+    cutoff = now - BACKFILL_MAX_AGE
+    for cid in list(tracked):
+        drop = {j for j, t in tracked[cid].items() if since is None or (parse_ts(t) or now) <= cutoff}
+        if not drop:
+            continue
+        if since is not None:
+            gave_up.setdefault(cid, {}).update({j: ts(now) for j in drop})
+            log.info("backfill: gave up on %d pending ids of company %s (not reached in %s)", len(drop), cid,
+                     BACKFILL_MAX_AGE)
+        left = [j for j in rescreen.get(cid, []) if j not in drop]
+        if left:
+            rescreen[cid] = left
+        else:
+            rescreen.pop(cid, None)
+        tracked[cid] = {j: t for j, t in tracked[cid].items() if j not in drop}
+        if not tracked[cid]:
+            del tracked[cid]
+    if since is None:
+        gave_up = {}
+
+    count = 0
+    if since is not None:
+        queued = {(int(cid), j) for cid, ids in rescreen.items() for j in ids}
+        skip = queued | {(int(cid), j) for cid, ids in gave_up.items() for j in ids}
+        room = min(limit, BACKFILL_MAX_QUEUE - sum(len(v) for v in tracked.values()))
+        if room > 0:
+            # Over-read by the skipped ids: queued ones come first when they are the newest postings.
+            for company_id, job_id in repo.backfill_candidates(since, room + len(skip)):
+                if (company_id, job_id) in skip:
+                    continue
+                rescreen.setdefault(str(company_id), []).append(job_id)
+                tracked.setdefault(str(company_id), {})[job_id] = ts(now)
+                count += 1
+                if count >= room:
+                    break
+
+    if (rescreen, tracked, gave_up) != old_state:
+        repo.set_setting(RESCREEN_KEY, rescreen, now)
+        repo.set_setting(BACKFILL_QUEUED_KEY, tracked, now)
+        repo.set_setting(BACKFILL_GAVE_UP_KEY, gave_up, now)
+    if count:
+        log.info("backfill: %d seen jobs posted since %s queued for screening", count, since.day if since else "-")
+    return count
+
+
 # --------------------------------------------------------------------------- the check
 
 async def check_company(
@@ -235,6 +333,7 @@ class _CompanyCheck:
         self.baseline_at: datetime | None = None
         self.details_left = MAX_INLINE_DETAILS
         self.details_ok = True
+        self.backfill_ids: set[str] = set()   # screened through the show_posted_since backfill in this check
 
     # -- flow
 
@@ -246,6 +345,11 @@ class _CompanyCheck:
         self.baselining = c.state != "live"
         self.baseline_at = c.baseline_at
         pending = set() if self.baselining else get_rescreen(self.repo, c.id)
+        since = self.repo.show_posted_since
+        # A baselining company does not read rescreen requests: it screens its own never-screened seen ids that
+        # are posted since the cutoff (left by an earlier, silent baseline) straight from the listing.
+        if self.baselining and since is not None:
+            pending = self.repo.backfill_company_ids(c.id, since, BACKFILL_PER_COMPANY)
         # Baselines, sweeps and rescreens need the whole list; plain live checks may stop at seen jobs.
         wide = self.full_listing or self.baselining or (bool(pending) and not self.adapter.whole_list)
         # A 304 would skip closure, so never send validators while an open job already has a miss to confirm.
@@ -272,7 +376,11 @@ class _CompanyCheck:
         listings = list({item.job_id: item for item in res.jobs}.values())
         unseen = [item for item in listings if item.job_id not in seen]
         held, base = False, 0
+        since = self.repo.show_posted_since
         candidates: list[JobListing] = []
+        # Unseen jobs posted since the show_posted_since cutoff: screened like new jobs even when they predate
+        # the baseline or the company is still baselining.
+        eligible_unseen = [item for item in unseen if posted_on_or_after(item.posted_at, since)]
         if not self.baselining:
             fresh = [item for item in unseen if not self._is_old(item)]
             base = repo.count_open_seen(c.id)
@@ -282,6 +390,13 @@ class _CompanyCheck:
                 log.warning("%s: surge held, %d undated new jobs against %d known open", c.name, undated, base)
             else:
                 candidates = fresh + [item for item in listings if item.job_id in pending and item.job_id in seen]
+                self.backfill_ids = {item.job_id for item in candidates if posted_on_or_after(item.posted_at, since)
+                                     and (item.job_id in pending or self._is_old_by_baseline(item))}
+        else:
+            # Baselining: nothing is shown except backfill-eligible jobs (new ids, plus the company's own
+            # never-screened seen ids from an earlier silent baseline, held in `pending` above).
+            candidates = eligible_unseen + [item for item in listings if item.job_id in pending and item.job_id in seen]
+            self.backfill_ids = {item.job_id for item in candidates}
 
         screened, new_jobs, matches, rescreened = [], 0, 0, set()
         failed_ids: set[str] = set()
@@ -296,13 +411,15 @@ class _CompanyCheck:
             screened.append((listing.job_id, matched, stage))
             if listing.job_id in pending and listing.job_id in seen:
                 rescreened.add(listing.job_id)
-            else:
-                new_jobs += 1
+            if not (listing.job_id in pending and listing.job_id in seen) or listing.job_id in self.backfill_ids:
+                new_jobs += 1      # a backfilled job counts as new: it appears in the feed like one
                 matches += int(shown)
 
-        group_keys = None if self.baselining else {i.job_id: group_key(c.name, i) for i in unseen}
+        group_keys = {i.job_id: group_key(c.name, i) for i in (candidates if self.baselining else unseen)}
         to_record = [item for item in listings if item.job_id not in failed_ids]
-        repo.record_seen(c.id, to_record, now, baseline=self.baselining or held, group_keys=group_keys)
+        not_old = {item.job_id for item in candidates if item.job_id in self.backfill_ids and item.job_id not in seen}
+        repo.record_seen(c.id, to_record, now, baseline=self.baselining or held, group_keys=group_keys,
+                         not_old_ids=not_old)
         if not c.is_delayed_source and any(item.extra.get("delayed_source") for item in listings):
             repo.set_delayed_source(c.id, True, now)
         repo.mark_screened(c.id, screened)
@@ -327,8 +444,15 @@ class _CompanyCheck:
         return CheckOutcome(c.id, "held" if held else "ok", listed=len(listings), new_jobs=new_jobs,
                             matches=matches, complete=res.complete)
 
-    def _is_old(self, listing: JobListing) -> bool:
+    def _is_old_by_baseline(self, listing: JobListing) -> bool:
         return bool(listing.posted_at and self.baseline_at and aware(listing.posted_at) < aware(self.baseline_at))
+
+    def _is_old(self, listing: JobListing) -> bool:
+        """Posted before the company's baseline = old, unless the show_posted_since backfill exempts it."""
+        return self._is_old_by_baseline(listing) and not posted_on_or_after(listing.posted_at, self.repo.show_posted_since)
+
+    def _baseline_for(self, listing: JobListing) -> datetime | None:
+        return effective_baseline(self.baseline_at, listing.posted_at, self.repo.show_posted_since)
 
     # -- one new job
 
@@ -337,7 +461,7 @@ class _CompanyCheck:
         Jobs that fail the title or are all outside the US are not stored; every other one is stored so a
         settings change can bring it back without another fetch."""
         c = self.company
-        first = decide(listing, None, self.settings, self.baseline_at)
+        first = decide(listing, None, self.settings, self._baseline_for(listing))
         if not first.show and first.stage == "title":
             return False, "title", False
         if first.location is not None and first.location.status == "non_us":
@@ -357,7 +481,7 @@ class _CompanyCheck:
             return self._provisional(listing, first)
         refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
-        decision = decide(refined, facts, self.settings, self.baseline_at)
+        decision = decide(refined, facts, self.settings, self._baseline_for(refined))
         if assign_ai_state(facts, decision, self.ai_enabled) and self.ai_queue is not None:
             self.ai_queue.notify()
         self._store(refined, decision, facts, text)
@@ -373,6 +497,7 @@ class _CompanyCheck:
         keyed = replace(listing, description=text or listing.description)
         job = JobUpsert.from_pipeline(self.company.id, listing, decision, group_key(self.company.name, keyed),
                                       self.adapter.family, facts, text)
+        job.backfilled = listing.job_id in self.backfill_ids
         self.repo.insert_or_update_job(job, self.now)
 
     # -- failures

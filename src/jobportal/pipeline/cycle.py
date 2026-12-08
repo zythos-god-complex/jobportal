@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-from jobportal.config import AppConfig
+from jobportal.config import AppConfig, active_show_since
 from jobportal.fetch.client import PoliteFetcher
 from jobportal.fetch.types import Fetcher
 from jobportal.pipeline.ai_worker import AIQueue, AIWorker, build_ai
@@ -32,6 +32,8 @@ from jobportal.pipeline.company_check import (
     adapter_for,
     add_rescreen,
     check_company,
+    effective_baseline,
+    queue_backfill,
 )
 from jobportal.pipeline.decision import Decision, decide
 from jobportal.pipeline.reports import write_coverage_csv
@@ -102,6 +104,7 @@ class AppRuntime:
     @classmethod
     def create(cls, config: AppConfig) -> AppRuntime:
         repo = Repository(Database(config.db_path))
+        repo.show_posted_since = config.show_posted_since
         fetcher = PoliteFetcher(config.user_agent, max_concurrency=config.max_concurrency)
         queue, worker = build_ai(config, repo, fetcher)
         return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker)
@@ -206,6 +209,14 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
         result.notes.append(f"companies.csv not applied: {status.fatal}")
     settings = repo.get_filter_settings()
     adapters: dict[str, Any] = {}
+    if hasattr(cfg, "show_posted_since"):
+        repo.show_posted_since = active_show_since(cfg.show_posted_since)   # expires on its own, see config
+    try:
+        queued = queue_backfill(repo, utcnow())     # show_posted_since: next batch of silently seen jobs to screen
+        if queued:
+            result.notes.append(f"backfill: {queued} seen jobs queued for screening")
+    except Exception:
+        log.exception("backfill pass failed")
 
     due = [row for row in repo.due_companies(result.started_at) if _is_primary(row, adapters)]
     due.sort(key=lambda r: (r.id not in carried_prev, r.last_success_at or _EPOCH))
@@ -307,7 +318,8 @@ def apply_settings_change(repo: Repository, new_settings: FilterSettings,
         repo.set_filter_settings(new_settings, now)
         for job in repo.open_jobs():
             out.rechecked += 1
-            decision = decide(job.to_listing(), job.facts, new_settings, job.company_baseline_at)
+            decision = decide(job.to_listing(), job.facts, new_settings,
+                              effective_baseline(job.company_baseline_at, job.posted_at, repo.show_posted_since))
             if _same_decision(job, decision):
                 continue
             repo.set_job_decision(job.id, decision, now)

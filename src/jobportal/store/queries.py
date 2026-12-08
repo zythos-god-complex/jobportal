@@ -7,20 +7,25 @@ SELECT j.id, j.company_id, j.job_id, j.url, j.title, j.role, j.role_keyword, j.l
        j.location_status, j.workplace, j.employment_type, j.department, j.posted_at, j.first_seen_at,
        j.last_seen_at, j.last_checked_at, j.group_key, j.source_family, j.facts_json, j.ai_state, j.ai_model,
        j.ai_attempts, j.details_fetched, j.shown, j.hidden_reasons, j.labels, j.description_compressed,
-       j.state, j.closed_at, j.extra, j.ats_group_key,
+       j.state, j.closed_at, j.extra, j.ats_group_key, j.backfilled,
        c.name AS company_name, c.groups AS company_groups, c.ats_type AS company_ats_type,
        c.baseline_at AS company_baseline_at, c.is_delayed_source AS company_is_delayed
 FROM jobs j JOIN companies c ON c.id = j.company_id
 """
 
 # Feed: collapse jobs sharing a group_key into one row (the earliest-seen member), newest group first.
+# "Newest" is first_seen_at, except for backfilled jobs (shown by the show_posted_since backfill), which sort by
+# their own posted_at (never later than first_seen_at) so today's postings come out in posting order.
 # {where} adds " AND ..." filter clauses on j/c; {since} is "" or "AND group_updated_at > :since".
 FEED_SQL = """
 WITH base AS (
     SELECT j.id, j.company_id, j.job_id, j.url, j.title, j.role, j.role_keyword, j.locations, j.countries,
            j.location_status, j.workplace, j.employment_type, j.posted_at, j.first_seen_at, j.updated_at,
            j.group_key, j.min_years, j.max_years, j.sponsorship, j.labels, j.ai_state, j.shown,
-           j.us_person_hidden, c.name AS company_name, c.groups AS company_groups,
+           j.us_person_hidden,
+           CASE WHEN j.backfilled = 1 AND j.posted_at IS NOT NULL THEN MIN(j.posted_at, j.first_seen_at)
+                ELSE j.first_seen_at END AS sort_at,
+           c.name AS company_name, c.groups AS company_groups,
            c.is_delayed_source AS is_delayed_source, c.ats_type AS ats_type
     FROM jobs j JOIN companies c ON c.id = j.company_id
     WHERE j.state = 'open' AND (j.shown = 1 OR (:inc_us = 1 AND j.us_person_hidden = 1)) {where}
@@ -32,7 +37,7 @@ WITH base AS (
     FROM base
 )
 SELECT * FROM ranked WHERE rn = 1 {since}
-ORDER BY first_seen_at DESC, id DESC
+ORDER BY sort_at DESC, id DESC
 LIMIT :limit OFFSET :offset
 """
 
@@ -86,3 +91,28 @@ ORDER BY s.first_seen_at DESC
 # Purge closed rows older than a cutoff. Jobs first (they reference nothing), then seen ids.
 PURGE_JOBS_SQL = "DELETE FROM jobs WHERE state = 'closed' AND closed_at < :cutoff"
 PURGE_SEEN_SQL = "DELETE FROM seen_jobs WHERE state = 'closed' AND closed_at < :cutoff"
+
+# Backfill pass (show_posted_since): open, dated seen ids of live companies that were never screened (title_matched
+# NULL: seen silently during a baseline, or skipped as "posted before the baseline") and have no jobs row.
+# A posting date at exactly 00:00:00 UTC is a day-precision date and is compared by calendar day (:day, YYYY-MM-DD);
+# anything else is a timestamp compared with :start (UTC start of the owner's local day). Newest postings first.
+BACKFILL_CANDIDATES_SQL = """
+SELECT s.company_id, s.job_id
+FROM seen_jobs s JOIN companies c ON c.id = s.company_id
+WHERE s.state = 'open' AND s.title_matched IS NULL AND s.posted_at IS NOT NULL
+  AND (s.posted_at >= :start OR (substr(s.posted_at, 12, 8) = '00:00:00' AND substr(s.posted_at, 1, 10) >= :day))
+  AND c.in_csv = 1 AND c.enabled = 1 AND c.state = 'live' AND c.status IN ('working', 'needs_review')
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.company_id = s.company_id AND j.job_id = s.job_id)
+ORDER BY s.posted_at DESC
+"""
+
+# Same rule for one company (used while it is still baselining, when rescreen requests are not read).
+BACKFILL_COMPANY_SQL = """
+SELECT s.job_id
+FROM seen_jobs s
+WHERE s.company_id = :company_id AND s.state = 'open' AND s.title_matched IS NULL AND s.posted_at IS NOT NULL
+  AND (s.posted_at >= :start OR (substr(s.posted_at, 12, 8) = '00:00:00' AND substr(s.posted_at, 1, 10) >= :day))
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.company_id = s.company_id AND j.job_id = s.job_id)
+ORDER BY s.posted_at DESC
+LIMIT :limit
+"""
