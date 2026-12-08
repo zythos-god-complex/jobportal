@@ -104,6 +104,9 @@ class AppConfig:
     env: Mapping[str, str] = field(default_factory=dict, repr=False)
     # One-time backfill (README: "Show today's postings once"); None = off.
     show_posted_since: ShowSince | None = None
+    # Most tokens a day the AI may spend on sorting job titles (the rest of the free allowance is for reading
+    # descriptions). 0 = no cap.
+    title_ai_tokens_per_day: int = 150_000
 
     @property
     def cycle_interval_s(self) -> float:
@@ -171,4 +174,5 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
         grace_s=float(data.get("grace_s", DEFAULT_GRACE_S)),
         env=load_env(root, environ),
         show_posted_since=active_show_since(_show_since(data.get("show_posted_since"))),
+        title_ai_tokens_per_day=max(_int(data, "title_ai_tokens_per_day", 150_000), 0),
     )

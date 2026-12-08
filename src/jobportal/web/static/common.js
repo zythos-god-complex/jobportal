@@ -460,6 +460,7 @@ const JobsApp = (function () {
       const labels = row.labels || [];
       if (row.us_person_hidden) out.push(chip("meaning", "US persons only", { tone: "caution", icon: "flag" }));
       if (labels.includes("clearance preferred")) out.push(chip("meaning", "Clearance preferred", { tone: "caution", icon: "flag" }));
+      if (labels.includes("role unsure")) out.push(chip("meaning", "Role unsure", { tone: "caution", title: "The AI sorted this title and could not be sure from the title alone." }));
       if (labels.includes("remote, country not stated")) out.push(chip("quiet", "Remote, country not stated"));
       if (row.is_delayed_source) out.push(chips.delayed());
       return out;

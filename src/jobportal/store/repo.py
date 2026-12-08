@@ -485,6 +485,8 @@ class Repository:
         # The one-time backfill cutoff (config show_posted_since). Set by AppRuntime from the config; every
         # place that runs decide() reads it here so a backfilled job is not hidden again as "old".
         self.show_posted_since: ShowSince | None = None
+        # True while an AI chain is running: new titles that match no phrase are queued for it (title_pending).
+        self.title_ai: bool = False
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -895,6 +897,87 @@ class Repository:
         """Open post-baseline jobs whose title matched no role: re-screen these after role keywords are added."""
         return [SeenTitle(r["company_id"], r["job_id"], r["title"], parse_ts(r["posted_at"]), r["group_key"])
                 for r in self._rows(queries.UNMATCHED_TITLES_SQL)]
+
+    # ----- titles sorted by the AI ---------------------------------------------------
+
+    def title_verdicts(self) -> dict[str, tuple[str, bool]]:
+        """Every stored title verdict: core -> (role key, or "" for none of the roles; unsure)."""
+        return {r["core"]: (r["role"], bool(r["unsure"]))
+                for r in self._rows("SELECT core, role, unsure FROM title_verdicts")}
+
+    def put_title_verdicts(self, rows: Iterable[tuple[str, str, bool, str | None, str]], now: datetime, *,
+                           source: str = "ai") -> None:
+        """rows: (core, role key or "", unsure, model, a real title). An AI verdict never replaces the owner's."""
+        with self.db.write() as c:
+            c.executemany(
+                "INSERT INTO title_verdicts (core, role, unsure, source, model, sample, decided_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(core) DO UPDATE SET role = excluded.role, unsure = excluded.unsure, "
+                "source = excluded.source, model = excluded.model, decided_at = excluded.decided_at, "
+                "sample = CASE WHEN excluded.sample != '' THEN excluded.sample ELSE title_verdicts.sample END "
+                "WHERE title_verdicts.source != 'user' OR excluded.source = 'user'",
+                [(core, role, int(unsure), source, model, sample, ts(now)) for core, role, unsure, model, sample in rows])
+
+    def queue_titles(self, rows: Iterable[tuple[str, int, str, str]], now: datetime) -> None:
+        """rows: (core, company_id, job_id, title): jobs whose title waits for the AI."""
+        with self.db.write() as c:
+            c.executemany("INSERT OR IGNORE INTO title_pending (core, company_id, job_id, title, queued_at) "
+                          "VALUES (?, ?, ?, ?, ?)",
+                          [(core, company_id, job_id, title, ts(now)) for core, company_id, job_id, title in rows])
+
+    def pending_title_cores(self, limit: int) -> list[tuple[str, str]]:
+        """(core, one real title) of up to `limit` distinct waiting cores, the most recently queued first."""
+        rows = self._rows("SELECT core, MAX(title) AS title FROM title_pending GROUP BY core "
+                          "ORDER BY MAX(queued_at) DESC, core LIMIT ?", (limit,))
+        return [(r["core"], r["title"]) for r in rows]
+
+    def count_title_pending(self) -> int:
+        row = self._row("SELECT COUNT(DISTINCT core) FROM title_pending")
+        return int(row[0]) if row else 0
+
+    def take_title_pending(self, cores: Sequence[str]) -> list[tuple[str, int, str]]:
+        """Removes the waiting jobs of these cores and returns them as (core, company_id, job_id)."""
+        out: list[tuple[str, int, str]] = []
+        cores = list(cores)
+        with self.db.write() as c:
+            for i in range(0, len(cores), 400):
+                chunk = cores[i:i + 400]
+                marks = ",".join("?" * len(chunk))
+                out += [(r["core"], r["company_id"], r["job_id"]) for r in c.execute(
+                    f"SELECT core, company_id, job_id FROM title_pending WHERE core IN ({marks})", chunk)]
+                c.execute(f"DELETE FROM title_pending WHERE core IN ({marks})", chunk)
+        return out
+
+    def bump_title_attempts(self, cores: Sequence[str], give_up_at: int = 3) -> list[str]:
+        """Counts one failed try for these waiting cores. Returns the cores that have now failed `give_up_at` times."""
+        cores = list(cores)
+        if not cores:
+            return []
+        marks = ",".join("?" * len(cores))
+        with self.db.write() as c:
+            c.execute(f"UPDATE title_pending SET attempts = attempts + 1 WHERE core IN ({marks})", cores)
+            rows = c.execute(f"SELECT DISTINCT core FROM title_pending WHERE core IN ({marks}) AND attempts >= ?",
+                             [*cores, give_up_at]).fetchall()
+        return [r["core"] for r in rows]
+
+    def list_title_verdicts(self, *, q: str = "", role: str | None = None, limit: int = 100,
+                            offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        """Stored verdicts, newest first, for the Settings page. role: a role key, "" for none, None for all."""
+        where, params = ["1 = 1"], []
+        if q.strip():
+            where.append("(instr(core, ?) > 0 OR instr(lower(sample), ?) > 0)")
+            params += [q.strip().lower(), q.strip().lower()]
+        if role is not None:
+            where.append("role = ?")
+            params.append(role)
+        clause = " AND ".join(where)
+        total = self._row(f"SELECT COUNT(*) FROM title_verdicts WHERE {clause}", params)
+        rows = self._rows("SELECT core, role, unsure, source, model, sample, decided_at FROM title_verdicts "
+                          f"WHERE {clause} ORDER BY decided_at DESC, core LIMIT ? OFFSET ?", [*params, limit, offset])
+        return [dict(r) for r in rows], int(total[0]) if total else 0
+
+    def title_verdict_counts(self) -> dict[str, int]:
+        return {r["role"]: int(r["n"]) for r in self._rows("SELECT role, COUNT(*) AS n FROM title_verdicts GROUP BY role")}
 
     def backfill_candidates(self, since: ShowSince, limit: int) -> list[tuple[int, str]]:
         """(company_id, job_id) of open seen jobs of live companies that were never screened, have no jobs row

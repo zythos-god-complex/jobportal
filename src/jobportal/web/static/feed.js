@@ -433,7 +433,7 @@
     if (r.role) {
       line2.append(el("span", {
         class: "role-tag", dataset: { role: r.role }, text: ROLE_SHORT[r.role] || roleLabel,
-        title: roleLabel + (r.role_keyword ? ' · matched "' + r.role_keyword + '"' : ""),
+        title: roleLabel + (r.role_keyword ? (r.role_keyword.startsWith("ai: ") ? " · sorted by the AI" : ' · matched "' + r.role_keyword + '"') : ""),
       }));
     }
     line2.append(el("span", { class: "job-company", text: r.company_name }));

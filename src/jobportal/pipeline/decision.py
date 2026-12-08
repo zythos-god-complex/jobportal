@@ -33,6 +33,8 @@ def decide(listing: JobListing, facts: Facts | None, settings: FilterSettings,
     if match is None:
         return Decision(False, ["title matches no role"])
     d = Decision(True, role=match.role, role_keyword=match.keyword, stage="location")
+    if match.unsure:
+        d.labels.append("role unsure")       # the AI could not be sure from the title alone
     workplace = listing.workplace or (facts.workplace if facts else None)
     d.location = judge_location(listing.locations, listing.countries, workplace, settings)
     if d.location.status == "non_us":

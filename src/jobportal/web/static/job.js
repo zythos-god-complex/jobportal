@@ -367,7 +367,12 @@
     const items = [];
     const add = (tone, text, detail) => items.push({ tone, text, detail: detail || "" });
 
-    if (j.role) add("good", "Title matches " + roleName(j.role), j.role_keyword ? "matched phrase: “" + j.role_keyword + "”" : "");
+    const byAi = typeof j.role_keyword === "string" && j.role_keyword.startsWith("ai: ");
+    if (j.role) {
+      add((j.labels || []).includes("role unsure") ? "caution" : "good", "Title matches " + roleName(j.role),
+        byAi ? "sorted by the AI from the title (change it under Settings, AI titles)"
+          : (j.role_keyword ? "matched phrase: “" + j.role_keyword + "”" : ""));
+    }
 
     const locs = (j.all_locations && j.all_locations.length ? j.all_locations : j.locations) || [];
     if (j.location_status === "us") {

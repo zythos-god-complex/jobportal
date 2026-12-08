@@ -136,6 +136,7 @@ async def get_health(
         "status": status,
         "ai_chain": ai_chain or [],
         "ai_queue": summary.get("ai_queue", 0),
+        "title_queue": await asyncio.to_thread(repo.count_title_pending),
         "ai_enabled": deps.retest_ai_entry is not None,
     }
 

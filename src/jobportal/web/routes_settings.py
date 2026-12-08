@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from jobportal.models import EMPLOYMENT_TYPES
 from jobportal.pipeline.settings_model import EXPERIENCE_MODES, ROLE_ORDER, FilterSettings
@@ -136,6 +137,50 @@ async def put_settings(request: Request) -> dict[str, Any]:
     if applied_json is not None:
         payload["applied"] = applied_json
     return payload
+
+
+# ----------------------------------------------------------------------------------- titles sorted by the AI
+
+class TitleBody(BaseModel):
+    core: str
+    role: str = ""        # a role key, or "" for "none of my roles"
+
+
+@router.get("/titles")
+def get_titles(request: Request, q: str = "", role: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    """Titles the AI (or the owner) sorted, newest first. role: "" = all, "none" = not one of the roles, or a role key."""
+    repo = request.app.state.deps.repo
+    if role not in ("", "none", *ROLE_ORDER):
+        raise HTTPException(status_code=422, detail="unknown role")
+    wanted = None if role == "" else ("" if role == "none" else role)
+    rows, total = repo.list_title_verdicts(q=q[:100], role=wanted, limit=min(max(limit, 1), 500), offset=max(offset, 0))
+    return {"rows": rows, "total": total, "counts": repo.title_verdict_counts(),
+            "waiting": repo.count_title_pending(), "enabled": bool(repo.title_ai), "roles": list(ROLE_ORDER)}
+
+
+@router.put("/titles")
+async def put_title(body: TitleBody, request: Request) -> dict[str, Any]:
+    """The owner's own answer for one title core. It is final (the AI never replaces it) and applies at once:
+    jobs in the feed that no longer match are hidden, and waiting jobs that now match are screened next cycle."""
+    deps = request.app.state.deps
+    repo = deps.repo
+    core = " ".join(body.core.lower().split())[:120]
+    if not core:
+        raise HTTPException(status_code=422, detail="title is empty")
+    if body.role not in ("", *ROLE_ORDER):
+        raise HTTPException(status_code=422, detail="unknown role")
+
+    def work() -> Any:
+        from jobportal.pipeline.cycle import apply_settings_change
+        from jobportal.pipeline.titles import update_title_verdicts
+        repo.put_title_verdicts([(core, body.role, False, None, "")], utcnow(), source="user")
+        update_title_verdicts({core: (body.role, False)})
+        return apply_settings_change(repo, repo.get_filter_settings(), rescreen_titles=True)
+
+    result = await asyncio.to_thread(work)
+    if getattr(result, "needs_run", False) and deps.request_run_now is not None:
+        await call_maybe_async(deps.request_run_now)
+    return {"ok": True, "changed": getattr(result, "changed", 0), "queued": getattr(result, "refetch_queued", 0)}
 
 
 @router.get("/ui-state")

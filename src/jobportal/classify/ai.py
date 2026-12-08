@@ -271,6 +271,46 @@ class AIChain:
         return AIOutcome("unavailable", retry_after_s=self._earliest_retry(self._clock()), tokens_used=tokens_used,
                          invalid_answers=invalid_answers)
 
+    async def complete(self, messages: list[dict[str, str]], response_format: dict[str, Any], *, max_tokens: int,
+                       accept: Callable[[str], Any], reasoning_effort: str | None = None,
+                       ) -> tuple[str, Any, str | None, float | None, int]:
+        """One free-form JSON request down the chain (used for sorting job titles). accept(content) returns the
+        parsed value, or None when the answer is unusable. Same fallback rules as classify(): cooling, unhealthy
+        and unpaced entries are skipped, an unusable answer gets one more try on the next entry.
+        Returns (status "ok" | "unavailable", value, model, retry_after_s, tokens_used)."""
+        estimate = len(json.dumps(messages, ensure_ascii=False)) // CHARS_PER_TOKEN + max_tokens // 2
+        base_body: dict[str, Any] = {
+            "messages": messages, "temperature": TEMPERATURE, "max_completion_tokens": max_tokens,
+            "response_format": response_format,
+        }
+        tokens_used = 0
+        invalid_answers = 0
+        for entry in self._entries:
+            now = self._clock()
+            api_key = self._api_key(entry)
+            if api_key is None or not self._usable(entry, now):
+                continue
+            item = self._reserve(entry, estimate, now)
+            if item is None:
+                continue
+            body = {**base_body, "model": entry.model}
+            # Groq documents reasoning_effort "low" for these model families only; others get no such field.
+            if reasoning_effort and any(tag in entry.model for tag in ("gpt-oss", "qwen")):
+                body["reasoning_effort"] = reasoning_effort
+            attempt = await self._call(entry, api_key, body, item)
+            tokens_used += attempt.tokens
+            if attempt.kind == "failed":
+                continue
+            if attempt.kind == "ok" and attempt.content is not None:
+                value = accept(attempt.content)
+                if value is not None:
+                    return "ok", value, entry.model, None, tokens_used
+                self._log(logging.WARNING, f"{entry.key}: title answer rejected")
+            invalid_answers += 1
+            if invalid_answers >= 2:
+                return "unavailable", None, None, None, tokens_used
+        return "unavailable", None, None, self._earliest_retry(self._clock()), tokens_used
+
     async def startup_check(self) -> None:
         """Ask each provider for its model list and mark chain entries whose model is gone."""
         groups: dict[tuple[str, str], list[ChainEntry]] = {}

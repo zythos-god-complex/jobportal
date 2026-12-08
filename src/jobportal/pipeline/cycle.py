@@ -38,7 +38,8 @@ from jobportal.pipeline.company_check import (
 from jobportal.pipeline.decision import Decision, decide
 from jobportal.pipeline.reports import write_coverage_csv
 from jobportal.pipeline.settings_model import FilterSettings
-from jobportal.pipeline.titles import match_role
+from jobportal.pipeline.title_worker import TitleWorker
+from jobportal.pipeline.titles import match_role, set_title_verdicts
 from jobportal.registry.loader import RegistryLoader
 from jobportal.store import CompanyRow, Database, JobRow, Repository, utcnow
 from jobportal.store.db import ts
@@ -100,6 +101,7 @@ class AppRuntime:
     registry: RegistryLoader
     ai_queue: AIQueue
     ai_worker: AIWorker | None
+    title_worker: TitleWorker | None = None
 
     @classmethod
     def create(cls, config: AppConfig) -> AppRuntime:
@@ -107,7 +109,13 @@ class AppRuntime:
         repo.show_posted_since = config.show_posted_since
         fetcher = PoliteFetcher(config.user_agent, max_concurrency=config.max_concurrency)
         queue, worker = build_ai(config, repo, fetcher)
-        return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker)
+        # Titles the AI (or the owner) already sorted keep matching even while no AI key is set.
+        set_title_verdicts(repo.title_verdicts())
+        title_worker = None
+        if worker is not None:
+            title_worker = TitleWorker(repo, worker.chain, daily_tokens=config.title_ai_tokens_per_day)
+            repo.title_ai = True
+        return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker, title_worker)
 
     def startup(self) -> None:
         """Call once before the first cycle: close runs a crash left open and load companies.csv."""
@@ -120,8 +128,12 @@ class AppRuntime:
     def start_ai_worker(self) -> None:
         if self.ai_worker is not None:
             self.ai_worker.start()
+        if self.title_worker is not None:
+            self.title_worker.start()
 
     async def aclose(self) -> None:
+        if self.title_worker is not None:
+            await self.title_worker.stop()
         if self.ai_worker is not None:
             await self.ai_worker.stop()
         await self.fetcher.aclose()
@@ -293,7 +305,7 @@ def _same_decision(job: JobRow, decision: Decision) -> bool:
 
 def apply_settings_change(repo: Repository, new_settings: FilterSettings,
                           old_settings: FilterSettings | None = None, now: datetime | None = None,
-                          ) -> SettingsChangeResult:
+                          *, rescreen_titles: bool = False) -> SettingsChangeResult:
     """Save the new filter settings and make stored jobs follow them at once (PLAN.md section 10, last
     paragraph). This function is the ONLY place that persists a settings change: callers (the web route) must
     not call repo.set_filter_settings themselves. Everything happens in one transaction, so the settings and
@@ -327,7 +339,7 @@ def apply_settings_change(repo: Repository, new_settings: FilterSettings,
             if decision.show and not job.has_description:
                 repo.request_details(job.id, now)
                 out.details_requested += 1
-        if out.roles_changed:
+        if out.roles_changed or rescreen_titles:      # rescreen_titles: the owner changed how a title is sorted
             for seen in repo.unmatched_titles():
                 if match_role(seen.title, new_settings) is not None:
                     refetch.setdefault(seen.company_id, []).append(seen.job_id)

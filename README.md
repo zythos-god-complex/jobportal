@@ -43,6 +43,14 @@ Normally the app shows only postings that are **new since it first looked** at a
 - **Undated sources are excluded:** a company whose job list gives no posted date cannot be backfilled; its old postings stay hidden. Sources that give only a day count the whole day.
 - It works through the backlog in batches (up to 200 postings per 15-minute cycle), so a large first pass takes a few cycles to appear.
 
+## Titles the AI sorts
+Your phrase lists (Settings, Roles) are the fast first step. A new job whose title matches none of them is sent to the AI,
+about 50 titles per request, and each distinct title is asked only once: the answer is stored and reused for every later job
+with that title. A job the AI puts in one of your roles shows up at its company's next check, a few minutes later than a
+phrase match. Open **Settings, AI titles** to see every answer and change any of them; your choice is final. An exclude
+phrase always wins over the AI. With no Groq key this step is off and only your phrases (and answers already stored) are used.
+`title_ai_tokens_per_day` in `config\app.yaml` caps what titles may use (default 150,000 tokens a day).
+
 ## Edit the AI chain: `config/ai_chain.yaml`
 A list of AI models tried in order for postings the fixed rules cannot read. Edit in Notepad, then **stop.bat** and **start.bat**. Only the *name* of the key variable is in this file, never the key.
 

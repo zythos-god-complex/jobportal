@@ -39,7 +39,7 @@ from jobportal.models import (
 from jobportal.pipeline.decision import Decision, decide
 from jobportal.pipeline.grouping import group_key
 from jobportal.pipeline.settings_model import FilterSettings
-from jobportal.pipeline.titles import match_role
+from jobportal.pipeline.titles import ai_candidate, match_role
 from jobportal.store import CompanyRow, JobUpsert, Repository
 from jobportal.store.db import parse_ts, ts
 
@@ -50,6 +50,9 @@ SURGE_SHARE = 0.40
 MAX_INLINE_DETAILS = 40      # detail requests per company per check; the rest are finished by the background step
 MAX_TEXT_CHARS = 120_000
 RESCREEN_KEY = "rescreen_pending"
+# Jobs whose title the AI has just sorted into a role. Soft requests: screened when the next listing happens to
+# contain them (new jobs sit at the top of newest-first listings), never a reason for a full listing.
+TITLE_RESCREEN_KEY = "title_rescreen"
 BACKFILL_QUEUED_KEY = "backfill_queued"      # {company_id: {job_id: queued_at}} of rescreen_pending ids put there by the backfill
 BACKFILL_GAVE_UP_KEY = "backfill_gave_up"    # {company_id: {job_id: when}} backfill ids a listing never reached; not queued again
 BACKFILL_MAX_AGE = timedelta(hours=24)       # a backfill request still pending after this is given up
@@ -180,18 +183,19 @@ def effective_baseline(baseline_at: datetime | None, posted_at: datetime | None,
 
 # --------------------------------------------------------------------------- rescreen requests
 
-def get_rescreen(repo: Repository, company_id: int) -> set[str]:
-    data = repo.get_setting(RESCREEN_KEY, {}) or {}
+def get_rescreen(repo: Repository, company_id: int, key: str = RESCREEN_KEY) -> set[str]:
+    data = repo.get_setting(key, {}) or {}
     return {str(j) for j in data.get(str(company_id), [])}
 
 
-def add_rescreen(repo: Repository, additions: Mapping[int, Iterable[str]], now: datetime) -> int:
+def add_rescreen(repo: Repository, additions: Mapping[int, Iterable[str]], now: datetime,
+                 key: str = RESCREEN_KEY) -> int:
     """Ask for jobs that only exist as a seen id and a title (seen_jobs) to be screened again from a fresh
     listing, which supplies their URL, locations and extra. Persisted in the settings table, so the request
     survives a restart. Returns how many ids were added."""
     added = 0
     with repo.transaction():
-        data = dict(repo.get_setting(RESCREEN_KEY, {}) or {})
+        data = dict(repo.get_setting(key, {}) or {})
         for company_id, ids in additions.items():
             merged = dict.fromkeys(data.get(str(company_id), []))
             before = len(merged)
@@ -200,22 +204,25 @@ def add_rescreen(repo: Repository, additions: Mapping[int, Iterable[str]], now: 
             if merged:
                 data[str(company_id)] = list(merged)
         if added:
-            repo.set_setting(RESCREEN_KEY, data, now)
+            repo.set_setting(key, data, now)
     return added
 
 
-def clear_rescreen(repo: Repository, company_id: int, job_ids: Iterable[str], now: datetime) -> None:
+def clear_rescreen(repo: Repository, company_id: int, job_ids: Iterable[str], now: datetime,
+                   key: str = RESCREEN_KEY) -> None:
     done = set(job_ids)
     if not done:
         return
     with repo.transaction():
-        data = dict(repo.get_setting(RESCREEN_KEY, {}) or {})
+        data = dict(repo.get_setting(key, {}) or {})
+        if str(company_id) not in data:
+            return
         left = [j for j in data.get(str(company_id), []) if j not in done]
         if left:
             data[str(company_id)] = left
         else:
             data.pop(str(company_id), None)
-        repo.set_setting(RESCREEN_KEY, data, now)
+        repo.set_setting(key, data, now)
 
 
 def _backfill_state(repo: Repository, key: str) -> dict[str, dict[str, str]]:
@@ -285,6 +292,7 @@ def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
         room = min(limit, BACKFILL_MAX_QUEUE - sum(len(v) for v in tracked.values()))
         settings = repo.get_filter_settings()      # read now: role lists may have been edited since the last cycle
         non_matching: dict[int, list[tuple[str, bool, str]]] = {}
+        for_ai: list[tuple[str, int, str, str]] = []
         after: tuple[str, int, str] | None = None
         read_cap = BACKFILL_SCAN_MAX + len(skip)   # skipped (already queued / given up) rows do not use the budget
         read = 0
@@ -303,6 +311,9 @@ def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
                     # a later role-keyword change re-screens it like any other unmatched title.
                     non_matching.setdefault(company_id, []).append((job_id, False, "title"))
                     filtered += 1
+                    core = ai_candidate(title, settings) if repo.title_ai else None
+                    if core:      # the AI sorts it; if it turns out to be a role the job is screened again
+                        for_ai.append((core, company_id, job_id, title))
                 elif count < room:
                     rescreen.setdefault(str(company_id), []).append(job_id)
                     tracked.setdefault(str(company_id), {})[job_id] = ts(now)
@@ -311,6 +322,8 @@ def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
                 break
         for company_id, rows in non_matching.items():
             repo.mark_screened(company_id, rows)
+        if for_ai:
+            repo.queue_titles(for_ai, now)
         log.info("backfill: %d candidates examined, %d filtered out by title, %d queued for screening (posted since %s)",
                  examined, filtered, count, since.day)
 
@@ -358,6 +371,8 @@ class _CompanyCheck:
         self.details_left = MAX_INLINE_DETAILS
         self.details_ok = True
         self.backfill_ids: set[str] = set()   # screened through the show_posted_since backfill in this check
+        self.title_ids: set[str] = set()      # seen jobs whose title the AI sorted into a role (screen again)
+        self.for_ai: list[tuple[str, int, str, str]] = []   # (core, company_id, job_id, title) to queue for the AI
 
     # -- flow
 
@@ -369,6 +384,8 @@ class _CompanyCheck:
         self.baselining = c.state != "live"
         self.baseline_at = c.baseline_at
         pending = set() if self.baselining else get_rescreen(self.repo, c.id)
+        # Jobs whose title the AI has sorted into a role since they were first seen (soft: never force a full listing).
+        self.title_ids = get_rescreen(self.repo, c.id, TITLE_RESCREEN_KEY)
         since = self.repo.show_posted_since
         # A baselining company does not read rescreen requests: it screens its own never-screened seen ids that
         # are posted since the cutoff (left by an earlier, silent baseline) straight from the listing.
@@ -377,7 +394,9 @@ class _CompanyCheck:
         # Baselines, sweeps and rescreens need the whole list; plain live checks may stop at seen jobs.
         wide = self.full_listing or self.baselining or (bool(pending) and not self.adapter.whole_list)
         # A 304 would skip closure, so never send validators while an open job already has a miss to confirm.
-        use_validators = not (self.full_listing or self.baselining or pending or self.repo.has_missed_open(c.id))
+        use_validators = not (self.full_listing or self.baselining or pending or self.title_ids
+                              or self.repo.has_missed_open(c.id))
+        pending = pending | self.title_ids
         seen = self.repo.get_seen_ids(c.id)
         try:
             res = await self.adapter.list_jobs(
@@ -435,8 +454,9 @@ class _CompanyCheck:
             screened.append((listing.job_id, matched, stage))
             if listing.job_id in pending and listing.job_id in seen:
                 rescreened.add(listing.job_id)
-            if not (listing.job_id in pending and listing.job_id in seen) or listing.job_id in self.backfill_ids:
-                new_jobs += 1      # a backfilled job counts as new: it appears in the feed like one
+            if (not (listing.job_id in pending and listing.job_id in seen) or listing.job_id in self.backfill_ids
+                    or listing.job_id in self.title_ids):
+                new_jobs += 1      # backfilled and AI-sorted jobs count as new: they appear in the feed like one
                 matches += int(shown)
 
         group_keys = {i.job_id: group_key(c.name, i) for i in (candidates if self.baselining else unseen)}
@@ -447,11 +467,14 @@ class _CompanyCheck:
         if not c.is_delayed_source and any(item.extra.get("delayed_source") for item in listings):
             repo.set_delayed_source(c.id, True, now)
         repo.mark_screened(c.id, screened)
+        if self.for_ai:
+            repo.queue_titles([row for row in self.for_ai if row[2] not in failed_ids], now)
         listed_ids = {item.job_id for item in listings}
         if res.complete:
             rescreened |= {j for j in pending if j not in listed_ids}   # gone from the source: nothing to screen
         if rescreened:
             clear_rescreen(repo, c.id, rescreened, now)
+            clear_rescreen(repo, c.id, rescreened, now, TITLE_RESCREEN_KEY)
 
         if res.complete:
             repo.apply_closure(c.id, listed_ids, now, complete=True)
@@ -487,6 +510,9 @@ class _CompanyCheck:
         c = self.company
         first = decide(listing, None, self.settings, self._baseline_for(listing))
         if not first.show and first.stage == "title":
+            core = ai_candidate(listing.title, self.settings) if self.repo.title_ai else None
+            if core:       # no phrase matched and no stored answer: the AI sorts this title (once)
+                self.for_ai.append((core, c.id, listing.job_id, listing.title))
             return False, "title", False
         if first.location is not None and first.location.status == "non_us":
             return True, "location", False

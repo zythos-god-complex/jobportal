@@ -13,3 +13,8 @@ closed_job_retention_days: 45
 # Blank it (show_posted_since: "") once today's postings have appeared, or to turn it off sooner. Sources that give no posted date cannot be backfilled.
 # Changes need stop.bat, then start.bat.
 show_posted_since: "2026-12-08"
+
+# AI title sorting. A new job whose title matches none of your phrases (Settings, Roles) is sorted by the AI once,
+# in batches, and the answer is remembered (Settings, AI titles). This is the most tokens a day the AI may spend
+# on titles; the rest of the free allowance stays for reading descriptions. 0 = no cap. Needs a restart.
+title_ai_tokens_per_day: 150000

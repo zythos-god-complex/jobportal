@@ -299,7 +299,7 @@
     const counts = d.company_counts || {};
     const chain = Array.isArray(d.ai_chain) ? d.ai_chain : [];
     const key = [sum.by_status, sum.companies_enabled, sum.companies_disabled, st.first_look, st.running, st.last_started_at,
-      st.last_duration_s, st.last_deadline_hit, st.interval_minutes, sum.matches, d.matches_today, d.ai_enabled, d.ai_queue,
+      st.last_duration_s, st.last_deadline_hit, st.interval_minutes, sum.matches, d.matches_today, d.ai_enabled, d.ai_queue, d.title_queue,
       chain.map((r) => r.state || (r.healthy === false ? "unhealthy" : "healthy")), counts.problems, minuteBucket()];
     paint("tiles", key, () => {
       const tiles = [];
@@ -384,7 +384,8 @@
         tiles.push(el("div", { class: "tile" },
           el("div", { class: "tile__label", text: "AI reading" }),
           el("div", { class: "tile__value", text: value }),
-          sub(A.plural(num(d.ai_queue), "job") + " waiting")));
+          sub(A.plural(num(d.ai_queue), "job") + " waiting"),
+          num(d.title_queue) ? sub(A.plural(num(d.title_queue), "title") + " waiting to be sorted", "muted-2") : null));
       }
       section(R.tiles, ...tiles);
     });

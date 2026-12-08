@@ -15,6 +15,7 @@
   const MAX_PHRASE_CHARS = 120;
   const SECTIONS = [
     { id: "sec-roles", label: "Roles" },
+    { id: "sec-titles", label: "AI titles" },
     { id: "sec-experience", label: "Experience" },
     { id: "sec-types", label: "Job types" },
     { id: "sec-visibility", label: "Visibility" },
@@ -565,6 +566,107 @@
       fileRow("App config", info.app_yaml || ""));
   }
 
+  // ------------------------------------------------------------------------------------------------ titles sorted by AI
+  // Separate from the form above: each change is saved at once (PUT /api/titles), there is no Save button for it.
+
+  const TITLES_PAGE = 50;
+  const titles = { q: "", role: "", rows: [], total: 0, waiting: 0, enabled: false, busy: false, timer: 0 };
+
+  function buildTitles() {
+    const search = el("input", { type: "search", autocomplete: "off", placeholder: "Find a title", "aria-label": "Find a title" });
+    search.addEventListener("input", () => {
+      titles.q = search.value;
+      clearTimeout(titles.timer);
+      titles.timer = setTimeout(() => loadTitles(false), 250);
+    });
+    const filter = el("select", { "aria-label": "Show" },
+      el("option", { value: "", text: "All answers" }),
+      ...payload.role_order.map((r) => el("option", { value: r, text: roleName(r) })),
+      el("option", { value: "none", text: "Not one of my roles" }));
+    filter.addEventListener("change", () => { titles.role = filter.value; loadTitles(false); });
+    ui.titleMeta = el("p", { class: "title-meta", role: "status", "aria-live": "polite" });
+    ui.titleList = el("div", { class: "title-list" });
+    ui.titleMore = el("button", { type: "button", class: "btn btn--sm", hidden: true, onclick: () => loadTitles(true) }, "Show more");
+    loadTitles(false);
+    return el("div", { class: "stack" },
+      el("div", { class: "title-tools" }, el("label", { class: "search" }, icon("search"), search), filter),
+      ui.titleMeta, ui.titleList, el("div", {}, ui.titleMore));
+  }
+
+  async function loadTitles(more) {
+    if (titles.busy) return;
+    titles.busy = true;
+    try {
+      const offset = more ? titles.rows.length : 0;
+      const data = await J.api("/api/titles?limit=" + TITLES_PAGE + "&offset=" + offset +
+        "&q=" + encodeURIComponent(titles.q) + "&role=" + encodeURIComponent(titles.role));
+      titles.rows = more ? titles.rows.concat(data.rows || []) : (data.rows || []);
+      titles.total = data.total || 0;
+      titles.waiting = data.waiting || 0;
+      titles.enabled = !!data.enabled;
+      renderTitles();
+    } catch (e) {
+      ui.titleMeta.textContent = "Could not load the titles: " + J.errorText(e);
+    } finally {
+      titles.busy = false;
+    }
+  }
+
+  function renderTitles() {
+    const bits = [plural(titles.total, "title") + (titles.q || titles.role ? " found" : " sorted so far")];
+    if (titles.waiting) bits.push(plural(titles.waiting, "title") + " waiting for the AI");
+    if (!titles.enabled) bits.push("the AI is off (no key), so only your phrases and the answers below are used");
+    ui.titleMeta.textContent = bits.join(" · ");
+    clear(ui.titleList);
+    if (!titles.rows.length) {
+      ui.titleList.append(el("p", { class: "title-empty", text: titles.q || titles.role
+        ? "No titles match."
+        : "Nothing yet. The first answers appear a few minutes after a new job arrives whose title matches none of your phrases." }));
+    }
+    for (const row of titles.rows) ui.titleList.append(titleRow(row));
+    ui.titleMore.hidden = titles.rows.length >= titles.total;
+  }
+
+  function titleRow(row) {
+    const select = el("select", { "aria-label": "Role for " + (row.sample || row.core) },
+      el("option", { value: "", text: "Not one of my roles" }),
+      ...payload.role_order.map((r) => el("option", { value: r, text: roleName(r) })));
+    select.value = row.role || "";
+    const tags = el("span", { class: "title-row__tags" });
+    const paintTags = () => {
+      clear(tags);
+      if (row.source === "user") tags.append(chip("quiet", "Your choice"));
+      else if (row.unsure) tags.append(chip("meaning", "AI unsure", { tone: "caution" }));
+    };
+    paintTags();
+    const node = el("div", { class: ["title-row", row.role ? "is-role" : "is-none"], dataset: row.role ? { role: row.role } : {} },
+      el("span", { class: "role-dot", "aria-hidden": "true" }),
+      el("div", { class: "title-row__main" },
+        el("span", { class: "title-row__title", text: row.sample || row.core }),
+        el("span", { class: "title-row__core", text: row.core })),
+      tags, select);
+    select.addEventListener("change", async () => {
+      const role = select.value;
+      select.disabled = true;
+      try {
+        const out = await J.api("/api/titles", { method: "PUT", body: { core: row.core, role } });
+        row.role = role; row.source = "user"; row.unsure = 0;
+        node.classList.toggle("is-role", !!role);
+        node.classList.toggle("is-none", !role);
+        if (role) node.dataset.role = role; else delete node.dataset.role;
+        paintTags();
+        J.toast("Saved." + (out && out.changed ? " " + plural(out.changed, "job") + " in the feed changed." : "") +
+          (out && out.queued ? " " + plural(out.queued, "waiting job") + " will be looked at on the next check." : ""), { kind: "good" });
+      } catch (e) {
+        select.value = row.role || "";
+        J.toast("Could not save: " + J.errorText(e), { kind: "problem" });
+      } finally {
+        select.disabled = false;
+      }
+    });
+    return node;
+  }
+
   // ------------------------------------------------------------------------------------------------ page assembly
 
   function section(id, title, intro, body) {
@@ -627,6 +729,9 @@
       section("sec-roles", "Roles",
         "A job matches a role when its title contains one of the include phrases as whole words and none of the exclude phrases. Type a phrase and press Enter. Paste several lines to add them all.",
         roleHost),
+      section("sec-titles", "Titles sorted by AI",
+        "A new job whose title matches none of your phrases is sorted by the AI, once, and the answer is remembered. Change any answer here: your choice is final and applies straight away.",
+        buildTitles()),
       section("sec-experience", "Experience", null, buildExperience()),
       section("sec-types", "Job types", "Only the selected types are shown.", buildTypes()),
       section("sec-visibility", "Visibility", null, buildVisibility()),
