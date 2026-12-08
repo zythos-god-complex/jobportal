@@ -3,29 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Health</title>
+<meta name="color-scheme" content="light dark">
+<title>Health &middot; Jobs</title>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/health.css">
 </head>
 <body data-page="health">
-<header><nav><a href="/" id="nav-feed">Feed</a> <a href="/settings.html" id="nav-settings">Settings</a> <a href="/health.html" id="nav-health">Health</a></nav><span id="status" role="status"></span></header>
-<main>
-<h1>Health</h1>
-<p><button id="b-run" type="button">Run a check now</button> <span id="run-msg" role="status"></span></p>
-<h2>Runs</h2>
-<table class="kv" id="h-runs"><tbody></tbody></table>
-<h3>Cycles in the last day</h3>
-<table id="h-cycles"><thead><tr><th>Started</th><th>Duration</th><th>Requests</th><th>Not modified</th><th>Companies</th><th>New jobs</th><th>Matches</th><th>Errors</th><th>Notes</th></tr></thead><tbody></tbody></table>
-<h2>Coverage</h2>
-<table id="h-status"><thead><tr><th>Status</th><th>Companies</th><th>Baselining</th></tr></thead><tbody></tbody></table>
-<h3>By ATS family</h3>
-<table id="h-family"><thead></thead><tbody></tbody></table>
-<h2>AI chain</h2>
-<p id="h-queue"></p>
-<table id="h-ai"><thead><tr><th>Entry</th><th>State</th><th>Cool-down until</th><th>Reason</th><th>Calls today</th><th>Tokens today</th><th></th></tr></thead><tbody></tbody></table>
-<h2>Companies</h2>
-<p><label><input id="h-problems" type="checkbox"> problems only</label> <span id="h-ccount"></span></p>
-<table id="h-companies"><thead><tr><th>Company</th><th>Status</th><th>Reason</th><th>ATS</th><th>Last success</th><th>Open jobs</th><th>Matches</th><th>Failures</th></tr></thead><tbody></tbody></table>
+<a class="skip-link" href="#page">Skip to content</a>
+<header class="app-header">
+  <div class="app-header__inner">
+    <a class="brand" href="/" aria-label="Jobs, home"><span class="brand__mark" aria-hidden="true"></span><span>Jobs</span></a>
+    <nav class="app-nav" aria-label="Main">
+      <a class="nav-link" id="nav-feed" href="/">Feed <span class="nav-badge" id="nav-new" hidden><span id="nav-new-n">0</span><span class="sr-only"> new jobs</span></span></a>
+      <a class="nav-link" id="nav-settings" href="/settings.html">Settings</a>
+      <a class="nav-link" id="nav-health" href="/health.html">Health <span class="nav-dot" id="nav-health-dot" data-level="" title="Health"></span><span class="sr-only" id="nav-health-dot-text"></span></a>
+    </nav>
+    <div class="header-tools">
+      <a class="pill" id="status-pill" href="/health.html" data-state="loading"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text" id="status-text">Checking status&hellip;</span></a>
+      <span class="sr-only" id="status-live" role="status" aria-live="polite"></span>
+      <div class="seg theme-switch" id="theme-switch" role="radiogroup" aria-label="Theme">
+        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="system" title="Match Windows"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"></use></svg><span class="sr-only">System</span></button>
+        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="light" title="Light"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"></use></svg><span class="sr-only">Light</span></button>
+        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="dark" title="Dark"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"></use></svg><span class="sr-only">Dark</span></button>
+      </div>
+    </div>
+  </div>
+</header>
+<main id="page" class="page page--medium" tabindex="-1">
+<noscript><p class="page-sub">This page needs JavaScript.</p></noscript>
 </main>
-<script src="/static/app.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/health.js"></script>
 </body>
 </html>

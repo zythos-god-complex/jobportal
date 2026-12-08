@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from typing import Any
 
@@ -49,9 +50,39 @@ def _check_shape(body: Any) -> None:
                 raise ValueError(f"role {role}: {key} is too long (at most {_MAX_PHRASES} phrases of {_MAX_PHRASE_CHARS} characters)")
 
 
+_ROLE_COUNTS_SQL = ("SELECT role, COUNT(DISTINCT group_key) AS n FROM jobs "
+                    "WHERE state = 'open' AND shown = 1 AND role IS NOT NULL GROUP BY role")
+_REGISTRY_KEY = "registry_load"      # stored by registry.loader
+
+
+def _role_counts(repo: Any) -> dict[str, int]:
+    """Feed rows (collapsed postings) per role, so Settings can show which roles are doing any work."""
+    counts = {role: 0 for role in ROLE_ORDER}
+    for r in repo.db.read().execute(_ROLE_COUNTS_SQL).fetchall():
+        counts[r["role"]] = int(r["n"])
+    return counts
+
+
+def _applied_json(applied: Any) -> dict[str, Any] | None:
+    """What apply_settings_change reported, as a plain dict: rechecked, changed, refetch_queued,
+    details_requested, roles_changed, needs_run (+ run_requested when the web wiring started a check)."""
+    if isinstance(applied, dict):
+        return dict(applied)
+    if dataclasses.is_dataclass(applied) and not isinstance(applied, type):
+        out = dataclasses.asdict(applied)
+        out["needs_run"] = bool(getattr(applied, "needs_run", False))
+        return out
+    return None
+
+
 def _settings_payload(request: Request, settings: FilterSettings) -> dict[str, Any]:
     deps = request.app.state.deps
     cfg = deps.config
+    counts = deps.repo.db.read().execute(
+        "SELECT COUNT(*) AS total, COALESCE(SUM(enabled), 0) AS enabled FROM companies WHERE in_csv = 1").fetchone()
+    registry = deps.repo.get_setting(_REGISTRY_KEY) or {}
+    if not isinstance(registry, dict):
+        registry = {}
     return {
         "settings": json.loads(settings.to_json()),
         "role_order": list(ROLE_ORDER),
@@ -61,8 +92,14 @@ def _settings_payload(request: Request, settings: FilterSettings) -> dict[str, A
             "companies_csv": str(cfg.companies_csv),
             "ai_chain_yaml": str(cfg.ai_chain_yaml),
             "app_yaml": str(cfg.app_yaml),
-            "companies_loaded": len(deps.repo.list_companies(only_active=True)),
+            "companies_loaded": int(counts["enabled"]),
+            "companies_total": int(counts["total"]),
+            "registry_row_problems": len(registry.get("errors") or []),
+            "registry_ok": registry.get("ok"),
+            "registry_fatal": registry.get("fatal"),
+            "registry_loaded_at": registry.get("loaded_at"),
         },
+        "role_counts": _role_counts(deps.repo),
     }
 
 
@@ -95,8 +132,9 @@ async def put_settings(request: Request) -> dict[str, Any]:
         from jobportal.pipeline.cycle import apply_settings_change   # no scheduler wired (tests): same persistence
         applied = await asyncio.to_thread(apply_settings_change, deps.repo, settings)
     payload = _settings_payload(request, deps.repo.get_filter_settings())
-    if isinstance(applied, dict):
-        payload["applied"] = applied
+    applied_json = _applied_json(applied)
+    if applied_json is not None:
+        payload["applied"] = applied_json
     return payload
 
 

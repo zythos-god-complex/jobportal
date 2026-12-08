@@ -1,0 +1,3 @@
+/* health.css: page specific rules for the Health page.
+   Owned by the health page agent. Shared tokens and components come from style.css (see its header comment).
+   No inline styles from HTML or JS attributes: the CSP forbids them (element.style.x = ... from JS is fine). */

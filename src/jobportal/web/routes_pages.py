@@ -1,4 +1,5 @@
-"""Static pages. Each page is a plain HTML file; one shared app.js picks behaviour from <body data-page>."""
+"""Static pages. Each page is a plain HTML file; common.js (shared) and one script per page (feed.js, job.js,
+settings.js, health.js) pick behaviour from <body data-page>."""
 from __future__ import annotations
 
 from pathlib import Path

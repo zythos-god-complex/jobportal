@@ -14,9 +14,11 @@ from jobportal.web import routes_feed, routes_health, routes_pages, routes_setti
 from jobportal.web.deps import Deps
 from jobportal.web.routes_pages import STATIC_DIR
 
-# Windows reads these from the registry, where .js is sometimes text/plain (browsers then refuse the script).
+# Windows reads these from the registry, where .js is sometimes text/plain (browsers then refuse the script) and
+# .svg can be missing (the icon sprite is loaded with <use>, which needs image/svg+xml).
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]", "testserver"]
 _CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
@@ -40,6 +42,9 @@ def create_app(deps: Deps) -> FastAPI:
         response.headers["Content-Security-Policy"] = _CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path.startswith("/static/"):
+            # Always revalidate (a cheap 304 via ETag): after update.bat the page and its scripts must match.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     app.include_router(routes_feed.router)

@@ -1,0 +1,1224 @@
+"use strict";
+// Feed page (docs/UI_PLAN.md section 6): filter rail, ledger rows, NEW marks, live updates.
+//
+// Data flow (unchanged from the old page): GET /api/feed once, then GET /api/changes every 20 s, merged by group_key
+// (full payload replaces, incremental payload upserts rows and drops keys no longer listed). Filtering and counting
+// happen here in the browser. Rows are drawn 200 at a time. A job that arrives while the owner has scrolled down is
+// held back (a floating "N new jobs" pill) so the list never moves under the cursor.
+//
+// Stored filters (/api/ui-state last_filters) keep the old keys: role, group, company, workplace, jobtype, expmin,
+// expmax, expunstated, nosponsor, us, search. role and group are now arrays; old scalar values are accepted on load.
+//
+// Shared with the job page through sessionStorage (this tab only):
+//   jobs.feedOrder    JSON array of job ids in the order the feed shows them (after filters), for Previous / Next
+//   jobs.feedView     JSON {scrollY, shown, cursor, newOnly} written when the feed is left
+//   jobs.feedRestore  "1": set by the job page before it goes back to "/" so the feed restores jobs.feedView
+// All third-party text goes in through textContent / el(); links go through safeUrl (extLink).
+(function () {
+  const J = JobsApp;
+  const { icon, chips, plural, fmtNumber } = J;
+
+  const PAGE_SIZE = 200;
+  const POLL_MS = 20000;
+  const POLL_RETRY_MS = 6000;
+  const TOP_PX = 120;                    // "at the top": new arrivals may slide in
+  const CO_STEP = 8;                     // company list length in the rail
+  const ORDER_KEY = "jobs.feedOrder";
+  const VIEW_KEY = "jobs.feedView";
+  const RESTORE_KEY = "jobs.feedRestore";
+
+  const ROLES = ["product_manager", "business_analyst", "ai_engineer", "software_engineer", "cybersecurity"];
+  const GROUP_ORDER = ["fortune500", "unicorn", "vc-sequoia", "vc-a16z", "vc-accel", "vc-benchmark"];
+  const WORKPLACES = ["remote", "hybrid", "onsite"];
+  const TYPE_MAIN = ["full_time", "part_time", "contract", "contract_to_hire"];
+  const TYPE_EXTRA = ["internship", "temporary", "other"];
+
+  // Failing-filter bits (see failBits): a row passes everything when its mask is 0.
+  const B = { US: 1, ROLE: 2, GROUP: 4, COMPANY: 8, WORKPLACE: 16, JOBTYPE: 32, EXP: 64, SPONSOR: 128, SEARCH: 256, NEW: 512 };
+
+  const feed = {
+    rows: new Map(),          // group_key -> row (all rows the server sent, held ones included)
+    stamp: null,              // {count, last_change}
+    run: null,                // run info of the last payload (next_run_at, first_look, ...)
+    visitSince: null,         // ISO: rows first seen after this carry NEW
+    shown: PAGE_SIZE,
+    expanded: new Set(),      // group_keys whose location list is open
+    loaded: false,
+    loading: false,           // a poll is in flight
+    held: new Set(),          // arrivals not drawn yet because the owner is scrolled down
+    fresh: new Set(),         // keys that animate in when drawn
+    cursor: null,             // group_key of the keyboard-highlighted row
+    newOnly: false,
+    offline: "",              // message while polling fails
+    loadedAt: null,           // Date of the last successful load or poll
+    version: 0,
+    sorted: null,
+    sortedVersion: -1,
+    marking: false,
+    panelSig: "",
+    panelShown: false,
+    pollTimer: 0,
+    railOpen: false,
+    coLimit: CO_STEP,
+    coQuery: "",
+    companyNames: new Map(),  // company id (string) -> name, remembered so a chosen company stays listed
+    typeSig: "",
+    groupSig: null,
+    lastA: null,
+    badge: -1,
+    freshTimer: 0,
+  };
+
+  const F = {
+    role: new Set(), group: new Set(), company: "", workplace: "", jobtype: "", expmin: "", expmax: "",
+    expunstated: true, nosponsor: false, us: false, search: "",
+  };
+
+  const nodes = new Map();   // list item key ("r:<group_key>", "d:<day>", "rule") -> element
+  const ui = {};             // element references, filled in by buildPage
+  const rail = { roleItems: new Map(), groupItems: new Map(), sections: {} };
+
+  const $id = (id) => document.getElementById(id);
+  const toNum = (v) => (v === "" || v === null || v === undefined ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
+  const listOf = (v) => (Array.isArray(v) ? v : (v === "" || v === null || v === undefined ? [] : [v]));
+  const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ================================================================================================ filters
+
+  function resetFilterState() {
+    F.role = new Set(); F.group = new Set(); F.company = ""; F.workplace = ""; F.jobtype = "";
+    F.expmin = ""; F.expmax = ""; F.expunstated = true; F.nosponsor = false; F.us = false; F.search = "";
+  }
+
+  /** What is stored in /api/ui-state (same keys as the old page; role and group are lists now). */
+  function readFilters() {
+    return {
+      role: [...F.role], group: [...F.group], company: F.company, workplace: F.workplace, jobtype: F.jobtype,
+      expmin: F.expmin, expmax: F.expmax, expunstated: F.expunstated, nosponsor: F.nosponsor, us: F.us, search: F.search,
+    };
+  }
+
+  function expString(v) {
+    const n = toNum(v);
+    return n === null || n < 0 ? "" : String(Math.floor(n));
+  }
+
+  /** Puts saved filters into F. Needs the rows loaded: a saved group, company or type that no longer exists is dropped
+   *  (the old page did the same by keeping "Any"). Old scalar role/group/company values are accepted. */
+  function restoreFilters(saved) {
+    const s = saved || {};
+    const groups = new Set(); const companies = new Set(); const types = new Set();
+    for (const r of feed.rows.values()) {
+      for (const g of r.company_groups || []) groups.add(g);
+      companies.add(String(r.company_id));
+      if (r.employment_type) types.add(r.employment_type);
+    }
+    F.role = new Set(listOf(s.role).map(String).filter((x) => ROLES.includes(x)));
+    F.group = new Set(listOf(s.group).map(String).filter((g) => groups.has(g)));
+    const cid = s.company === null || s.company === undefined ? "" : String(s.company);
+    F.company = companies.has(cid) ? cid : "";
+    const wp = s.workplace === null || s.workplace === undefined ? "" : String(s.workplace);
+    F.workplace = WORKPLACES.includes(wp) || wp === "not_stated" ? wp : "";
+    const jt = s.jobtype === null || s.jobtype === undefined ? "" : String(s.jobtype);
+    F.jobtype = types.has(jt) || jt === "not_stated" ? jt : "";
+    F.expmin = expString(s.expmin);
+    F.expmax = expString(s.expmax);
+    F.expunstated = "expunstated" in s ? !!s.expunstated : true;
+    F.nosponsor = !!s.nosponsor;
+    F.us = !!s.us;
+    F.search = typeof s.search === "string" ? s.search : "";
+  }
+
+  function isNew(r) {
+    return !!feed.visitSince && !!r.first_seen_at && r.first_seen_at > feed.visitSince;
+  }
+
+  function compile() {
+    const allRoles = ROLES.every((x) => F.role.has(x));
+    return {
+      us: F.us,
+      roles: F.role.size && !allRoles ? F.role : null,
+      groups: F.group.size ? F.group : null,
+      company: F.company, workplace: F.workplace, jobtype: F.jobtype,
+      lo: toNum(F.expmin), hi: toNum(F.expmax), expunstated: F.expunstated, nosponsor: F.nosponsor,
+      words: F.search.toLowerCase().split(/\s+/).filter(Boolean),
+      newOnly: feed.newOnly,
+    };
+  }
+
+  /** Bit mask of the filters a row fails (0 = shown). Same rules as the old page's matches(). */
+  function failBits(r, c) {
+    let m = 0;
+    if (r.us_person_hidden && !c.us) m |= B.US;
+    if (c.roles && !c.roles.has(r.role)) m |= B.ROLE;
+    if (c.groups && !(r.company_groups || []).some((g) => c.groups.has(g))) m |= B.GROUP;
+    if (c.company && String(r.company_id) !== c.company) m |= B.COMPANY;
+    if (c.workplace) {
+      if (c.workplace === "not_stated" ? r.workplace : r.workplace !== c.workplace) m |= B.WORKPLACE;
+    }
+    if (c.jobtype) {
+      if (c.jobtype === "not_stated" ? r.employment_type : r.employment_type !== c.jobtype) m |= B.JOBTYPE;
+    }
+    if (c.lo !== null || c.hi !== null) {
+      if (r.min_years === null || r.min_years === undefined) {
+        if (!c.expunstated) m |= B.EXP;
+      } else if ((c.lo !== null && r.min_years < c.lo) || (c.hi !== null && r.min_years > c.hi)) m |= B.EXP;
+    }
+    if (c.nosponsor && r.sponsorship === "not_offered") m |= B.SPONSOR;
+    if (c.words.length) {
+      if (r._hay === undefined) r._hay = (r.title + " " + r.company_name + " " + (r.locations || []).join(" ")).toLowerCase();
+      if (!c.words.every((w) => r._hay.includes(w))) m |= B.SEARCH;
+    }
+    if (c.newOnly && !isNew(r)) m |= B.NEW;
+    return m;
+  }
+
+  function sortedRows() {
+    if (feed.sorted && feed.sortedVersion === feed.version) return feed.sorted;
+    feed.sorted = [...feed.rows.values()].sort((a, b) =>
+      (a.first_seen_at < b.first_seen_at ? 1 : a.first_seen_at > b.first_seen_at ? -1 : b.id - a.id));
+    feed.sortedVersion = feed.version;
+    return feed.sorted;
+  }
+
+  /** One pass over the rows: the matching list, and for each rail facet the count it would match with every OTHER
+   *  filter applied (so counts never jump when you tick the facet itself). */
+  function analyze() {
+    const c = compile();
+    const sorted = sortedRows();
+    const base = feed.held.size ? sorted.filter((r) => !feed.held.has(r.group_key)) : sorted;
+    const matched = [];
+    const counts = { role: new Map(), group: new Map(), company: new Map() };
+    const companies = new Map();
+    const types = new Set();
+    const groups = new Set();
+    let newCount = 0; let usOk = 0; let matchedAll = 0;
+    for (const r of base) {
+      const m = failBits(r, c);
+      const cid = String(r.company_id);
+      companies.set(cid, r.company_name);
+      feed.companyNames.set(cid, r.company_name);
+      if (r.employment_type) types.add(r.employment_type);
+      for (const g of r.company_groups || []) groups.add(g);
+      if ((m & B.US) === 0) usOk += 1;
+      const rest = m & ~B.NEW;
+      if (rest === 0) {
+        matchedAll += 1;
+        if (isNew(r)) newCount += 1;
+      }
+      if (m === 0) matched.push(r);
+      if (r.role && (m & ~B.ROLE) === 0) counts.role.set(r.role, (counts.role.get(r.role) || 0) + 1);
+      if ((m & ~B.GROUP) === 0) for (const g of r.company_groups || []) counts.group.set(g, (counts.group.get(g) || 0) + 1);
+      if ((m & ~B.COMPANY) === 0) counts.company.set(cid, (counts.company.get(cid) || 0) + 1);
+    }
+    let heldMatching = 0;
+    for (const k of feed.held) {
+      const r = feed.rows.get(k);
+      if (r && failBits(r, c) === 0) heldMatching += 1;
+    }
+    return { c, base, matched, counts, companies, types, groups, newCount, usOk, matchedAll, heldMatching };
+  }
+
+  function badgeNewCount() {
+    let n = 0;
+    for (const r of feed.rows.values()) if (!r.us_person_hidden && isNew(r)) n += 1;
+    return n;
+  }
+
+  /** The header badge and tab title follow what the feed itself holds (the server count is the same number, but
+   *  this one moves the moment a poll brings a job in). */
+  function syncBadge() {
+    if (!feed.loaded) return;
+    const n = badgeNewCount();
+    if (n !== feed.badge) {
+      feed.badge = n;
+      J.setNewCount(n);
+    }
+  }
+
+  // ================================================================================================ data
+
+  function applyFeedPayload(data, replace) {
+    if (replace) feed.rows.clear();
+    for (const r of data.rows) feed.rows.set(r.group_key, r);
+    if (!replace && data.keys && data.keys.length) {
+      const live = new Set(data.keys);
+      for (const k of [...feed.rows.keys()]) if (!live.has(k)) feed.rows.delete(k);
+    }
+    feed.stamp = data.stamp;
+    feed.version += 1;
+  }
+
+  function memberTotal() {
+    let n = 0;
+    for (const r of feed.rows.values()) n += r.member_count || 1;
+    return n;
+  }
+
+  function atTop() {
+    return window.scrollY <= TOP_PX;
+  }
+
+  /** Applies a payload and works out which rows are new arrivals (not in the list before). Arrivals draw at once
+   *  with a fade when the owner is at the top, otherwise they are held behind the "N new jobs" pill. */
+  function mergePayload(data, replace) {
+    const before = new Set(feed.rows.keys());
+    applyFeedPayload(data, replace);
+    feed.run = pickRun(data);
+    for (const k of [...feed.held]) if (!feed.rows.has(k)) feed.held.delete(k);
+    if (!feed.loaded) return;
+    const top = atTop();
+    for (const k of feed.rows.keys()) {
+      if (before.has(k)) continue;
+      if (top) addFresh(k); else feed.held.add(k);
+    }
+  }
+
+  function pickRun(data) {
+    const keys = ["run_id", "running", "next_run_at", "interval_minutes", "last_started_at", "last_finished_at",
+      "last_duration_s", "last_deadline_hit", "first_look"];
+    if (!("next_run_at" in data) && !("first_look" in data)) return feed.run;
+    const out = {};
+    for (const k of keys) out[k] = data[k];
+    return out;
+  }
+
+  function addFresh(k) {
+    feed.fresh.add(k);
+    clearTimeout(feed.freshTimer);
+    feed.freshTimer = setTimeout(() => feed.fresh.clear(), 2500);
+  }
+
+  async function loadFeed() {
+    const data = await J.api("/api/feed");
+    if (data) mergePayload(data, true);
+    feed.loadedAt = new Date();
+  }
+
+  function setOffline(e) {
+    if (!e) {
+      if (feed.offline) { feed.offline = ""; paintNotice(); }
+      return;
+    }
+    feed.offline = e.network ? "Can't reach the app." : "Couldn't refresh the feed (" + J.errorText(e) + ").";
+    paintNotice();
+  }
+
+  async function pollFeed() {
+    clearTimeout(feed.pollTimer);
+    if (feed.loading) return;
+    feed.loading = true;
+    let delay = POLL_MS;
+    try {
+      const since = feed.stamp ? feed.stamp.last_change : "";
+      const seen = feed.stamp ? "&count=" + encodeURIComponent(feed.stamp.count) : "";
+      const data = await J.api("/api/changes?since=" + encodeURIComponent(since) + seen);
+      if (data) {
+        if (data.changed) {
+          mergePayload(data, data.full);
+          if (!data.full && memberTotal() !== data.stamp.count) {
+            // something closed or moved between groups that the incremental update cannot see
+            await loadFeed();
+          }
+          syncBadge();
+          scheduleRender();
+        } else {
+          feed.run = pickRun(data);
+          if (feed.panelShown) scheduleRender();
+        }
+        feed.loadedAt = new Date();
+      }
+      setOffline(null);
+    } catch (e) {
+      setOffline(e);
+      delay = POLL_RETRY_MS;
+    } finally {
+      feed.loading = false;
+      feed.pollTimer = setTimeout(pollFeed, delay);
+    }
+  }
+
+  // ================================================================================================ rendering
+
+  let rafId = 0;
+  function scheduleRender() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => { rafId = 0; render(); });
+  }
+
+  function render() {
+    if (!feed.loaded) return;
+    syncBadge();
+    const a = analyze();
+    feed.lastA = a;
+    updateRail(a);
+    updateBar(a);
+    renderList(a);
+    updatePill(a.heldMatching);
+    persistOrderSoon();
+  }
+
+  function onFiltersChanged() {
+    feed.shown = PAGE_SIZE;
+    feed.held.clear();
+    J.visit.queueFilters(readFilters());
+    scheduleRender();
+  }
+
+  // ---------------------------------------------------------------------------------------- rows
+
+  function visitLabel() {
+    const d = J.parseTime(feed.visitSince);
+    if (!d) return "";
+    return J.dayKey(d) === J.dayKey(new Date()) ? J.clock(d) : J.when(d);
+  }
+
+  function gutterTitle(r) {
+    let t = "First seen " + J.whenLong(r.first_seen_at);
+    if (r.posted_at) t += " · Posted " + J.fmtPosted(r.posted_at);
+    return t;
+  }
+
+  function toggleLocs(key) {
+    if (feed.expanded.has(key)) feed.expanded.delete(key); else feed.expanded.add(key);
+    render();
+  }
+
+  function locationBits(r, locs, expanded, locsId) {
+    if (!locs.length) {
+      const t = r.location_status ? J.locationStatusName(r.location_status) : "";
+      return t ? [el("span", { class: "job-loc muted-2", text: t })] : [];
+    }
+    const out = [el("span", { class: "job-loc", title: locs[0], text: locs[0] })];
+    if (locs.length > 1) {
+      out.push(el("button", {
+        type: "button", class: "loc-more", "aria-expanded": expanded ? "true" : "false",
+        "aria-controls": expanded ? locsId : null,
+        "aria-label": (expanded ? "Hide" : "Show") + " all " + locs.length + " locations",
+        dataset: { act: "locs" }, onclick: () => toggleLocs(r.group_key),
+      }, expanded ? "Hide" : "+" + (locs.length - 1)));
+    }
+    return out;
+  }
+
+  function factCell(cls, label, text, node) {
+    const known = !!text || !!node;
+    const cell = el("div", { class: ["fact", cls, !known && "fact--unknown"] });
+    if (node) cell.append(node);
+    else if (text) cell.append(el("span", { class: "sr-only", text: label + ": " }), text);
+    else cell.append(J.dash(label + " not stated"));
+    return cell;
+  }
+
+  function makeRow(r) {
+    const key = r.group_key;
+    const isN = isNew(r);
+    const locs = r.locations || [];
+    const expanded = locs.length > 1 && feed.expanded.has(key);
+    const locsId = "locs-" + r.id;
+    const roleLabel = r.role ? J.roleName(r.role) : "";
+
+    const dot = el("span", {
+      class: "role-dot", dataset: r.role ? { role: r.role } : {},
+      title: roleLabel ? roleLabel + (r.role_keyword ? ' · matched "' + r.role_keyword + '"' : "") : "",
+    });
+    const title = J.extLink(r.url, r.title, {
+      class: "job-title",
+      children: [icon("external", { size: 12, class: "job-title__ext" }), el("span", { class: "sr-only", text: " (opens the posting in a new tab)" })],
+    });
+    title.dataset.act = "title";
+    const line1 = el("div", { class: "job-row__line1" }, dot, roleLabel ? el("span", { class: "sr-only", text: roleLabel + ": " }) : null, title);
+    if (isN) line1.append(chips.newMark());
+    if (r.ai_state === "pending") line1.append(chips.aiChecking());
+
+    const line2 = el("div", { class: "job-row__line2" }, el("span", { class: "job-company", text: r.company_name }));
+    for (const g of r.company_groups || []) line2.append(chips.group(g));
+    for (const n of locationBits(r, locs, expanded, locsId)) line2.append(n);
+    for (const f of chips.flags(r)) line2.append(f);
+
+    const arrangement = factCell("fact--arr", "Arrangement", r.workplace ? J.workplaceName(r.workplace) : "");
+    const type = factCell("fact--type", "Job type", r.employment_type ? J.employmentName(r.employment_type) : "");
+    const exp = factCell("fact--exp", "Experience", J.experienceText(r.min_years, r.max_years));
+    const visa = chips.visa(r.sponsorship);
+    const visaCell = factCell("fact--visa", "Visa sponsorship", "", visa);
+    const lead = [arrangement, type, exp].find((f) => !f.classList.contains("fact--unknown"));
+    if (lead) lead.classList.add("fact--lead");
+
+    const gutter = el("time", { class: "job-row__gutter", datetime: r.first_seen_at, title: gutterTitle(r) },
+      el("span", { class: "sr-only", text: "First seen " }), el("span", { text: J.gutterTime(r.first_seen_at) }));
+    const go = el("a", {
+      class: "btn btn--quiet btn--icon job-row__go", href: "/job.html?id=" + encodeURIComponent(r.id), title: "Details",
+      "aria-label": "Details: " + r.title, dataset: { act: "details" },
+    }, icon("chevron-right"));
+
+    const row = el("div", {
+      class: ["job-row", isN && "is-new", feed.fresh.has(key) && "is-arriving"], tabindex: "-1", dataset: { key },
+    }, gutter, el("div", { class: "job-row__main" }, line1, line2),
+    el("div", { class: "job-row__facts" }, arrangement, type, exp, visaCell), go);
+    if (expanded) {
+      const ul = el("ul", { class: "job-row__locs", id: locsId });
+      for (const l of locs) ul.append(el("li", { text: l }));
+      row.append(ul);
+    }
+    return row;
+  }
+
+  function makeDay(text) {
+    return el("h2", { class: "day-head", text });
+  }
+
+  function makeRule(count) {
+    const since = visitLabel();
+    return el("div", { class: "new-rule" },
+      el("span", { class: "grow", text: fmtNumber(count) + " new since your last visit" + (since ? " at " + since : "") }),
+      el("button", { type: "button", class: "btn btn--sm", text: "Mark all seen", onclick: markAllSeen }));
+  }
+
+  function buildItems(a, shownRows, moreHidden) {
+    const items = [];
+    let day = null;
+    shownRows.forEach((r, i) => {
+      const dk = J.dayKey(r.first_seen_at);
+      if (dk !== day) {
+        day = dk;
+        const text = J.dayHeading(r.first_seen_at);
+        items.push({ key: "d:" + dk, sig: text, make: () => makeDay(text) });
+      }
+      const n = isNew(r);
+      const expanded = (r.locations || []).length > 1 && feed.expanded.has(r.group_key);
+      items.push({
+        key: "r:" + r.group_key, row: r,
+        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + J.gutterTime(r.first_seen_at),
+        make: () => makeRow(r),
+      });
+      const next = shownRows[i + 1];
+      if (n && (next ? !isNew(next) : !moreHidden)) {
+        const sig = a.newCount + "|" + visitLabel();
+        items.push({ key: "rule", sig, make: () => makeRule(a.newCount) });
+      }
+    });
+    return items;
+  }
+
+  /** Keyed update of #list: reuses elements whose data did not change, so scroll position, hover and focus survive. */
+  function reconcile(items) {
+    const list = ui.list;
+    const used = new Set();
+    let ref = list.firstElementChild;
+    for (const it of items) {
+      let node = nodes.get(it.key);
+      if (node && (node._sig !== it.sig || node._row !== it.row)) {
+        if (node === ref) ref = node.nextElementSibling;
+        node.remove();
+        node = null;
+      }
+      if (!node) {
+        node = it.make();
+        node._sig = it.sig;
+        node._row = it.row;
+        nodes.set(it.key, node);
+      }
+      used.add(it.key);
+      if (node === ref) ref = ref.nextElementSibling;
+      else list.insertBefore(node, ref);
+    }
+    for (const [k, n] of [...nodes]) {
+      if (!used.has(k)) {
+        if (n === ref) ref = n.nextElementSibling;
+        n.remove();
+        nodes.delete(k);
+      }
+    }
+  }
+
+  function renderList(a) {
+    const hasRows = a.matched.length > 0;
+    ui.head.hidden = !hasRows;
+    ui.list.hidden = !hasRows;
+
+    // remember which control inside the list has focus: its element may be replaced below
+    const ae = document.activeElement;
+    let restore = null;
+    if (ae && ui.list.contains(ae)) {
+      const row = ae.closest(".job-row");
+      if (row) restore = { key: row.dataset.key, act: ae === row ? "" : (ae.dataset.act || "") };
+    }
+
+    if (!hasRows) {
+      reconcile([]);
+      feed.cursor = null;
+      showPanel(describeState(a));
+      ui.more.hidden = true;
+      return;
+    }
+    showPanel(null);
+    const shownRows = a.matched.slice(0, feed.shown);
+    reconcile(buildItems(a, shownRows, a.matched.length > shownRows.length));
+    if (feed.cursor && !nodes.has("r:" + feed.cursor)) feed.cursor = null;
+    if (feed.cursor) {
+      const cn = nodes.get("r:" + feed.cursor);
+      if (cn && !cn.classList.contains("is-cursor")) cn.classList.add("is-cursor");
+    }
+    for (const [k, n] of nodes) if (k.startsWith("r:") && k !== "r:" + feed.cursor) n.classList.remove("is-cursor");
+
+    if (restore) {
+      const n = nodes.get("r:" + restore.key);
+      if (n) {
+        const target = restore.act ? n.querySelector('[data-act="' + restore.act + '"]') : n;
+        const t = target || n;
+        if (document.activeElement !== t) t.focus({ preventScroll: true });
+      }
+    }
+
+    const remaining = a.matched.length - shownRows.length;
+    ui.more.hidden = remaining <= 0;
+    if (remaining > 0) {
+      ui.moreBtn.textContent = "Show " + Math.min(PAGE_SIZE, remaining) + " more (" + fmtNumber(remaining) + " not shown)";
+      if (io) { io.unobserve(ui.more); io.observe(ui.more); }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------- states
+
+  function intervalText(d) {
+    const n = d && Number(d.interval_minutes);
+    if (!n) return "";
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  }
+
+  /** What replaces the list when it is empty (plan 6.5). Returns a plain object; showPanel draws it. */
+  function describeState(a) {
+    if (a.matched.length > 0) return null;
+    const snap = J.getStatus();
+    const d = snap && snap.data ? snap.data : feed.run;
+    if (a.base.length === 0) {
+      const fl = d && d.first_look;
+      if (fl && fl.total > 0 && fl.done < fl.total) {
+        let next = "";
+        if (d.running) next = "A check is running right now.";
+        else if (d.next_run_at) next = "The next check is in " + J.untilText(d.next_run_at) + ".";
+        return {
+          kind: "first_look", title: "Taking a first look at your companies",
+          text: fmtNumber(fl.done) + " of " + fmtNumber(fl.total) + " done. Jobs that already exist are recorded quietly and not shown. " +
+            "New ones will appear here as companies publish them.",
+          done: fl.done, total: fl.total, next,
+        };
+      }
+      const total = d && d.first_look ? d.first_look.total : 0;
+      const every = intervalText(d);
+      let text = total > 0 ? fmtNumber(total) + " companies are being checked" : "Companies are being checked";
+      text += every ? " every " + every + " minutes." : ".";
+      if (d && d.running) text += " A check is running now.";
+      else if (d && d.last_finished_at) text += " The last check was " + J.ago(d.last_finished_at) + ".";
+      else text += " No check has finished yet.";
+      return { kind: "none_yet", title: "No matching jobs yet", text };
+    }
+    if (feed.newOnly && a.matchedAll > 0) {
+      const since = visitLabel();
+      return { kind: "no_new", title: "No new jobs", text: "Nothing new has appeared since your last visit" + (since ? " at " + since : "") + "." };
+    }
+    const hidden = Math.max(a.usOk - a.matchedAll, 0);
+    return { kind: "no_match", title: "No jobs match these filters", text: plural(hidden, "job") + (hidden === 1 ? " is" : " are") + " hidden by them." };
+  }
+
+  function buildPanel(v) {
+    const root = el("div", { class: "empty feed-empty" });
+    root.append(icon(v.kind === "first_look" ? "clock" : (v.kind === "no_match" ? "filter" : "info"), { size: 24 }));
+    root.append(el("h2", { class: "empty__title", text: v.title }), el("p", { class: "empty__text", text: v.text }));
+    if (v.kind === "first_look") {
+      const wrap = el("div", { class: "feed-empty__progress" }, J.progress({ value: v.done, max: v.total, label: "First look progress" }));
+      root.append(wrap);
+      if (v.next) root.append(el("p", { class: "empty__text muted-2", text: v.next }));
+    }
+    if (v.kind === "no_match") {
+      root.append(el("button", { type: "button", class: "btn", onclick: resetFilters }, icon("undo"), "Reset filters"));
+    }
+    if (v.kind === "no_new") {
+      root.append(el("button", { type: "button", class: "btn", onclick: () => setNewOnly(false) }, "Show all jobs"));
+    }
+    return root;
+  }
+
+  function showPanel(view) {
+    if (!view) {
+      if (feed.panelSig !== "") clear(ui.state);
+      ui.state.removeAttribute("aria-busy");
+      feed.panelSig = "";
+      feed.panelShown = false;
+      return;
+    }
+    const sig = JSON.stringify(view);
+    ui.state.removeAttribute("aria-busy");
+    if (sig !== feed.panelSig) {
+      clear(ui.state).append(buildPanel(view));
+      feed.panelSig = sig;
+    }
+    feed.panelShown = true;
+  }
+
+  function showSkeleton() {
+    clear(ui.state).append(J.skeletonRows(6));
+    ui.state.setAttribute("aria-busy", "true");
+    feed.panelSig = "skeleton";
+  }
+
+  function showBootError(e) {
+    ui.head.hidden = true;
+    ui.list.hidden = true;
+    ui.more.hidden = true;
+    ui.state.removeAttribute("aria-busy");
+    const msg = J.errorText(e);
+    clear(ui.state).append(el("div", { class: "empty feed-empty" },
+      icon("alert", { size: 24 }),
+      el("h2", { class: "empty__title", text: "The feed did not load" }),
+      el("p", { class: "empty__text", text: msg }),
+      el("button", { type: "button", class: "btn", onclick: () => { showSkeleton(); start(); } }, icon("refresh"), "Try again")));
+    feed.panelSig = "error";
+  }
+
+  function paintNotice() {
+    clear(ui.notice);
+    if (!feed.offline) {
+      ui.list.classList.remove("is-stale");
+      return;
+    }
+    const at = feed.loadedAt ? J.clock(feed.loadedAt) : "";
+    ui.notice.append(el("div", { class: "banner banner--problem", role: "status" }, icon("alert"),
+      el("span", { text: feed.offline + (at ? " Showing what was loaded at " + at + "." : "") })));
+    ui.list.classList.add("is-stale");
+  }
+
+  // ---------------------------------------------------------------------------------------- toolbar, pill
+
+  function updateBar(a) {
+    const shown = a.matched.length;
+    ui.count.textContent = shown === a.usOk ? plural(shown, "job") : fmtNumber(shown) + " of " + plural(a.usOk, "job");
+    ui.viewAll.setAttribute("aria-pressed", feed.newOnly ? "false" : "true");
+    ui.viewNew.setAttribute("aria-pressed", feed.newOnly ? "true" : "false");
+    ui.newBadge.textContent = fmtNumber(a.newCount);
+    ui.seen.hidden = feed.badge <= 0;
+  }
+
+  function updatePill(n) {
+    if (n <= 0) {
+      if (ui.pill) { ui.pill.remove(); ui.pill = null; }
+      return;
+    }
+    const text = plural(n, "new job");
+    if (!ui.pill) {
+      ui.pill = el("button", { type: "button", class: "new-pill", onclick: showHeld }, icon("arrow-up"), el("span", { class: "new-pill__text" }));
+      ui.pillHost.append(ui.pill);
+    }
+    ui.pill.querySelector(".new-pill__text").textContent = text;
+  }
+
+  function releaseHeld(animate) {
+    if (!feed.held.size) return;
+    for (const k of feed.held) if (animate) addFresh(k);
+    feed.held.clear();
+  }
+
+  function showHeld() {
+    releaseHeld(true);
+    render();
+    window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+  }
+
+  function onScroll() {
+    if (feed.held.size && window.scrollY <= TOP_PX / 2) {
+      releaseHeld(true);
+      scheduleRender();
+    }
+  }
+
+  function setNewOnly(on) {
+    feed.newOnly = !!on;
+    feed.shown = PAGE_SIZE;
+    render();
+  }
+
+  async function markAllSeen() {
+    if (feed.marking) return;
+    feed.marking = true;
+    try {
+      feed.visitSince = await J.visit.markAllSeen();
+      feed.newOnly = false;
+      feed.badge = -1;
+      render();
+      J.toast("All jobs marked as seen.", { kind: "good" });
+    } catch (e) {
+      J.toast("Could not mark jobs as seen: " + J.errorText(e), { kind: "problem" });
+    } finally {
+      feed.marking = false;
+    }
+  }
+
+  // ================================================================================================ rail
+
+  function tickItem(opts) {
+    const input = el("input", { type: "checkbox" });
+    input.addEventListener("change", () => opts.onToggle(input.checked));
+    const count = el("span", { class: "tick__count", text: "0" });
+    const label = el("label", { class: "tick" }, input,
+      opts.role ? el("span", { class: "role-dot", dataset: { role: opts.role }, "aria-hidden": "true" }) : null,
+      el("span", { class: "tick__name", text: opts.label }), count);
+    return {
+      el: label,
+      set(n, checked) {
+        count.textContent = fmtNumber(n);
+        label.classList.toggle("is-zero", n === 0);
+        label.classList.toggle("is-on", checked);
+        input.checked = checked;
+      },
+    };
+  }
+
+  function section(title, ...kids) {
+    const dot = el("span", { class: "rail-sec__dot", hidden: true, "aria-hidden": "true" });
+    const sr = el("span", { class: "sr-only" });
+    const root = el("section", { class: "rail-sec" },
+      el("h2", { class: "rail-sec__title" }, title, dot, sr),
+      el("div", { role: "group", "aria-label": title }, ...kids));
+    return { el: root, set(on) { dot.hidden = !on; sr.textContent = on ? " (filter on)" : ""; } };
+  }
+
+  function checkLine(id, text, checked, onChange) {
+    const input = el("input", { type: "checkbox", id });
+    input.checked = checked;
+    input.addEventListener("change", () => onChange(input.checked));
+    return { input, el: el("label", { class: "check check--block" }, input, el("span", { text })) };
+  }
+
+  function buildTypeSeg(extras) {
+    const options = [{ value: "", label: "Any" },
+      ...TYPE_MAIN.map((v) => ({ value: v, label: J.employmentName(v) })),
+      ...extras.map((v) => ({ value: v, label: J.employmentName(v) })),
+      { value: "not_stated", label: "Not stated" }];
+    ui.segType = J.segmented({
+      label: "Job type", options, value: F.jobtype, wrap: true, class: "seg--rail",
+      onChange: (v) => { F.jobtype = v; onFiltersChanged(); },
+    });
+    clear(ui.typeHost).append(ui.segType.el);
+  }
+
+  function buildRail() {
+    const body = $id("rail-body");
+
+    ui.search = el("input", {
+      id: "f-search", type: "search", autocomplete: "off", placeholder: "Search titles, companies, places",
+      "aria-label": "Search titles, companies, places", "aria-keyshortcuts": "/",
+    });
+    ui.search.addEventListener("input", () => { F.search = ui.search.value; onFiltersChanged(); });
+    const searchBox = el("label", { class: "search rail__search" }, icon("search"), ui.search);
+
+    // role
+    const roleBox = el("div", { class: "tick-list" });
+    for (const role of ROLES) {
+      const item = tickItem({
+        label: J.roleName(role), role,
+        onToggle: (on) => { if (on) F.role.add(role); else F.role.delete(role); onFiltersChanged(); },
+      });
+      rail.roleItems.set(role, item);
+      roleBox.append(item.el);
+    }
+    rail.sections.role = section("Role", roleBox);
+
+    // group
+    ui.groupBox = el("div", { class: "tick-list" });
+    rail.sections.group = section("Group", ui.groupBox);
+
+    // company
+    ui.coSearch = el("input", { type: "search", autocomplete: "off", placeholder: "Find a company", "aria-label": "Find a company" });
+    ui.coSearch.addEventListener("input", () => { feed.coQuery = ui.coSearch.value; feed.coLimit = CO_STEP; scheduleRender(); });
+    ui.coList = el("div", { class: "co-list" });
+    rail.sections.company = section("Company", el("label", { class: "search" }, icon("search"), ui.coSearch), ui.coList);
+
+    // arrangement and job type
+    ui.segWork = J.segmented({
+      label: "Arrangement", wrap: true, class: "seg--rail", value: F.workplace,
+      options: [{ value: "", label: "Any" }, { value: "remote", label: "Remote" }, { value: "hybrid", label: "Hybrid" },
+        { value: "onsite", label: "On-site" }, { value: "not_stated", label: "Not stated" }],
+      onChange: (v) => { F.workplace = v; onFiltersChanged(); },
+    });
+    rail.sections.workplace = section("Arrangement", ui.segWork.el);
+    ui.typeHost = el("div", { class: "rail__seg" });
+    rail.sections.jobtype = section("Job type", ui.typeHost);
+    buildTypeSeg([]);
+
+    // experience
+    const numInput = (id, label, key) => {
+      const n = el("input", { id, type: "number", min: "0", max: "40", inputmode: "numeric", "aria-label": label });
+      n.addEventListener("input", () => { F[key] = n.value; onFiltersChanged(); });
+      return n;
+    };
+    ui.expMin = numInput("f-expmin", "Years asked for, from", "expmin");
+    ui.expMax = numInput("f-expmax", "Years asked for, to", "expmax");
+    const unstated = checkLine("f-expunstated", "Include jobs that do not state it", true, (on) => { F.expunstated = on; onFiltersChanged(); });
+    ui.expUnstated = unstated.input;
+    rail.sections.exp = section("Experience",
+      el("div", { class: "exp-row" }, el("span", { text: "From" }), ui.expMin, el("span", { text: "to" }), ui.expMax, el("span", { text: "years" })),
+      unstated.el);
+
+    // visa and flags
+    const noSp = checkLine("f-nosponsor", "Hide jobs that offer no visa sponsorship", false, (on) => { F.nosponsor = on; onFiltersChanged(); });
+    const us = checkLine("f-us", "Show jobs flagged US persons only", false, (on) => { F.us = on; onFiltersChanged(); });
+    ui.noSponsor = noSp.input;
+    ui.showUs = us.input;
+    rail.sections.visa = section("Visa and flags", noSp.el, us.el);
+
+    ui.reset = el("button", { type: "button", class: "btn btn--sm", id: "b-reset", onclick: resetFilters }, icon("undo"), "Reset filters");
+    ui.reset.disabled = true;
+
+    const keys = el("p", { class: "rail__keys muted-2" },
+      el("span", { class: "kbd", text: "/" }), " search  ", el("span", { class: "kbd", text: "j" }), el("span", { class: "kbd", text: "k" }), " move  ",
+      el("span", { class: "kbd", text: "Enter" }), " open  ", el("span", { class: "kbd", text: "d" }), " details  ", el("span", { class: "kbd", text: "n" }), " new only");
+
+    body.append(searchBox, rail.sections.role.el, rail.sections.group.el, rail.sections.company.el, rail.sections.workplace.el,
+      rail.sections.jobtype.el, rail.sections.exp.el, rail.sections.visa.el,
+      el("div", { class: "rail__foot" }, ui.reset), keys);
+
+    $id("rail-done").addEventListener("click", () => setRailOpen(false, true));
+  }
+
+  /** Puts F into every rail control (after restoring saved filters or a reset). */
+  function syncRailFromState() {
+    ui.search.value = F.search;
+    ui.expMin.value = F.expmin;
+    ui.expMax.value = F.expmax;
+    ui.expUnstated.checked = F.expunstated;
+    ui.noSponsor.checked = F.nosponsor;
+    ui.showUs.checked = F.us;
+    ui.segWork.set(F.workplace);
+    ui.segType.set(F.jobtype);
+    ui.coSearch.value = feed.coQuery;
+  }
+
+  function resetFilters() {
+    resetFilterState();
+    feed.coQuery = "";
+    feed.coLimit = CO_STEP;
+    syncRailFromState();
+    onFiltersChanged();
+  }
+
+  function activeFacets() {
+    const roles = F.role.size > 0 && !ROLES.every((r) => F.role.has(r));
+    return {
+      search: F.search.trim() !== "",
+      role: roles, group: F.group.size > 0, company: F.company !== "", workplace: F.workplace !== "",
+      jobtype: F.jobtype !== "", exp: F.expmin !== "" || F.expmax !== "" || F.expunstated === false,
+      visa: F.nosponsor || F.us,
+    };
+  }
+
+  function updateGroupList(a) {
+    const extra = [...new Set([...a.groups, ...F.group])].filter((g) => !GROUP_ORDER.includes(g)).sort();
+    const present = GROUP_ORDER.filter((g) => a.groups.has(g) || F.group.has(g)).concat(extra);
+    const sig = present.join("|");
+    if (sig !== feed.groupSig) {
+      feed.groupSig = sig;
+      rail.groupItems.clear();
+      clear(ui.groupBox);
+      if (!present.length) ui.groupBox.append(el("p", { class: "rail__none muted-2", text: "No groups yet." }));
+      for (const g of present) {
+        const item = tickItem({
+          label: J.groupName(g),
+          onToggle: (on) => { if (on) F.group.add(g); else F.group.delete(g); onFiltersChanged(); },
+        });
+        rail.groupItems.set(g, item);
+        ui.groupBox.append(item.el);
+      }
+    }
+    for (const [g, item] of rail.groupItems) item.set(a.counts.group.get(g) || 0, F.group.has(g));
+  }
+
+  function updateCompanyList(a) {
+    const q = feed.coQuery.trim().toLowerCase();
+    const entry = (id) => ({ id, name: a.companies.get(id) || feed.companyNames.get(id) || "Company " + id, n: a.counts.company.get(id) || 0 });
+    let items = [...a.companies.keys()].map(entry);
+    items.sort((x, y) => (y.n - x.n) || x.name.localeCompare(y.name));
+    if (q) items = items.filter((x) => x.name.toLowerCase().includes(q));
+    const others = items.filter((x) => x.id !== F.company);
+    const visible = others.slice(0, feed.coLimit);
+    if (F.company) visible.unshift(entry(F.company));
+
+    const ae = document.activeElement;
+    const focusId = ae && ui.coList.contains(ae) && ae.dataset ? ae.dataset.id : null;
+    const list = clear(ui.coList);
+    if (!visible.length) {
+      list.append(el("p", { class: "rail__none muted-2", text: q ? "No company matches." : "No companies yet." }));
+    }
+    for (const it of visible) {
+      list.append(el("button", {
+        type: "button", class: ["co-item", it.n === 0 && "is-zero"], "aria-pressed": it.id === F.company ? "true" : "false",
+        dataset: { id: it.id }, onclick: () => { F.company = F.company === it.id ? "" : it.id; onFiltersChanged(); },
+      }, el("span", { class: "co-item__name", text: it.name }), el("span", { class: "tick__count", text: fmtNumber(it.n) })));
+    }
+    if (others.length > feed.coLimit) {
+      list.append(el("button", {
+        type: "button", class: "link-btn co-more", dataset: { id: "more" },
+        text: "Show " + Math.min(CO_STEP, others.length - feed.coLimit) + " more",
+        onclick: () => { feed.coLimit += CO_STEP; scheduleRender(); },
+      }));
+    }
+    if (focusId) {
+      const t = Array.from(list.children).find((n) => n.dataset && n.dataset.id === focusId);
+      if (t && document.activeElement !== t) t.focus({ preventScroll: true });
+    }
+  }
+
+  function updateRail(a) {
+    for (const [role, item] of rail.roleItems) item.set(a.counts.role.get(role) || 0, F.role.has(role));
+    updateGroupList(a);
+    updateCompanyList(a);
+
+    const extras = [...TYPE_EXTRA.filter((t) => a.types.has(t)),
+      ...[...a.types].filter((t) => !TYPE_MAIN.includes(t) && !TYPE_EXTRA.includes(t)).sort()];
+    const sig = extras.join("|");
+    if (sig !== feed.typeSig) {
+      feed.typeSig = sig;
+      const hadFocus = ui.typeHost.contains(document.activeElement);
+      buildTypeSeg(extras);
+      const stop = hadFocus ? ui.segType.el.querySelector('[tabindex="0"]') : null;
+      if (stop) stop.focus({ preventScroll: true });
+    }
+
+    const act = activeFacets();
+    rail.sections.role.set(act.role);
+    rail.sections.group.set(act.group);
+    rail.sections.company.set(act.company);
+    rail.sections.workplace.set(act.workplace);
+    rail.sections.jobtype.set(act.jobtype);
+    rail.sections.exp.set(act.exp);
+    rail.sections.visa.set(act.visa);
+    const n = Object.values(act).filter(Boolean).length;
+    ui.reset.disabled = n === 0;
+    ui.filtersCount.textContent = String(n);
+    ui.filtersCount.hidden = n === 0;
+    ui.filtersSr.textContent = n ? " (" + n + " on)" : "";
+  }
+
+  function setRailOpen(open, returnFocus) {
+    feed.railOpen = open;
+    $id("rail").classList.toggle("is-open", open);
+    ui.filtersBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) ui.search.focus();
+    else if (returnFocus) ui.filtersBtn.focus();
+  }
+
+  // ================================================================================================ toolbar
+
+  function buildBar() {
+    const bar = $id("results-bar");
+    ui.count = el("span", { class: "results__count", "aria-live": "polite", "aria-atomic": "true", text: "" });
+    ui.newBadge = el("span", { class: "badge", text: "0" });
+    ui.viewAll = el("button", { type: "button", class: "seg__btn", "aria-pressed": "true", onclick: () => setNewOnly(false) }, "All");
+    ui.viewNew = el("button", { type: "button", class: "seg__btn", "aria-pressed": "false", "aria-keyshortcuts": "n", onclick: () => setNewOnly(true) }, "New ", ui.newBadge);
+    const view = el("div", { class: "seg", role: "group", "aria-label": "Show" }, ui.viewAll, ui.viewNew);
+    ui.seen = el("button", { type: "button", class: "btn btn--sm btn--quiet", hidden: true, onclick: markAllSeen }, icon("check"), "Mark all seen");
+    ui.filtersCount = el("span", { class: "badge", hidden: true, "aria-hidden": "true", text: "0" });
+    ui.filtersSr = el("span", { class: "sr-only" });
+    ui.filtersBtn = el("button", {
+      type: "button", class: "btn btn--sm results__filters", "aria-controls": "rail", "aria-expanded": "false",
+      onclick: () => setRailOpen(!feed.railOpen, false),
+    }, icon("filter"), "Filters", ui.filtersSr, ui.filtersCount);
+    bar.append(ui.filtersBtn, ui.count, view, ui.seen, el("span", { class: "grow" }), J.densitySwitch());
+  }
+
+  // ================================================================================================ keyboard
+
+  function renderedKeys() {
+    return Array.from(ui.list.querySelectorAll(".job-row")).map((n) => n.dataset.key);
+  }
+
+  function setCursor(key, opts) {
+    const o = opts || {};
+    if (feed.cursor === key && !o.focus && !o.scroll) return;
+    const prev = feed.cursor && nodes.get("r:" + feed.cursor);
+    if (prev) prev.classList.remove("is-cursor");
+    feed.cursor = key || null;
+    const node = key ? nodes.get("r:" + key) : null;
+    if (!node) return;
+    node.classList.add("is-cursor");
+    if (o.focus && document.activeElement !== node) node.focus({ preventScroll: true });
+    if (o.scroll) node.scrollIntoView({ block: "nearest" });
+  }
+
+  function moveCursor(delta) {
+    let keys = renderedKeys();
+    if (!keys.length) return;
+    let i = feed.cursor ? keys.indexOf(feed.cursor) : -1;
+    if (i === -1) i = 0;
+    else if (i + delta >= keys.length) {
+      const a = feed.lastA;
+      if (a && a.matched.length > feed.shown) {
+        feed.shown += PAGE_SIZE;
+        render();
+        keys = renderedKeys();
+      }
+      i = Math.min(i + delta, keys.length - 1);
+    } else i = Math.max(0, i + delta);
+    setCursor(keys[i], { focus: true, scroll: true });
+  }
+
+  function openPosting(r) {
+    const u = safeUrl(r.url);
+    if (u) window.open(u, "_blank", "noopener,noreferrer");
+  }
+
+  function onKeydown(ev) {
+    if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const t = ev.target;
+    if (ev.key === "Escape") {
+      if (t === ui.search) {
+        ev.preventDefault();
+        if (ui.search.value) { ui.search.value = ""; F.search = ""; onFiltersChanged(); } else ui.search.blur();
+      } else if (t && t.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) {
+        t.blur();
+      } else if (feed.railOpen) {
+        setRailOpen(false, true);
+      } else if (F.search) {
+        ui.search.value = ""; F.search = ""; onFiltersChanged();
+      }
+      return;
+    }
+    if (J.isTyping(ev)) return;
+    const k = ev.key;
+    const inList = t === document.body || t === document.documentElement || (t && t.id === "page") || (t && t.closest && t.closest(".job-row"));
+    if (k === "/") {
+      ev.preventDefault();
+      if (!feed.railOpen && window.matchMedia("(max-width: 860px)").matches) setRailOpen(true, false);
+      ui.search.focus();
+      ui.search.select();
+    } else if (k === "n") {
+      setNewOnly(!feed.newOnly);
+    } else if ((k === "j" || k === "ArrowDown") && inList) {
+      ev.preventDefault();
+      moveCursor(1);
+    } else if ((k === "k" || k === "ArrowUp") && inList) {
+      ev.preventDefault();
+      moveCursor(-1);
+    } else if (k === "Enter" && inList && feed.cursor) {
+      if (t && t.closest && t.closest("a, button")) return;
+      const r = feed.rows.get(feed.cursor);
+      if (r) { ev.preventDefault(); openPosting(r); }
+    } else if (k === "d" && inList && feed.cursor) {
+      const r = feed.rows.get(feed.cursor);
+      if (r) { ev.preventDefault(); persistView(); window.location.href = "/job.html?id=" + encodeURIComponent(r.id); }
+    }
+  }
+
+  // ================================================================================================ remembering the view
+
+  function persistView() {
+    try {
+      window.sessionStorage.setItem(VIEW_KEY, JSON.stringify({
+        scrollY: Math.round(window.scrollY), shown: feed.shown, cursor: feed.cursor, newOnly: feed.newOnly,
+      }));
+    } catch (e) { /* storage blocked */ }
+  }
+
+  function persistOrder() {
+    const a = feed.lastA;
+    if (!a) return;
+    try {
+      window.sessionStorage.setItem(ORDER_KEY, JSON.stringify(a.matched.slice(0, 2000).map((r) => r.id)));
+    } catch (e) { /* storage blocked */ }
+  }
+  const persistOrderDebounced = J.debounce(persistOrder, 400);
+  function persistOrderSoon() { persistOrderDebounced(); }
+
+  function takeSavedView() {
+    let flag = null;
+    try { flag = window.sessionStorage.getItem(RESTORE_KEY); window.sessionStorage.removeItem(RESTORE_KEY); } catch (e) { return null; }
+    const nav = window.performance && performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+    if (flag !== "1" && !(nav && nav.type === "back_forward")) return null;
+    try {
+      const v = JSON.parse(window.sessionStorage.getItem(VIEW_KEY) || "null");
+      return v && typeof v === "object" ? v : null;
+    } catch (e) { return null; }
+  }
+
+  // ================================================================================================ start
+
+  let io = null;
+  let savedView = null;
+
+  function loadMore() {
+    const a = feed.lastA;
+    if (!a || a.matched.length <= feed.shown) return;
+    feed.shown += PAGE_SIZE;
+    render();
+  }
+
+  async function start() {
+    try {
+      const st = await J.visit.init();
+      feed.visitSince = st.visitSince;
+      await loadFeed();
+      restoreFilters(st.lastFilters);
+    } catch (e) {
+      showBootError(e);
+      return;
+    }
+    if (savedView) {
+      feed.newOnly = !!savedView.newOnly;
+      feed.shown = Math.min(Math.max(PAGE_SIZE, Number(savedView.shown) || 0), 5000);
+    }
+    feed.loaded = true;
+    syncRailFromState();
+    render();
+    if (savedView) {
+      const v = savedView;
+      savedView = null;
+      if (v.cursor && nodes.has("r:" + v.cursor)) setCursor(v.cursor, {});
+      window.scrollTo(0, Number(v.scrollY) || 0);
+      requestAnimationFrame(() => window.scrollTo(0, Number(v.scrollY) || 0));
+    }
+    clearTimeout(feed.pollTimer);
+    feed.pollTimer = setTimeout(pollFeed, POLL_MS);
+  }
+
+  function init() {
+    ui.list = $id("list");
+    ui.state = $id("state");
+    ui.head = $id("list-head");
+    ui.more = $id("more");
+    ui.moreBtn = $id("b-more");
+    ui.notice = $id("notice");
+    ui.pillHost = $id("new-pill-host");
+    ui.pill = null;
+    J.setTitle("Jobs");
+    buildBar();
+    buildRail();
+    showSkeleton();
+
+    ui.moreBtn.addEventListener("click", loadMore);
+    if ("IntersectionObserver" in window) {
+      io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadMore(); }, { rootMargin: "800px 0px" });
+      io.observe(ui.more);
+    }
+    ui.list.addEventListener("focusin", (ev) => {
+      const row = ev.target.closest && ev.target.closest(".job-row");
+      if (row) setCursor(row.dataset.key, {});
+    });
+    ui.list.addEventListener("click", (ev) => {
+      const row = ev.target.closest && ev.target.closest(".job-row");
+      if (row) setCursor(row.dataset.key, {});
+    });
+    document.addEventListener("keydown", onKeydown);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", () => { persistView(); persistOrder(); });
+    window.addEventListener("pageshow", (ev) => { if (ev.persisted && feed.loaded) pollFeed(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && feed.loaded) pollFeed(); });
+    J.visit.endOnPageHide();       // closing the tab ends the visit: the next visit's NEW mark starts from now
+    J.onMinute(scheduleRender);    // keeps "12m" and "Today" honest
+    J.onStatus(() => { if (feed.loaded && feed.panelShown) scheduleRender(); });
+
+    savedView = takeSavedView();
+    if (savedView && "scrollRestoration" in history) history.scrollRestoration = "manual";
+    return start();
+  }
+
+  J.ready(init);
+})();

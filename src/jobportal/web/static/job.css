@@ -1,0 +1,108 @@
+/* job.css: page specific rules for the job detail page (docs/UI_PLAN.md section 7).
+   Owned by the job page agent. Shared tokens and components come from style.css (see its header comment).
+   No inline styles from HTML or JS attributes: the CSP forbids them (element.style.x = ... from JS is fine). */
+
+/* ---------- top bar: back link, position, previous / next ---------- */
+.job-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-4);
+}
+.job-back { margin-left: calc(var(--s-3) * -1); }
+
+/* ---------- head ---------- */
+.job-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); min-width: 0; max-width: 100%; }
+.job-role {
+  display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-small); line-height: var(--lh-small);
+  font-weight: 600; letter-spacing: 0.02em;
+}
+.job-title {
+  font-size: var(--fs-display); line-height: var(--lh-display); font-weight: 600; letter-spacing: -0.01em;
+  overflow-wrap: anywhere; text-wrap: balance; max-width: 100%;
+}
+.job-company { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); color: var(--ink-2); }
+.job-company__name { font-size: var(--fs-h2); line-height: var(--lh-h2); font-weight: 600; color: var(--ink); }
+.job-sep { color: var(--ink-3); }
+.job-where { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); color: var(--ink-2); }
+.job-where .icon { color: var(--ink-3); }
+.job-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.job-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-2); }
+
+/* ---------- four fact cards ---------- */
+.job-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
+.fact-card {
+  display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding: var(--card-pad);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.fact-card__label { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 500; letter-spacing: 0.02em; color: var(--ink-3); }
+.fact-card__value { font-size: var(--fs-h1); line-height: var(--lh-h1); font-weight: 600; overflow-wrap: anywhere; }
+.fact-card__value--empty { color: var(--ink-3); font-weight: 500; }
+.fact-card__value--good { color: var(--good); }
+.fact-card__value--problem { color: var(--problem); }
+.fact-card__sub {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); min-height: var(--lh-meta);
+  font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2);
+}
+
+/* ---------- sections ---------- */
+.job-section { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.job-section:focus { outline: none; }
+.job-labels { margin-top: var(--s-1); }
+
+/* ---------- why you are seeing this ---------- */
+.why-list { list-style: none; margin: 0; padding: 0; }
+.why-item {
+  display: grid; grid-template-columns: 20px minmax(0, 24rem) minmax(0, 1fr); align-items: baseline;
+  gap: var(--s-1) var(--s-3); padding: var(--s-2) var(--card-pad); border-bottom: 1px solid var(--line);
+}
+.why-item:last-child { border-bottom: 0; }
+.why-item__icon { display: inline-grid; align-self: center; color: var(--ink-3); }
+.why-item__text { font-weight: 500; overflow-wrap: anywhere; }
+.why-item__detail { color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); overflow-wrap: anywhere; }
+.why-item--good .why-item__icon { color: var(--good); }
+.why-item--caution .why-item__icon { color: var(--caution); }
+.why-item--problem .why-item__icon { color: var(--problem); }
+.why-item--pending .why-item__icon { color: var(--action); }
+
+/* ---------- what the posting says ---------- */
+.says-item { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.says-item__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.says-item__label { font-weight: 600; }
+.says-item .quote { font-size: var(--fs-body); }
+
+/* ---------- locations ---------- */
+.loc-list { list-style: none; margin: 0; padding: 0; }
+.loc-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2) var(--card-pad);
+  border-bottom: 1px solid var(--line);
+}
+.loc-item:last-child { border-bottom: 0; }
+.loc-item__text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.loc-item__link { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-meta); }
+
+/* ---------- record (collapsed by default) ---------- */
+.job-record { padding: 0; }
+.job-record__summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-3) var(--card-pad);
+  cursor: pointer; list-style: none; border-radius: var(--r-card);
+}
+.job-record__summary::-webkit-details-marker { display: none; }
+.job-record__summary:hover { background: var(--sunken); }
+.job-record__summary:focus-visible { outline-offset: -2px; border-radius: var(--r-card); }
+.job-record__chev { color: var(--ink-3); transform: rotate(-90deg); transition: transform var(--t-med); }
+.job-record[open] .job-record__chev { transform: none; }
+.job-record__kv { padding: var(--s-2) var(--card-pad) var(--card-pad); border-top: 1px solid var(--line); padding-top: var(--s-3); }
+
+.job-keys { margin-top: var(--s-2); }
+
+/* ---------- narrower windows ---------- */
+@media (max-width: 1100px) {
+  .job-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .why-item { grid-template-columns: 20px minmax(0, 1fr); }
+  .why-item__detail { grid-column: 2; }
+  .job-title { font-size: var(--fs-h1); line-height: var(--lh-h1); }
+}
+@media (max-width: 520px) {
+  .job-facts { grid-template-columns: minmax(0, 1fr); }
+}

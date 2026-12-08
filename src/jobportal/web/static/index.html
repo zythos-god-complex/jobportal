@@ -3,35 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Jobs</title>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/feed.css">
 </head>
 <body data-page="feed">
-<header><nav><a href="/" id="nav-feed">Feed</a> <a href="/settings.html" id="nav-settings">Settings</a> <a href="/health.html" id="nav-health">Health</a></nav><span id="status" role="status"></span></header>
-<main>
-<form id="filters" autocomplete="off" onsubmit="return false">
-  <label>Role <select id="f-role"></select></label>
-  <label>Group <select id="f-group"></select></label>
-  <label>Company <select id="f-company"></select></label>
-  <label>Arrangement <select id="f-workplace"></select></label>
-  <label>Job type <select id="f-jobtype"></select></label>
-  <label>Min years from <input id="f-expmin" type="number" min="0" max="40" class="num"></label>
-  <label>to <input id="f-expmax" type="number" min="0" max="40" class="num"></label>
-  <label><input id="f-expunstated" type="checkbox" checked> include not stated</label>
-  <label><input id="f-nosponsor" type="checkbox"> hide no-sponsorship</label>
-  <label><input id="f-us" type="checkbox"> show US-person-flagged</label>
-  <label>Search <input id="f-search" type="search" size="24"></label>
-  <button id="b-reset" type="button">Reset</button>
-  <button id="b-seen" type="button">Mark all seen</button>
-</form>
-<p id="count" aria-live="polite"></p>
-<table id="feed">
-<thead><tr><th>Title</th><th>Company</th><th>Group</th><th>Location</th><th>Arrangement</th><th>Type</th><th>Experience</th><th>Sponsorship</th><th>First seen</th></tr></thead>
-<tbody></tbody>
-</table>
-<p><button id="b-more" type="button" hidden>Show more</button></p>
-<p id="empty" hidden>No jobs match.</p>
+<a class="skip-link" href="#page">Skip to content</a>
+<header class="app-header">
+  <div class="app-header__inner">
+    <a class="brand" href="/" aria-label="Jobs, home"><span class="brand__mark" aria-hidden="true"></span><span>Jobs</span></a>
+    <nav class="app-nav" aria-label="Main">
+      <a class="nav-link" id="nav-feed" href="/">Feed <span class="nav-badge" id="nav-new" hidden><span id="nav-new-n">0</span><span class="sr-only"> new jobs</span></span></a>
+      <a class="nav-link" id="nav-settings" href="/settings.html">Settings</a>
+      <a class="nav-link" id="nav-health" href="/health.html">Health <span class="nav-dot" id="nav-health-dot" data-level="" title="Health"></span><span class="sr-only" id="nav-health-dot-text"></span></a>
+    </nav>
+    <div class="header-tools">
+      <a class="pill" id="status-pill" href="/health.html" data-state="loading"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text" id="status-text">Checking status&hellip;</span></a>
+      <span class="sr-only" id="status-live" role="status" aria-live="polite"></span>
+      <div class="seg theme-switch" id="theme-switch" role="radiogroup" aria-label="Theme">
+        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="system" title="Match Windows"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"></use></svg><span class="sr-only">System</span></button>
+        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="light" title="Light"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"></use></svg><span class="sr-only">Light</span></button>
+        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="dark" title="Dark"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"></use></svg><span class="sr-only">Dark</span></button>
+      </div>
+    </div>
+  </div>
+</header>
+<main id="page" class="page page--wide feed-page" tabindex="-1">
+  <h1 class="sr-only">Jobs feed</h1>
+  <noscript><p class="page-sub">This page needs JavaScript.</p></noscript>
+  <div class="feed-layout">
+    <aside class="rail" id="rail" aria-label="Filters">
+      <div class="rail__head">
+        <h2 class="rail__title">Filters</h2>
+        <button type="button" class="btn btn--sm btn--primary" id="rail-done">Done</button>
+      </div>
+      <div class="rail__body" id="rail-body"></div>
+    </aside>
+    <section class="results" id="results" aria-label="Jobs">
+      <div class="results__bar" id="results-bar"></div>
+      <div class="results__notice" id="notice"></div>
+      <div class="list-card" id="list-card">
+        <div class="list-head" id="list-head" aria-hidden="true" hidden>
+          <span class="lh lh--gutter">Seen</span>
+          <span class="lh lh--main">Role, company, location</span>
+          <span class="lh">Arrangement</span>
+          <span class="lh">Type</span>
+          <span class="lh">Experience</span>
+          <span class="lh">Visa</span>
+          <span class="lh"></span>
+        </div>
+        <div class="feed-list" id="list" hidden></div>
+        <div id="state" aria-busy="true"></div>
+        <div class="more" id="more" hidden>
+          <button type="button" class="btn" id="b-more">Show more</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="new-pill-host" id="new-pill-host" role="status" aria-live="polite"></div>
 </main>
-<script src="/static/app.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/feed.js"></script>
 </body>
 </html>

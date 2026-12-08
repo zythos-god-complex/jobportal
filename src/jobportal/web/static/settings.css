@@ -1,0 +1,113 @@
+/* settings.css: page specific rules for the Settings page.
+   Owned by the settings page agent. Shared tokens and components come from style.css (see its header comment).
+   No inline styles from HTML or JS attributes: the CSP forbids them (element.style.x = ... from JS is fine). */
+
+/* ---------- layout: side index + sections ---------- */
+.settings-layout {
+  display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: var(--s-6); align-items: start;
+}
+.settings-index {
+  position: sticky; top: calc(var(--header-h) + var(--s-5)); align-self: start;
+}
+.settings-index__list {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line);
+}
+.settings-index a {
+  display: block; margin-left: -1px; padding: 6px var(--s-3); border-left: 2px solid transparent;
+  color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); text-decoration: none;
+}
+.settings-index a:hover { color: var(--ink); background: var(--sunken); }
+.settings-index a[aria-current="true"] { border-left-color: var(--action); color: var(--ink); font-weight: 600; }
+.settings-index--skeleton { display: flex; flex-direction: column; gap: var(--s-3); padding-top: var(--s-2); }
+
+.settings-main { display: flex; flex-direction: column; gap: var(--s-5); padding-bottom: 96px; min-width: 0; }
+.settings-section { display: flex; flex-direction: column; gap: var(--s-3); }
+.settings-section__intro { margin: 0; color: var(--ink-2); max-width: 70ch; }
+
+/* ---------- roles ---------- */
+.role-list { display: flex; flex-direction: column; }
+.role-block { padding: var(--s-4) 0; }
+.role-block:first-child { padding-top: var(--s-2); }
+.role-block + .role-block { border-top: 1px solid var(--line); }
+.role-block__head { display: flex; align-items: center; gap: var(--s-2); }
+.role-block__name { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); }
+.role-block__count { margin-left: auto; color: var(--ink-3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.role-block__conds { margin-top: var(--s-2); padding-left: 76px; }
+.role-block__conds p { margin: 0; }
+
+.phrase-group { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-1) var(--s-3); margin-top: var(--s-3); align-items: start; }
+.phrase-group__label { display: flex; flex-direction: column; padding-top: 6px; }
+.phrase-group__name { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--ink-2); }
+.phrase-group__hint { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--ink-3); font-weight: 400; }
+.phrase-group__body { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.phrase-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-width: 0; }
+.phrase-list.is-invalid { outline: 1px solid var(--problem); outline-offset: 4px; border-radius: var(--r-ctl); }
+.phrase-chip { display: inline-flex; max-width: 100%; }
+.phrase-chip .chip { min-height: 28px; }
+.phrase-chip .chip__text { padding-left: 2px; }
+.phrase-input { width: 13em; min-height: 28px; font-size: var(--fs-meta); }
+.phrase-group__body .field__hint, .phrase-group__body .field__error { margin: 0; }
+
+/* ---------- experience ---------- */
+.exp-range { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.exp-range input[type="number"] { width: 4.5em; }
+.mode-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.mode-fieldset__legend { padding: 0; margin-bottom: var(--s-2); font-weight: 600; font-size: var(--fs-meta); }
+.mode-list { display: flex; flex-direction: column; gap: var(--s-2); }
+.mode-list.is-invalid { outline: 1px solid var(--problem); outline-offset: 3px; border-radius: var(--r-ctl); }
+.mode {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3);
+  border: 1px solid var(--line); border-radius: var(--r-ctl); cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast);
+}
+.mode:hover { background: var(--sunken); }
+.mode.is-selected { background: var(--action-soft); border-color: var(--action); }
+.mode input { margin-top: 2px; }
+.mode__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mode__title { font-weight: 600; }
+.mode__desc { color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.mode__examples { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); margin-top: var(--s-2); }
+.exp-examples { display: flex; flex-direction: column; gap: var(--s-3); }
+.exp-examples.is-stale .mode__examples, .exp-examples.is-stale .exp-always { opacity: 0.55; }
+.exp-always { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.exp-always__label { color: var(--ink-2); font-size: var(--fs-meta); margin-right: var(--s-1); }
+
+/* ---------- job types ---------- */
+.type-chips .chip-toggle[aria-pressed="false"] .icon { display: none; }
+.type-chips .chip-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.type-chips.is-invalid { outline: 1px solid var(--problem); outline-offset: 4px; border-radius: var(--r-ctl); }
+
+/* ---------- visibility ---------- */
+.vis-row { display: flex; flex-direction: column; gap: var(--s-1); }
+.vis-row__desc { margin: 0; padding-left: 52px; }
+.locked-note {
+  display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r-ctl);
+  background: var(--sunken); color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta);
+}
+.locked-note .icon { margin-top: 1px; color: var(--ink-3); }
+.locked-note p { margin: 0; }
+.locked-note strong { color: var(--ink); }
+
+/* ---------- files ---------- */
+.file-list { display: flex; flex-direction: column; }
+.file-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; padding: var(--s-3) 0; }
+.file-row + .file-row { border-top: 1px solid var(--line); }
+.file-row:first-child { padding-top: 0; }
+.file-row__label { font-weight: 600; padding-top: 2px; }
+.file-row__main { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.file-row__path { font-size: var(--fs-meta); line-height: var(--lh-meta); overflow-wrap: anywhere; user-select: all; }
+.file-row__note { font-size: var(--fs-meta); color: var(--ink-2); }
+
+/* ---------- narrow windows ---------- */
+@media (max-width: 860px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+  .settings-index { position: sticky; top: var(--header-h); z-index: 5; background: var(--page); margin: 0 calc(var(--s-4) * -1); padding: 0 var(--s-4); }
+  .settings-index__list { flex-direction: row; overflow-x: auto; border-left: 0; border-bottom: 1px solid var(--line); }
+  .settings-index a { border-left: 0; border-bottom: 2px solid transparent; margin: 0 0 -1px; white-space: nowrap; }
+  .settings-index a[aria-current="true"] { border-bottom-color: var(--action); }
+  .phrase-group { grid-template-columns: minmax(0, 1fr); }
+  .phrase-group__label { flex-direction: row; gap: var(--s-2); padding-top: 0; }
+  .role-block__conds { padding-left: 0; }
+  .file-row { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+  .file-row:first-child { padding-top: 0; }
+}
