@@ -106,6 +106,23 @@ WHERE s.state = 'open' AND s.title_matched IS NULL AND s.posted_at IS NOT NULL
 ORDER BY s.posted_at DESC
 """
 
+# The same candidates as ids + titles, read in keyset pages (newest first, ties by company_id, job_id) so the
+# backfill can apply the local title screen before any cap. :after_posted NULL = first page; otherwise only rows
+# strictly after the cursor (:after_posted, :after_company, :after_job) in that order.
+BACKFILL_SCAN_SQL = """
+SELECT s.company_id, s.job_id, s.title, s.posted_at
+FROM seen_jobs s JOIN companies c ON c.id = s.company_id
+WHERE s.state = 'open' AND s.title_matched IS NULL AND s.posted_at IS NOT NULL
+  AND (s.posted_at >= :start OR (substr(s.posted_at, 12, 8) = '00:00:00' AND substr(s.posted_at, 1, 10) >= :day))
+  AND c.in_csv = 1 AND c.enabled = 1 AND c.state = 'live' AND c.status IN ('working', 'needs_review')
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.company_id = s.company_id AND j.job_id = s.job_id)
+  AND (:after_posted IS NULL OR s.posted_at < :after_posted
+       OR (s.posted_at = :after_posted AND (s.company_id > :after_company
+            OR (s.company_id = :after_company AND s.job_id > :after_job))))
+ORDER BY s.posted_at DESC, s.company_id, s.job_id
+LIMIT :limit
+"""
+
 # Same rule for one company (used while it is still baselining, when rescreen requests are not read).
 BACKFILL_COMPANY_SQL = """
 SELECT s.job_id

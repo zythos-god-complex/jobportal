@@ -903,6 +903,17 @@ class Repository:
                           {"start": ts(since.start_utc), "day": since.day.isoformat(), "limit": limit})
         return [(r["company_id"], r["job_id"]) for r in rows]
 
+    def backfill_scan(self, since: ShowSince, limit: int,
+                      after: tuple[str, int, str] | None = None) -> list[tuple[int, str, str, str]]:
+        """One keyset page of backfill candidates (same rule as backfill_candidates) as (company_id, job_id,
+        title, posted_at as stored), newest first. `after` is the (posted_at, company_id, job_id) of the last
+        row of the previous page; None starts from the newest."""
+        a_posted, a_company, a_job = after if after else (None, 0, "")
+        rows = self._rows(queries.BACKFILL_SCAN_SQL,
+                          {"start": ts(since.start_utc), "day": since.day.isoformat(), "limit": limit,
+                           "after_posted": a_posted, "after_company": a_company, "after_job": a_job})
+        return [(r["company_id"], r["job_id"], r["title"], r["posted_at"]) for r in rows]
+
     def backfill_company_ids(self, company_id: int, since: ShowSince, limit: int) -> set[str]:
         """Same rule for one company, whatever its state (a baselining company reads this directly)."""
         rows = self._rows(queries.BACKFILL_COMPANY_SQL, {"company_id": company_id, "start": ts(since.start_utc),

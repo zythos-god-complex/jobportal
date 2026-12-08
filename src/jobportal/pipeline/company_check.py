@@ -39,6 +39,7 @@ from jobportal.models import (
 from jobportal.pipeline.decision import Decision, decide
 from jobportal.pipeline.grouping import group_key
 from jobportal.pipeline.settings_model import FilterSettings
+from jobportal.pipeline.titles import match_role
 from jobportal.store import CompanyRow, JobUpsert, Repository
 from jobportal.store.db import parse_ts, ts
 
@@ -52,8 +53,10 @@ RESCREEN_KEY = "rescreen_pending"
 BACKFILL_QUEUED_KEY = "backfill_queued"      # {company_id: {job_id: queued_at}} of rescreen_pending ids put there by the backfill
 BACKFILL_GAVE_UP_KEY = "backfill_gave_up"    # {company_id: {job_id: when}} backfill ids a listing never reached; not queued again
 BACKFILL_MAX_AGE = timedelta(hours=24)       # a backfill request still pending after this is given up
-BACKFILL_MAX_QUEUE = 600                     # most backfill ids pending at once
-BACKFILL_PER_CYCLE = 200     # show_posted_since: seen ids queued for screening at the start of each cycle
+BACKFILL_MAX_QUEUE = 1200                    # most backfill ids pending at once
+BACKFILL_PER_CYCLE = 400     # show_posted_since: title-matching seen ids queued for screening at the start of each cycle
+BACKFILL_SCAN_PAGE = 2000    # rows read per candidate query (keyset pages)
+BACKFILL_SCAN_MAX = 20_000   # most candidates examined (title-screened) per cycle; the rest resumes next cycle
 BACKFILL_PER_COMPANY = 200   # ... and the most a baselining company screens from its own seen ids per check
 
 
@@ -228,7 +231,10 @@ def queue_backfill(repo: Repository, now: datetime, limit: int = BACKFILL_PER_CY
 def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
     """show_posted_since, retroactive part. Run once per cycle start: find open seen jobs of live companies
     whose own posted date is on or after the cutoff and that were never screened (they were recorded silently by
-    an earlier baseline), and queue at most `limit` of them that are not queued yet as rescreen requests. The
+    an earlier baseline). They are read in keyset pages (newest first, at most BACKFILL_SCAN_MAX examined per
+    cycle) and title-screened locally with match_role under the current filter settings BEFORE any cap: titles
+    matching no role are marked screened at once (title_matched 0, stage "title"; no network), and at most `limit`
+    title-matching ones not queued yet are queued as rescreen requests. The
     company's next check then lists it afresh (no 304 shortcut while requests are pending) and screens the
     ids it still lists through the normal path; the ids it no longer lists are dropped (closed) there.
 
@@ -272,28 +278,46 @@ def _queue_backfill(repo: Repository, now: datetime, limit: int) -> int:
     if since is None:
         gave_up = {}
 
-    count = 0
+    count = examined = filtered = 0
     if since is not None:
         queued = {(int(cid), j) for cid, ids in rescreen.items() for j in ids}
         skip = queued | {(int(cid), j) for cid, ids in gave_up.items() for j in ids}
         room = min(limit, BACKFILL_MAX_QUEUE - sum(len(v) for v in tracked.values()))
-        if room > 0:
-            # Over-read by the skipped ids: queued ones come first when they are the newest postings.
-            for company_id, job_id in repo.backfill_candidates(since, room + len(skip)):
+        settings = repo.get_filter_settings()      # read now: role lists may have been edited since the last cycle
+        non_matching: dict[int, list[tuple[str, bool, str]]] = {}
+        after: tuple[str, int, str] | None = None
+        read_cap = BACKFILL_SCAN_MAX + len(skip)   # skipped (already queued / given up) rows do not use the budget
+        read = 0
+        while examined < BACKFILL_SCAN_MAX and read < read_cap:
+            page = repo.backfill_scan(since, min(BACKFILL_SCAN_PAGE, read_cap - read), after)
+            if not page:
+                break
+            read += len(page)
+            after = (page[-1][3], page[-1][0], page[-1][1])
+            for company_id, job_id, title, _posted in page:
                 if (company_id, job_id) in skip:
                     continue
-                rescreen.setdefault(str(company_id), []).append(job_id)
-                tracked.setdefault(str(company_id), {})[job_id] = ts(now)
-                count += 1
-                if count >= room:
-                    break
+                examined += 1
+                if match_role(title, settings) is None:
+                    # No role in the title: screened right here (no network, no details). Never selected again;
+                    # a later role-keyword change re-screens it like any other unmatched title.
+                    non_matching.setdefault(company_id, []).append((job_id, False, "title"))
+                    filtered += 1
+                elif count < room:
+                    rescreen.setdefault(str(company_id), []).append(job_id)
+                    tracked.setdefault(str(company_id), {})[job_id] = ts(now)
+                    count += 1
+            if len(page) < BACKFILL_SCAN_PAGE:
+                break
+        for company_id, rows in non_matching.items():
+            repo.mark_screened(company_id, rows)
+        log.info("backfill: %d candidates examined, %d filtered out by title, %d queued for screening (posted since %s)",
+                 examined, filtered, count, since.day)
 
     if (rescreen, tracked, gave_up) != old_state:
         repo.set_setting(RESCREEN_KEY, rescreen, now)
         repo.set_setting(BACKFILL_QUEUED_KEY, tracked, now)
         repo.set_setting(BACKFILL_GAVE_UP_KEY, gave_up, now)
-    if count:
-        log.info("backfill: %d seen jobs posted since %s queued for screening", count, since.day if since else "-")
     return count
 
 
