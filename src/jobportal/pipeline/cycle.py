@@ -26,7 +26,7 @@ import time
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from jobportal.config import AppConfig, active_show_since
@@ -116,6 +116,7 @@ class AppRuntime:
     def create(cls, config: AppConfig) -> AppRuntime:
         repo = Repository(Database(config.db_path))
         repo.show_posted_since = config.show_posted_since
+        repo.first_look_window = timedelta(days=config.first_look_days)
         fetcher = PoliteFetcher(config.user_agent, max_concurrency=config.max_concurrency)
         queue, worker = build_ai(config, repo, fetcher)
         # Titles the AI (or the owner) already sorted keep matching even while no AI key is set.
@@ -229,7 +230,10 @@ SHARED_API_HOSTS = {"greenhouse": "boards-api.greenhouse.io", "ashby": "api.ashb
 LANE_BUDGET_S = 480.0      # the most of one cycle (15 min) that list requests may book on one shared host
 EXTRA_GROUP = "community"  # boards known only from the public directories: they share what the others leave
 OWN_HOST_STEP_S = 0.5      # companies on hosts of their own enter the queue two a second
-LANE_QUEUE_S = 20.0        # at most this much waiting is queued on one shared host at a time
+# At most this much waiting (at the host's normal pace) is queued on one shared host at a time. Kept well under the
+# limiter's 45 s limit: the pace doubles for an hour after a "too many requests" answer, and a slow answer (a
+# first, full download) holds the host's lane while the checks behind it wait for it.
+LANE_QUEUE_S = 10.0
 
 
 def _pace(host: str) -> float:
@@ -445,7 +449,8 @@ def apply_settings_change(repo: Repository, new_settings: FilterSettings,
         for job in repo.open_jobs():
             out.rechecked += 1
             decision = decide(job.to_listing(), job.facts, new_settings,
-                              effective_baseline(job.company_baseline_at, job.posted_at, repo.show_posted_since))
+                              effective_baseline(job.company_baseline_at, job.posted_at, repo.show_posted_since,
+                                                 repo.first_look_window))
             if _same_decision(job, decision):
                 continue
             repo.set_job_decision(job.id, decision, now)

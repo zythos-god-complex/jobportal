@@ -50,6 +50,8 @@ def posted_on_or_after(posted_at: datetime | None, since: ShowSince | None) -> b
 
 
 SHOW_SINCE_GRACE_DAYS = 2    # the cutoff stops working this many days after its day (it is a one-time thing)
+DEFAULT_FIRST_LOOK_DAYS = 2  # app.yaml first_look_days
+MAX_FIRST_LOOK_DAYS = 14     # a larger window would turn a first look into a flood
 
 
 def active_show_since(since: ShowSince | None, today: date | None = None) -> ShowSince | None:
@@ -107,6 +109,9 @@ class AppConfig:
     # Most tokens a day the AI may spend on sorting job titles (the rest of the free allowance is for reading
     # descriptions). 0 = no cap.
     title_ai_tokens_per_day: int = 150_000
+    # A company's first look: postings whose own date is at most this many days older than that first look
+    # count as new (README: "A new company's recent postings"). 0 = off, everything found then is silent.
+    first_look_days: int = DEFAULT_FIRST_LOOK_DAYS
 
     @property
     def cycle_interval_s(self) -> float:
@@ -174,5 +179,6 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
         grace_s=float(data.get("grace_s", DEFAULT_GRACE_S)),
         env=load_env(root, environ),
         show_posted_since=active_show_since(_show_since(data.get("show_posted_since"))),
-        title_ai_tokens_per_day=max(_int(data, "title_ai_tokens_per_day", 150_000), 0),
+        title_ai_tokens_per_day=_int(data, "title_ai_tokens_per_day", 150_000, 0),
+        first_look_days=min(_int(data, "first_look_days", DEFAULT_FIRST_LOOK_DAYS, 0), MAX_FIRST_LOOK_DAYS),
     )

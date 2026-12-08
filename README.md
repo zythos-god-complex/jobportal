@@ -35,7 +35,7 @@ If the file cannot be read, the last good list stays in force and Health shows w
 ### The "Board directory" companies (group `community`)
 Besides your own lists (Fortune 500, S&P 500, unicorns, Cloud 100, AI 50, Fast 500, the VC portfolios), the file holds a few thousand companies taken from public directories of Greenhouse, Ashby and Lever job boards. Their board id is known directly, so they work without any detection. Where they come from, how they were chosen and what was left out (staffing firms, job aggregators, demo boards): `data_src\README_boards.md`. Directory data: StoreSignal, "ATS job boards directory" (github.com/storesignalhq/ats-job-boards, CC BY 4.0) and gilmetdinov/ats-job-boards (MIT).
 - **How often they are checked.** Greenhouse, Ashby and Lever each serve all their companies from one address, and the app asks each address at a fixed gentle pace (and only for about half of every 15 minutes, to stay a polite guest). Your own lists always come first and are checked every 15 minutes. The directory companies come after them and **take turns**: boards with 80 or more open jobs come round every cycle or two, boards with fewer than 20 about once an hour on Greenhouse and about every hour and a half on Ashby. Health shows a note such as "taking turns: 900 boards on api.ashbyhq.com wait for a later cycle"; that is normal, not an error.
-- **First hours after adding them.** Each new company is read once silently (the baseline), several hundred per cycle, so the whole directory needs an hour or two before every board is live. Postings dated today still show up, as long as `show_posted_since` in `config\app.yaml` is set to today (see below).
+- **First hours after adding them.** Each new company is read once (the first look), several hundred per cycle, so the whole directory needs an hour or two before every board is live. What it already had is recorded silently, except its postings from the last 2 days, which show up as they are read (see "A new company's recent postings" below).
 - **Do not run `tools\build_registry.py` while the app is running.** Both talk to the same three addresses; together they go over Greenhouse's limit (it answers "too many requests"), and the app then halves its pace there for an hour. Stop the app first.
 - **Too many jobs from them?** In the feed, tick the lists you want to see (every list except "Board directory", for example). To stop watching one company, set its `enabled` to `no`.
 - **A company name looks odd** ("Lyrahealth"). Ashby and Lever do not publish the company name, so it is built from the board id. Rename it in the `name` column if you like.
@@ -50,6 +50,13 @@ Normally the app shows only postings that are **new since it first looked** at a
 - **Turn it off:** set `show_posted_since: ""` (blank) and restart the same way. Postings already shown stay shown (they are marked as backfilled and are not hidden again as "old"); postings still waiting in the queue are dropped.
 - **Undated sources are excluded:** a company whose job list gives no posted date cannot be backfilled; its old postings stay hidden. Sources that give only a day count the whole day.
 - It works through the backlog in batches (up to 200 postings per 15-minute cycle), so a large first pass takes a few cycles to appear.
+
+## A new company's recent postings
+When the app looks at a company for the first time (a row you added, or the board directory), everything already on its job board is recorded silently, so old postings do not flood the feed. One exception: postings whose **own posted date** is no more than **2 days** older than that first look count as new and go through your filters like any other new job. A company you add today shows what it posted yesterday and today, instead of nothing.
+- **Change the number of days:** `first_look_days` in `config\app.yaml` (0 = off, at most 14), then **stop.bat** and **start.bat**.
+- It is about a company's first look. Companies that are already live keep what was recorded then; nothing old is brought back.
+- Sources that give no posted date cannot use it; their first look stays silent.
+- It is separate from `show_posted_since` above, which is a one-time date for every company. Either one is enough for a posting to show.
 
 ## Titles the AI sorts
 Your phrase lists (Settings, Roles) are the fast first step. A new job whose title matches none of them is sent to the AI,

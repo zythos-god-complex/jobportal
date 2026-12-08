@@ -349,6 +349,7 @@ If the measured cycle does not fit well inside 15 minutes, I report the real tim
 - **Baselining.** Every job seen is recorded as already seen and none is shown. A company goes live only after one complete, error-free listing. A partial listing keeps it in baselining.
 - **Live.** A job ID not in the seen set is new. If the posting carries its own date and that date is before the company's baseline time, it is recorded as old and not shown.
 - **Companies added later** go through the same silent baseline.
+- **First-look window (added later, `first_look_days`, default 2).** During a company's first look, and afterwards, a posting whose own date is no more than 2 days older than that first look counts as new instead of old. It is screened like any new job and marked so that no later re-check hides it as old. Postings without a date stay silent. This reuses the path of the one-time `show_posted_since` setting.
 - **Surge guard.** For sources with no posted dates, if a live company suddenly shows more new jobs than 25 or 40% of its known open jobs (whichever is larger), the batch is held, the company is marked needs review, and nothing floods your feed. This catches a company switching ATS or renumbering its jobs.
 
 **Closing jobs.**

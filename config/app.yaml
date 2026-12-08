@@ -14,6 +14,13 @@ closed_job_retention_days: 45
 # Changes need stop.bat, then start.bat.
 show_posted_since: "2026-12-08"
 
+# A new company's recent postings. When the app looks at a company for the first time, everything already on its
+# job board is recorded silently, EXCEPT postings whose OWN posted date is at most this many days older than that
+# first look: those count as new and go through your filters like any other new job. 2 = the last two days.
+# 0 = off (a first look shows nothing). Largest value 14. Sources that give no posted date are not affected.
+# Changes need stop.bat, then start.bat.
+first_look_days: 2
+
 # AI title sorting. A new job whose title matches none of your phrases (Settings, Roles) is sorted by the AI once,
 # in batches, and the answer is remembered (Settings, AI titles). This is the most tokens a day the AI may spend
 # on titles; the rest of the free allowance stays for reading descriptions. 0 = no cap. Needs a restart.

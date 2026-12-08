@@ -29,6 +29,7 @@ from jobportal.pipeline.company_check import (
     CheckOutcome,
     adapter_for,
     assign_ai_state,
+    aware,
     check_company,
     effective_baseline,
     extract_job_facts,
@@ -291,12 +292,18 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
             continue
         refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
-        decision = decide(refined, facts, ctx.repo.get_filter_settings(),
-                          effective_baseline(job.company_baseline_at, refined.posted_at, ctx.repo.show_posted_since))
+        baseline = effective_baseline(job.company_baseline_at, refined.posted_at, ctx.repo.show_posted_since,
+                                      ctx.repo.first_look_window)
+        decision = decide(refined, facts, ctx.repo.get_filter_settings(), baseline)
         wants_ai = assign_ai_state(facts, decision, ctx.ai_enabled)
         keyed = replace(refined, description=text)
         upsert = JobUpsert.from_pipeline(company_id, refined, decision, group_key(company.name, keyed),
                                          adapter.family, facts, text)
+        if (baseline is None and job.company_baseline_at is not None and refined.posted_at is not None
+                and aware(refined.posted_at) < aware(job.company_baseline_at)):
+            # The details gave a date before the company's first look and an exemption applied (show_posted_since
+            # or the first-look window): mark the job so no later re-check hides it as "old".
+            upsert.backfilled = True
         now = utcnow()
         with ctx.repo.transaction():
             pk = ctx.repo.insert_or_update_job(upsert, now)

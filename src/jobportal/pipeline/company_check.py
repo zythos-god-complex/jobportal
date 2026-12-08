@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple, Protocol
 
 from jobportal.adapters import get_adapter
@@ -173,12 +173,48 @@ def assign_ai_state(facts: Facts, decision: Decision, ai_enabled: bool) -> bool:
     return wants
 
 
+def recent_at_first_look(posted_at: datetime | None, baseline_at: datetime | None,
+                         window: timedelta | None) -> bool:
+    """True when the posting's OWN date is no more than `window` older than its company's first look
+    (baseline_at), or later. Such a posting counts as new although it already existed when the app first read
+    the company (app.yaml: first_look_days). False without a date, a baseline or a window.
+
+    Same convention as posted_on_or_after: a date at exactly 00:00:00 UTC is a day-only date and is compared
+    by calendar day, so its whole day counts. Naive values are taken as UTC."""
+    if posted_at is None or baseline_at is None or not window or window <= timedelta(0):
+        return False
+    cutoff = (aware(baseline_at) - window).astimezone(timezone.utc)
+    posted = aware(posted_at).astimezone(timezone.utc)
+    if (posted.hour, posted.minute, posted.second, posted.microsecond) == (0, 0, 0, 0):
+        return posted.date() >= cutoff.date()
+    return posted >= cutoff
+
+
+def exemption_start(baseline_at: datetime | None, window: timedelta | None,
+                    since: ShowSince | None) -> tuple[datetime, date] | None:
+    """From when on a company's postings are exempt from the "found at the first look = old" rule: the earlier
+    of the show_posted_since cutoff and the start of the first-look window, as (moment in UTC, calendar day for
+    day-only dates). None when neither rule applies."""
+    starts: list[tuple[datetime, date]] = []
+    if since is not None:
+        starts.append((since.start_utc, since.day))
+    if baseline_at is not None and window and window > timedelta(0):
+        cutoff = (aware(baseline_at) - window).astimezone(timezone.utc)
+        starts.append((cutoff, cutoff.date()))
+    if not starts:
+        return None
+    return min(s[0] for s in starts), min(s[1] for s in starts)
+
+
 def effective_baseline(baseline_at: datetime | None, posted_at: datetime | None,
-                       since: ShowSince | None) -> datetime | None:
-    """The baseline to give decide(). A posting whose own date is on or after the show_posted_since cutoff is
-    exempt from the "posted before the company's baseline = old" rule (None = no baseline), everything else
-    keeps the company's baseline. With no cutoff this returns baseline_at unchanged."""
-    return None if posted_on_or_after(posted_at, since) else baseline_at
+                       since: ShowSince | None, window: timedelta | None = None) -> datetime | None:
+    """The baseline to give decide(). A posting is exempt from the "posted before the company's baseline = old"
+    rule (None = no baseline) when its own date is on or after the show_posted_since cutoff, or no more than
+    the first-look window older than the baseline. Everything else keeps the company's baseline. With no
+    cutoff and no window this returns baseline_at unchanged."""
+    if posted_on_or_after(posted_at, since) or recent_at_first_look(posted_at, baseline_at, window):
+        return None
+    return baseline_at
 
 
 # --------------------------------------------------------------------------- rescreen requests
@@ -370,7 +406,8 @@ class _CompanyCheck:
         self.baseline_at: datetime | None = None
         self.details_left = MAX_INLINE_DETAILS
         self.details_ok = True
-        self.backfill_ids: set[str] = set()   # screened through the show_posted_since backfill in this check
+        # Screened in this check although they predate the baseline (show_posted_since or the first-look window).
+        self.backfill_ids: set[str] = set()
         self.title_ids: set[str] = set()      # seen jobs whose title the AI sorted into a role (screen again)
         self.for_ai: list[tuple[str, int, str, str]] = []   # (core, company_id, job_id, title) to queue for the AI
 
@@ -386,11 +423,12 @@ class _CompanyCheck:
         pending = set() if self.baselining else get_rescreen(self.repo, c.id)
         # Jobs whose title the AI has sorted into a role since they were first seen (soft: never force a full listing).
         self.title_ids = get_rescreen(self.repo, c.id, TITLE_RESCREEN_KEY)
-        since = self.repo.show_posted_since
         # A baselining company does not read rescreen requests: it screens its own never-screened seen ids that
-        # are posted since the cutoff (left by an earlier, silent baseline) straight from the listing.
-        if self.baselining and since is not None:
-            pending = self.repo.backfill_company_ids(c.id, since, BACKFILL_PER_COMPANY)
+        # are exempt from the baseline rule (left by an earlier, silent baseline pass) straight from the listing.
+        start = exemption_start(self.baseline_at, self.repo.first_look_window, self.repo.show_posted_since) \
+            if self.baselining else None
+        if start is not None:
+            pending = self.repo.unscreened_seen_from(c.id, start[0], start[1], BACKFILL_PER_COMPANY)
         # Baselines, sweeps and rescreens need the whole list; plain live checks may stop at seen jobs.
         wide = self.full_listing or self.baselining or (bool(pending) and not self.adapter.whole_list)
         # A 304 would skip closure, so never send validators while an open job already has a miss to confirm.
@@ -419,11 +457,11 @@ class _CompanyCheck:
         listings = list({item.job_id: item for item in res.jobs}.values())
         unseen = [item for item in listings if item.job_id not in seen]
         held, base = False, 0
-        since = self.repo.show_posted_since
         candidates: list[JobListing] = []
-        # Unseen jobs posted since the show_posted_since cutoff: screened like new jobs even when they predate
-        # the baseline or the company is still baselining.
-        eligible_unseen = [item for item in unseen if posted_on_or_after(item.posted_at, since)]
+        # Unseen jobs that are exempt from the baseline rule (posted since the show_posted_since cutoff, or
+        # shortly before the company's first look): screened like new jobs even when they predate the baseline
+        # or the company is still baselining.
+        eligible_unseen = [item for item in unseen if self._exempt(item)]
         if not self.baselining:
             fresh = [item for item in unseen if not self._is_old(item)]
             base = repo.count_open_seen(c.id)
@@ -433,11 +471,17 @@ class _CompanyCheck:
                 log.warning("%s: surge held, %d undated new jobs against %d known open", c.name, undated, base)
             else:
                 candidates = fresh + [item for item in listings if item.job_id in pending and item.job_id in seen]
-                self.backfill_ids = {item.job_id for item in candidates if posted_on_or_after(item.posted_at, since)
-                                     and (item.job_id in pending or self._is_old_by_baseline(item))}
+                # Marked as shown under an exemption (never hidden later as "old"): what predates the baseline
+                # and is exempt, plus rescreen requests posted since the show_posted_since cutoff (the backfill
+                # also queues ids a long baseline recorded after it had started).
+                since = self.repo.show_posted_since
+                self.backfill_ids = {
+                    item.job_id for item in candidates
+                    if (self._is_old_by_baseline(item) and self._exempt(item))
+                    or (item.job_id in pending and posted_on_or_after(item.posted_at, since))}
         else:
-            # Baselining: nothing is shown except backfill-eligible jobs (new ids, plus the company's own
-            # never-screened seen ids from an earlier silent baseline, held in `pending` above).
+            # Baselining: nothing is shown except the exempt jobs (new ids, plus the company's own
+            # never-screened seen ids from an earlier silent baseline pass, held in `pending` above).
             candidates = eligible_unseen + [item for item in listings if item.job_id in pending and item.job_id in seen]
             self.backfill_ids = {item.job_id for item in candidates}
 
@@ -494,12 +538,19 @@ class _CompanyCheck:
     def _is_old_by_baseline(self, listing: JobListing) -> bool:
         return bool(listing.posted_at and self.baseline_at and aware(listing.posted_at) < aware(self.baseline_at))
 
+    def _exempt(self, listing: JobListing) -> bool:
+        """Counts as new although it was already there at the company's first look: posted on or after the
+        show_posted_since day, or no more than the first-look window before that first look."""
+        return (posted_on_or_after(listing.posted_at, self.repo.show_posted_since)
+                or recent_at_first_look(listing.posted_at, self.baseline_at, self.repo.first_look_window))
+
     def _is_old(self, listing: JobListing) -> bool:
-        """Posted before the company's baseline = old, unless the show_posted_since backfill exempts it."""
-        return self._is_old_by_baseline(listing) and not posted_on_or_after(listing.posted_at, self.repo.show_posted_since)
+        """Posted before the company's baseline = old, unless one of the two exemptions applies."""
+        return self._is_old_by_baseline(listing) and not self._exempt(listing)
 
     def _baseline_for(self, listing: JobListing) -> datetime | None:
-        return effective_baseline(self.baseline_at, listing.posted_at, self.repo.show_posted_since)
+        return effective_baseline(self.baseline_at, listing.posted_at, self.repo.show_posted_since,
+                                  self.repo.first_look_window)
 
     # -- one new job
 

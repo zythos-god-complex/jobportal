@@ -16,7 +16,7 @@ import zlib
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from jobportal.classify.facts import Facts
@@ -485,6 +485,9 @@ class Repository:
         # The one-time backfill cutoff (config show_posted_since). Set by AppRuntime from the config; every
         # place that runs decide() reads it here so a backfilled job is not hidden again as "old".
         self.show_posted_since: ShowSince | None = None
+        # The first-look window (config first_look_days): a posting dated at most this long before its company's
+        # first look counts as new. Set by AppRuntime; read wherever show_posted_since is read. Zero = off.
+        self.first_look_window: timedelta = timedelta(0)
         # True while an AI chain is running: new titles that match no phrase are queued for it (title_pending).
         self.title_ai: bool = False
 
@@ -999,8 +1002,13 @@ class Repository:
 
     def backfill_company_ids(self, company_id: int, since: ShowSince, limit: int) -> set[str]:
         """Same rule for one company, whatever its state (a baselining company reads this directly)."""
-        rows = self._rows(queries.BACKFILL_COMPANY_SQL, {"company_id": company_id, "start": ts(since.start_utc),
-                                                         "day": since.day.isoformat(), "limit": limit})
+        return self.unscreened_seen_from(company_id, since.start_utc, since.day, limit)
+
+    def unscreened_seen_from(self, company_id: int, start: datetime, day: date, limit: int) -> set[str]:
+        """Open seen ids of one company that were never screened, have no jobs row and whose own posted date is
+        `start` or later (a day-only date: `day` or later); newest posting first, at most `limit`."""
+        rows = self._rows(queries.BACKFILL_COMPANY_SQL, {"company_id": company_id, "start": ts(start),
+                                                         "day": day.isoformat(), "limit": limit})
         return {r["job_id"] for r in rows}
 
     def mark_missing(self, company_id: int, job_ids: Sequence[str], now: datetime, *,

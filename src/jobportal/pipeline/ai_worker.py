@@ -20,6 +20,7 @@ import yaml
 from jobportal.classify.ai import AIChain, AIOutcome, EntryState
 from jobportal.classify.facts import FACT_FIELDS, Facts
 from jobportal.config import AppConfig
+from jobportal.pipeline.company_check import effective_baseline
 from jobportal.pipeline.decision import decide
 from jobportal.pipeline.settings_model import FilterSettings
 from jobportal.store import ChainEntryState, JobRow, Repository, utcnow
@@ -319,7 +320,10 @@ class AIWorker:
         """Store the merged facts, re-run the decision, and leave the queue."""
         facts.ai_state = ai_state
         now = utcnow()
-        decision = decide(job.to_listing(), facts, settings, job.company_baseline_at)
+        # Same exemptions as every other place that decides (see company_check.effective_baseline).
+        baseline = effective_baseline(job.company_baseline_at, job.posted_at, self.repo.show_posted_since,
+                                      self.repo.first_look_window)
+        decision = decide(job.to_listing(), facts, settings, baseline)
         with self.repo.transaction():
             self.repo.set_job_facts(job.id, facts, now, ai_state=ai_state, ai_model=model)
             self.repo.set_job_decision(job.id, decision, now)

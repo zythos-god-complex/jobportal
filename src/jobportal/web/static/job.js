@@ -386,7 +386,7 @@
     const posted = parseTime(j.posted_at);
     const base = parseTime(j.company_baseline_at);
     if (j.backfilled) {
-      add("good", "Posted on or after your “show since” date", posted ? "posted " + fmtPosted(j.posted_at) : "");
+      add("good", "Recent posting that was already there at the app’s first look at this company", posted ? "counted as new · posted " + fmtPosted(j.posted_at) : "counted as new");
     } else if (posted && base && posted >= base) {
       add("good", "Posted after the app’s first look at this company", "first look " + when(j.company_baseline_at) + " · posted " + fmtPosted(j.posted_at));
     } else if (!posted && base) {
