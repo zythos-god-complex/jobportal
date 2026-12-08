@@ -50,6 +50,13 @@ The filters on the left of the feed only narrow what you are looking at; they do
 - **Level**: intern, junior, senior, staff, lead and so on, read from the words of the title. A title with no level word ("Software Engineer") is "No level in the title".
 - **Experience**, **Group** (your lists), **Company**, **Job type**, **Visa and flags** work as before. "Reset filters" clears everything.
 
+### Exporting what you see
+**Export** (in the bar above the list) takes every job your filters show right now. Set the filters first, then:
+- **Tick what to include**: title, company, location, link, role, level, arrangement, job type, experience, visa sponsorship, posted, first seen, company lists, notes, job description.
+- **Pick the format**: Excel (CSV), Text, or JSON. **Download** saves a file to your Downloads folder; **Copy** puts the same thing on the clipboard.
+- **Two quick picks**: "Links only" gives one link per line (paste it into a link opener to open every posting at once). "Everything, for Excel" gives one row per job with all columns.
+- Your last choice is remembered. A job posted in several places is one row with all its places. Job descriptions come from this PC; a job whose description has not been read yet is left blank. In Excel, a very long description is cut at 32,000 characters.
+
 ## Show today's postings once
 Normally the app shows only postings that are **new since it first looked** at a company. The setting `show_posted_since` in `config\app.yaml` makes one exception: any posting whose **own posted date** is on or after that day (a date like `2026-12-08`, read as your PC's local calendar day) is shown, even if it already existed when the app first looked. Older postings, and everything else, behave as before. The same filters (roles, US location, experience, job type) still apply, and these postings appear in the feed like any other new job (listed by their posted date).
 - **Change the day:** edit the date in `config\app.yaml`, then **stop.bat** and **start.bat**.

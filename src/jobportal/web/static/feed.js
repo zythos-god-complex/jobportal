@@ -781,6 +781,7 @@
     ui.viewNew.setAttribute("aria-pressed", feed.newOnly ? "true" : "false");
     ui.newBadge.textContent = fmtNumber(a.newCount);
     ui.seen.hidden = feed.badge <= 0;
+    ui.exportBtn.disabled = shown === 0;
   }
 
   function updatePill(n) {
@@ -1282,6 +1283,15 @@
 
   // ================================================================================================ toolbar
 
+  /** Opens the export window with every job that passes the filters right now, in the order the feed shows. */
+  function openExport() {
+    if (!window.JobsExport || !feed.loaded) return;
+    const a = analyze();
+    window.JobsExport.open(a.matched, {
+      level: (r) => { const lv = levelOf(r); return lv === "mid" ? "" : LEVEL_NAMES[lv]; },
+    });
+  }
+
   function buildBar() {
     const bar = $id("results-bar");
     ui.count = el("span", { class: "results__count", "aria-live": "polite", "aria-atomic": "true", text: "" });
@@ -1290,13 +1300,18 @@
     ui.viewNew = el("button", { type: "button", class: "seg__btn", "aria-pressed": "false", "aria-keyshortcuts": "n", onclick: () => setNewOnly(true) }, "New ", ui.newBadge);
     const view = el("div", { class: "seg", role: "group", "aria-label": "Show" }, ui.viewAll, ui.viewNew);
     ui.seen = el("button", { type: "button", class: "btn btn--sm btn--quiet", hidden: true, onclick: markAllSeen }, icon("check"), "Mark all seen");
+    // Export (export.js): the jobs the filters show right now, as a file or on the clipboard.
+    ui.exportBtn = el("button", {
+      type: "button", class: "btn btn--sm btn--quiet results__export", title: "Export the jobs your filters show",
+      hidden: !window.JobsExport, onclick: openExport,
+    }, icon("download"), "Export");
     ui.filtersCount = el("span", { class: "badge", hidden: true, "aria-hidden": "true", text: "0" });
     ui.filtersSr = el("span", { class: "sr-only" });
     ui.filtersBtn = el("button", {
       type: "button", class: "btn btn--sm results__filters", "aria-controls": "rail", "aria-expanded": "false",
       onclick: () => setRailOpen(!feed.railOpen, false),
     }, icon("filter"), "Filters", ui.filtersSr, ui.filtersCount);
-    bar.append(ui.filtersBtn, ui.count, view, ui.seen, el("span", { class: "grow" }), J.densitySwitch());
+    bar.append(ui.filtersBtn, ui.count, view, ui.seen, ui.exportBtn, el("span", { class: "grow" }), J.densitySwitch());
   }
 
   // ================================================================================================ keyboard

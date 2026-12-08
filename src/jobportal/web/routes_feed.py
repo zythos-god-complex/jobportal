@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from jobportal.store import FeedFilters, queries, utcnow
 from jobportal.store.db import parse_ts, ts
 from jobportal.web.deps import call_maybe_async
-from jobportal.web.schemas import feed_row_json, job_detail_json
+from jobportal.web.schemas import DescriptionsBody, feed_row_json, job_detail_json
 
 router = APIRouter(prefix="/api")
 
@@ -144,6 +144,14 @@ def get_job(job_id: int, request: Request) -> dict[str, Any]:
     if detail is None:
         raise HTTPException(status_code=404, detail="job not found")
     return job_detail_json(detail)
+
+
+@router.post("/descriptions")
+def post_descriptions(body: DescriptionsBody, request: Request) -> dict[str, Any]:
+    """The stored description text of the given job ids, for the feed's Export (asked in chunks). Jobs without a
+    stored description are simply missing from the answer. Keys are the ids as strings."""
+    found = request.app.state.deps.repo.job_descriptions(body.ids)
+    return {"descriptions": {str(job_id): text for job_id, text in found.items()}}
 
 
 # ----------------------------------------------------------------------------------------------- status

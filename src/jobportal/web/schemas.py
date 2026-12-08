@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from jobportal.classify.facts import FACT_FIELDS
 from jobportal.store import FeedRow, JobDetail
@@ -30,6 +30,14 @@ class UiStateBody(BaseModel):
         if len(json.dumps(v)) > _MAX_FILTERS_BYTES:
             raise ValueError("filters too large")
         return v
+
+
+MAX_DESCRIPTION_IDS = 500
+
+
+class DescriptionsBody(BaseModel):
+    """The feed's Export asks for stored description texts in chunks of job ids."""
+    ids: list[int] = Field(default_factory=list, max_length=MAX_DESCRIPTION_IDS)
 
 
 def feed_row_json(row: FeedRow) -> dict[str, Any]:

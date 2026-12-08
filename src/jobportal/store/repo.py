@@ -1183,6 +1183,24 @@ class Repository:
         row = self._row(queries.JOB_SELECT + " WHERE j.id = ?", (job_pk,))
         return JobRow.from_row(row, with_description) if row else None
 
+    def job_descriptions(self, job_pks: Sequence[int]) -> dict[int, str]:
+        """Stored description text of the given jobs (jobs.id), for the ones that have one. Open, shown jobs keep
+        theirs; hidden and closed ones do not. Used by the feed's Export."""
+        ids = list(dict.fromkeys(int(i) for i in job_pks))[:500]
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        out: dict[int, str] = {}
+        for r in self._rows(f"SELECT id, description_compressed FROM jobs WHERE id IN ({marks}) "
+                            "AND description_compressed IS NOT NULL", ids):
+            try:
+                text = _decompress(r["description_compressed"])
+            except (zlib.error, UnicodeDecodeError):
+                continue                  # an unreadable stored text is simply left out
+            if text:
+                out[int(r["id"])] = text
+        return out
+
     def get_job_by_source_id(self, company_id: int, job_id: str, *, with_description: bool = False) -> JobRow | None:
         row = self._row(queries.JOB_SELECT + " WHERE j.company_id = ? AND j.job_id = ?", (company_id, job_id))
         return JobRow.from_row(row, with_description) if row else None
