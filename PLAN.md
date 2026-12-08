@@ -1,8 +1,61 @@
 # Local job portal: build plan
 
-Status: plan only. Nothing is built yet. Written 2026-12-07, with your answers from the same day folded in. The build waits for your go-ahead.
+Status: built, but never run. Written 2026-12-07, built 2026-12-07 to 2026-12-08. The sections below are the original plan; section 0 says what was actually delivered and where it differs.
 
-Sections 1 to 3 are the parts you need to read. Sections 4 onward are the full design, for reference and for the build.
+---
+
+## 0. Build status (read this first)
+
+**You asked for no testing at any point.** So no test was run, the app was never started, and no test files were written beyond the early fetch, adapter and filter tests that exist in `tests/` and have never been run either. Each module was written by one agent, re-read once by that agent, and then read adversarially by a reviewer. A second reviewer tried to refute every claimed bug before it was fixed. Expect bugs on your first launch.
+
+**Delivered**
+
+| Part | State |
+|---|---|
+| Fetch engine (polite client, robots.txt, per-host lanes, backoff, challenge detection) | Written. A stall found during detection was fixed by reading. |
+| Adapters | 14 families: Greenhouse, Lever, Ashby, Workday, Oracle, SuccessFactors, iCIMS, Taleo, SmartRecruiters, Workable, Jobvite, Eightfold, Phenom, generic (sitemap and JobPosting). |
+| Filters, title and location matching, show-or-hide decision, grouping | Written to your answers (open-ended years always shown, part-time shown, US-person flag). |
+| Description reader | Rules written. AI chain written (Groq: `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`). |
+| Store, cycle, new-only logic, scheduler, AI worker | Written. |
+| Dashboard (Feed, Job detail, Settings, Health) | Written. |
+| App entry point, Windows scripts, README | Written. The `.bat` files have never run on Windows. |
+| Company registry | Built from six lists. Numbers below. |
+
+**Not delivered, because of the no-testing rule**
+
+- The classifier accuracy report on 50+ labelled descriptions (the labelled corpus was not built).
+- The timed full fetch cycle and the "well inside 15 minutes" check.
+- Coverage numbers from a real run. The numbers below come from detection probes made from a cloud address.
+- The Windows CI job (decision 17).
+- Verification that the first fetch of each company baselines silently. This is the most important thing to watch on your first run.
+
+**Company registry, as built (probes made from a cloud address on 2026-12-08)**
+
+- 3,399 companies after merging: Fortune 500 500, unicorns 646, Sequoia 392, a16z 1,462, Accel 624, Benchmark 46. 210 are in two groups and 32 in three. 355 acquired or shut-down companies are in `config/excluded_companies.csv`.
+- `config/companies.csv` has 3,411 rows: 553 enabled, 2,858 disabled.
+- Detection outcome: verified 548, blocked 276, unsupported 46, needs review 2,529.
+- Enabled rows by ATS: Ashby 221, Greenhouse 131, Workday 49, Phenom 46, Oracle 22, Eightfold 19, SuccessFactors 19, Lever 18, iCIMS 8, generic 5, SmartRecruiters 4, Taleo 3, Jobvite 1.
+- Fortune 500: 165 enabled. Walmart, Amazon, Apple, Microsoft, Alphabet and Nvidia are not (custom sites or bot challenges).
+- The total is above the 2,000 to 3,000 estimate, but only about 16% of companies are enabled. Most of the rest are disabled because no careers page or ATS could be found automatically.
+
+**Known gaps and how to close them**
+
+1. **No website for many companies.** The a16z list has names only and the unicorn list has no websites. The only automatic source (Wikidata) forbids it in robots.txt, so I did not use it. Fill `website` in `config/companies.csv` for companies you care about, then run `uv run python tools/build_registry.py --only-detect --resume` to detect them.
+2. **Unicorn list is incomplete**: 646 of roughly 1,300 worldwide (CB Insights blocked the request). Benchmark is partial (46 of an unknown total). Sequoia and Accel come from their own sites.
+3. **Blocks were measured from a cloud address.** Many Workday sites answered with a bot challenge. From your PC more of them may work. Re-run detection from your PC to refresh: `uv run python tools/build_registry.py --only-detect`.
+4. **Known bug candidates**: a Taleo probe failed with a zlib "incorrect header check" decoding error (UnitedHealth), which may point to a response-decompression problem in `fetch/client.py`. The AI chain is not created at all when no Groq key is present (the Health page shows no chain rather than an unhealthy one). A paged source that fails mid-way restarts its baseline from page one.
+5. **Slow sites**: Analog Devices and Nasdaq time out after 120 s during detection and stay in needs review.
+
+**What to do first on your PC**
+
+1. Follow `README.md` (install, `.env`, start).
+2. Watch the Health page for the first hour. Expect a long silent baseline period (nothing shows by design).
+3. Send me the first-run log (`data/logs/jobportal.log`) and `reports/coverage.csv`. That gives the real cycle time and coverage, and I fix what it shows.
+
+---
+
+
+Section 0 is the build status. Sections 1 to 3 are the original plan summary and decisions. Sections 4 onward are the full design.
 
 ---
 
