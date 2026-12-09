@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Zytheq: reference screens</title>
+<link rel="stylesheet" href="night-desk.css">
+<!--
+  REFERENCE ONLY. This page shows what the redesigned Zytheq screens should look like, built from night-desk.css.
+  Everything visible is HTML and CSS; there is no script. The people, companies and jobs are invented.
+  The small style block below exists only so this one file can show several screens (it switches them with the
+  address: #inbox, #job, #history, #candidates, #candidate, #settings, #parts). Do not copy it into the product.
+  How things behave when pressed is written in ZYTHEQ-UI-PLAN.md.
+-->
+<style>
+  .screen { display: none; }
+  #inbox { display: block; }
+  :root:has(.screen:target) #inbox:not(:target) { display: none; }
+  .screen:target { display: block; }
+  .overlay-host { display: none; }
+  .overlay-host:target { display: block; }
+  /* the rail marks the screen that is showing (in the product: aria-current="page" on the link) */
+  :root:not(:has(.screen:target)) .rail-link[data-screen="inbox"],
+  :root:has(#history:target) .rail-link[data-screen="history"],
+  :root:has(#candidates:target) .rail-link[data-screen="candidates"],
+  :root:has(#candidate:target) .rail-link[data-screen="candidates"],
+  :root:has(#settings:target) .rail-link[data-screen="settings"],
+  :root:has(#parts:target) .rail-link[data-screen="parts"] { color: var(--ink); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+  :root:not(:has(.screen:target)) .rail-link[data-screen="inbox"] .icon,
+  :root:has(#history:target) .rail-link[data-screen="history"] .icon,
+  :root:has(#candidates:target) .rail-link[data-screen="candidates"] .icon,
+  :root:has(#candidate:target) .rail-link[data-screen="candidates"] .icon,
+  :root:has(#settings:target) .rail-link[data-screen="settings"] .icon,
+  :root:has(#parts:target) .rail-link[data-screen="parts"] .icon { color: var(--accent); }
+  :root:not(:has(.screen:target)) .rail-link[data-screen="inbox"]::before,
+  :root:has(#history:target) .rail-link[data-screen="history"]::before,
+  :root:has(#candidates:target) .rail-link[data-screen="candidates"]::before,
+  :root:has(#candidate:target) .rail-link[data-screen="candidates"]::before,
+  :root:has(#settings:target) .rail-link[data-screen="settings"]::before,
+  :root:has(#parts:target) .rail-link[data-screen="parts"]::before {
+    content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--grad); box-shadow: 0 0 12px var(--accent-glow);
+  }
+  /* the parts page shows floating things in place */
+  .parts { display: flex; flex-direction: column; gap: 16px; }
+  .parts .dlg { position: static; display: flex; flex-direction: column; margin: 0; width: auto; max-width: 100%; }
+  .parts .savebar, .parts .toast { position: static; transform: none; animation: none; }
+  .parts .savebar { width: auto; }
+  .parts .toast { width: fit-content; }
+  .parts__row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+  .parts__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+</style>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="i-external" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5 7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></g></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></g></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></g></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6 8 10.5 12.5 6"/></g></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10 8 5.5 12.5 10"/></g></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></g></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.5"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></g></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="m5.25 8.25 2 2 3.5-4.25"/></g></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="m5.75 5.75 4.5 4.5M10.25 5.75l-4.5 4.5"/></g></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5 14 13H2L8 2.5z"/><path d="M8 6.75v3"/><path d="M8 11.5h.01"/></g></symbol>
+  <symbol id="i-block" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="m3.9 3.9 8.2 8.2"/></g></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M13 2.5v3h-3"/></g></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.05 1.05M11.55 11.55l1.05 1.05M12.6 3.4l-1.05 1.05M4.45 11.55 3.4 12.6"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></g></symbol>
+  <symbol id="i-monitor" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="8" rx="1.5"/><path d="M5.5 13.5h5M8 10.5v3"/></g></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></g></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8"/><path d="m4.75 7.5 3.25 3.25 3.25-3.25"/><path d="M3 13.5h10"/></g></symbol>
+  <symbol id="i-filter" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12L9.5 9v4l-3-1.5V9L2 3.5z"/></g></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></g></symbol>
+  <symbol id="i-flag" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 14V2.5"/><path d="M3.5 3h8l-1.5 3 1.5 3h-8"/></g></symbol>
+  <symbol id="i-building" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2" width="10" height="12" rx="1"/><path d="M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-2.5h3V14"/></g></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14z"/><circle cx="8" cy="6.5" r="1.5"/></g></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.5l1.3 3.2L11.5 7 8.3 8.3 7 11.5 5.7 8.3 2.5 7l3.2-1.3L7 2.5z"/><path d="M12.5 10.5v3M11 12h3"/></g></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 3.5 2.5 8 7 12.5"/></g></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 3.5 13.5 8 9 12.5"/></g></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></g></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="M8 7.25V11"/><path d="M8 5h.01"/></g></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></g></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"/></g></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9"/></g></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5h6a3.5 3.5 0 0 1 0 7H6"/><path d="M5.5 3.5 3 6.5l2.5 3"/></g></symbol>
+  <symbol id="i-user" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/></g></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></g></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5 2.5 6.6l4.7 2.2 2.2 4.7 4.1-11Z"/><path d="M13.5 2.5 7.2 8.8"/></g></symbol>
+  <symbol id="i-tick-box" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="3"/><path d="m5.4 8.2 1.8 1.8 3.4-3.8"/></g></symbol>
+  <symbol id="i-inbox" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.7 3h8.6l1.45 6.2V12a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1V9.2L3.7 3Z"/><path d="M2.25 9.25h3.1l.9 1.75h3.5l.9-1.75h3.1"/></g></symbol>
+  <symbol id="i-users" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.25"/><path d="M1.75 13a4.25 4.25 0 0 1 8.5 0"/><path d="M10.4 3.4a2.25 2.25 0 0 1 0 4.2"/><path d="M12 9.7a4 4 0 0 1 2.25 3.3"/></g></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.6V3.4a1 1 0 0 1 1-1h8.75v9.2H4a1 1 0 0 0 0 2h8.75"/><path d="M6 5.25h4"/></g></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.75"/><path d="M2.25 8h11.5"/><path d="M8 2.25c1.65 1.6 2.5 3.5 2.5 5.75S9.65 12.15 8 13.75C6.35 12.15 5.5 10.25 5.5 8S6.35 3.85 8 2.25Z"/></g></symbol>
+  <symbol id="i-archive" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.25" y="3" width="11.5" height="3" rx="0.8"/><path d="M3.25 6v6a1 1 0 0 0 1 1h7.5a1 1 0 0 0 1-1V6"/><path d="M6.5 8.75h3"/></g></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.3" d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></g></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.25 3.5v9l7-4.5-7-4.5Z"/></g></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5v9M10.5 3.5v9"/></g></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h4.75l3.25 3.25V12.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z"/><path d="M8.75 2.5v3.25H12"/><path d="M5.5 9h5M5.5 11h3"/></g></symbol>
+  <symbol id="i-upload" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.5v-8"/><path d="m5 5.5 3-3 3 3"/><path d="M2.75 10.5v2a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-2"/></g></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10"/><path d="M6.5 4.5V3h3v1.5"/><path d="m4.25 4.5.6 8a1 1 0 0 0 1 .95h4.3a1 1 0 0 0 1-.95l.6-8"/></g></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="1.9"/></g></symbol>
+  <symbol id="i-logout" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 13.5H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h2.5"/><path d="m10.5 5 3 3-3 3"/><path d="M13.5 8h-7"/></g></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="shell">
+
+  <!-- ============================== the rail ============================== -->
+  <aside class="rail" aria-label="Main">
+    <a class="brand" href="#inbox" aria-label="Zytheq, inbox"><span class="brand__mark" aria-hidden="true"></span><span>Zytheq</span></a>
+    <nav class="rail__nav">
+      <p class="rail__label">Work</p>
+      <a class="rail-link" data-screen="inbox" href="#inbox"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-inbox"></use></svg>Inbox<span class="nav-badge" title="3 jobs need you">3</span></a>
+      <a class="rail-link" data-screen="history" href="#history"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-clock"></use></svg>History<span class="badge">132</span></a>
+      <a class="rail-link" href="#inbox"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Problems</a>
+      <p class="rail__label">People</p>
+      <a class="rail-link" data-screen="candidates" href="#candidates"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-users"></use></svg>Candidates<span class="badge">3</span></a>
+      <a class="rail-link" href="#inbox"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg>Answer bank</a>
+      <a class="rail-link" href="#inbox"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-info"></use></svg>Questions<span class="badge">8</span></a>
+      <p class="rail__label">Setup</p>
+      <a class="rail-link" data-screen="settings" href="#settings"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-sliders"></use></svg>Settings</a>
+      <a class="rail-link" href="#inbox"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-globe"></use></svg>Sites</a>
+      <a class="rail-link" href="#inbox"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-archive"></use></svg>Backup</a>
+      <p class="rail__label">Reference</p>
+      <a class="rail-link" data-screen="parts" href="#parts"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-sparkle"></use></svg>Parts</a>
+    </nav>
+    <div class="rail__foot">
+      <a class="pill" data-state="idle" href="#inbox" title="What the applying is doing right now"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text">Not running · 4 of 10</span></a>
+      <div class="rail__account">
+        <span class="mono-tile mono-tile--sm hue-4" aria-hidden="true">A</span>
+        <div class="rail__who"><span class="rail__name">admin</span><button type="button" class="rail__sync" title="Sync now">Synced 2 min ago</button></div>
+        <button type="button" class="btn btn--quiet btn--sm btn--icon" title="Sign out" aria-label="Sign out"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-logout"></use></svg></button>
+      </div>
+      <div class="rail__meta">
+        <div class="seg theme-switch" role="radiogroup" aria-label="Theme">
+          <button type="button" class="seg__btn" role="radio" aria-checked="false" title="Match the computer"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-monitor"></use></svg><span class="sr-only">System</span></button>
+          <button type="button" class="seg__btn" role="radio" aria-checked="false" title="Light"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-sun"></use></svg><span class="sr-only">Light</span></button>
+          <button type="button" class="seg__btn" role="radio" aria-checked="true" title="Dark"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-moon"></use></svg><span class="sr-only">Dark</span></button>
+        </div>
+        <span class="rail__version" title="Built 9 Dec 03:08 UTC">v0.2.0</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="main" tabindex="-1">
+
+    <!-- ============================== Inbox ============================== -->
+    <section class="page screen" id="inbox" aria-label="Inbox">
+      <header class="hero">
+        <div class="hero__main">
+          <p class="hero__eyebrow"><span class="live-dot" aria-hidden="true"></span>Wednesday 9 December</p>
+          <h1 class="hero__title"><span class="hero__num">3</span> jobs <em>need you</em></h1>
+          <p class="hero__sub"><b>3</b> ready for you · <b>1</b> resume being written · <b>3</b> waiting · <b>132</b> applied so far</p>
+        </div>
+        <div class="run-card" role="group" aria-label="Applying">
+          <div class="run-card__now">
+            <svg class="ring" viewBox="0 0 60 60" width="60" height="60" aria-hidden="true" focusable="false">
+              <defs><linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD9A0"/><stop offset="0.5" stop-color="#FF8F45"/><stop offset="1" stop-color="#FF5A6E"/></linearGradient></defs>
+              <circle class="ring__track" cx="30" cy="30" r="25" fill="none" stroke-width="4"/>
+              <circle cx="30" cy="30" r="25" fill="none" stroke-width="4" stroke-linecap="round" stroke="url(#ring-grad)" stroke-dasharray="157.08" stroke-dashoffset="94.25"/>
+            </svg>
+            <div class="run-card__state">
+              <span class="run-card__label">Not running</span>
+              <span class="run-card__value">4 <small>of 10 today</small></span>
+              <span class="run-card__sub">2 jobs are ready to apply</span>
+            </div>
+          </div>
+          <div class="run-rows">
+            <div class="run-row"><span>Apply by itself<span class="run-row__hint">Off: jobs wait until you press the button</span></span>
+              <label class="switch"><input class="switch__input" type="checkbox"><span class="switch__track"></span><span class="sr-only">Apply by itself</span></label></div>
+            <div class="run-row"><label for="run-cap">A day, at most</label><input id="run-cap" type="number" min="1" max="200" value="10"></div>
+            <div class="run-row"><span>At the last step</span>
+              <div class="seg" role="radiogroup" aria-label="At the last step">
+                <button type="button" class="seg__btn" role="radio" aria-checked="true">Stop for me</button>
+                <button type="button" class="seg__btn" role="radio" aria-checked="false">Submit</button>
+              </div></div>
+          </div>
+          <div class="run-card__foot">
+            <button type="button" class="btn btn--primary"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Apply to 2 ready</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="cmdbar">
+        <label class="search cmd-search"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg><input type="search" placeholder="Search jobs, companies, people" aria-label="Search jobs, companies, people"><span class="kbd" aria-hidden="true">/</span></label>
+        <span class="cmdbar__count">10 of 144 jobs</span>
+        <div class="seg" role="radiogroup" aria-label="Row density">
+          <button type="button" class="seg__btn" role="radio" aria-checked="true">Comfortable</button>
+          <button type="button" class="seg__btn" role="radio" aria-checked="false">Compact</button>
+        </div>
+        <button type="button" class="btn btn--quiet btn--sm btn--icon" title="More: remove finished jobs" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button>
+      </div>
+
+      <div class="pill-row" role="group" aria-label="Show">
+        <button type="button" class="fpill" data-tone="needs" aria-pressed="true"><span class="fpill__dot"></span>Needs you<span class="fpill__count">3</span></button>
+        <button type="button" class="fpill" data-tone="ready" aria-pressed="true"><span class="fpill__dot"></span>Ready<span class="fpill__count">3</span></button>
+        <button type="button" class="fpill" data-tone="working" aria-pressed="true"><span class="fpill__dot"></span>Working<span class="fpill__count">1</span></button>
+        <button type="button" class="fpill" data-tone="quiet" aria-pressed="true"><span class="fpill__dot"></span>Waiting<span class="fpill__count">3</span></button>
+        <button type="button" class="fpill" data-tone="done" aria-pressed="false"><span class="fpill__dot"></span>Applied<span class="fpill__count">132</span></button>
+        <button type="button" class="fpill" data-tone="quiet" aria-pressed="false"><span class="fpill__dot"></span>Left out<span class="fpill__count">2</span></button>
+        <span class="pill-row__rule" aria-hidden="true"></span>
+        <button type="button" class="fpill" aria-pressed="true">Everyone</button>
+        <button type="button" class="fpill" aria-pressed="false"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span>Sam<span class="fpill__count">4</span></button>
+        <button type="button" class="fpill" aria-pressed="false"><span class="mono-tile mono-tile--xs hue-5" aria-hidden="true">A</span>Alex<span class="fpill__count">3</span></button>
+        <button type="button" class="fpill" aria-pressed="false"><span class="mono-tile mono-tile--xs hue-1" aria-hidden="true">J</span>Jordan<span class="fpill__count">3</span></button>
+      </div>
+
+      <div class="ledger">
+        <div class="ledger__head" aria-hidden="true"><span></span><span>Job</span><span>For</span><span>State</span><span class="is-end">Since</span><span></span></div>
+
+        <h2 class="group-head" data-tone="needs"><span class="group-head__dot"></span>Needs you <span class="group-head__count">3</span><span class="group-head__hint">stopped, waiting for a person</span></h2>
+
+        <div class="lrow" data-tone="needs">
+          <span class="mono-tile hue-9" aria-hidden="true">N</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Senior Software Engineer, Spend</a>
+            <div class="lrow__meta"><span class="lrow__company">Northwind Robotics</span><span class="sep">San Francisco, CA</span><span class="chip chip--quiet">Greenhouse</span><span class="lrow__pay">$185k–240k</span></div>
+            <p class="lrow__note" data-tone="needs">Stopped at step 3 of 4. Two required questions have no saved answer.</p>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span><span>Sam Rivera</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Needs you</span></div>
+          <time class="lrow__time" title="Stopped 09:42">18m</time>
+          <div class="lrow__acts"><a class="btn btn--sm btn--accent" href="#job"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Continue</a><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <div class="lrow" data-tone="needs">
+          <span class="mono-tile hue-5" aria-hidden="true">O</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Staff Security Engineer, Identity and Access</a>
+            <div class="lrow__meta"><span class="lrow__company">Orbit Security</span><span class="sep">Remote, United States</span><span class="chip chip--quiet">Workday</span><span class="lrow__pay">$210k–260k</span></div>
+            <p class="lrow__note" data-tone="needs">This site asks to sign in first, and no job-site password is saved for Alex.</p>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-5" aria-hidden="true">A</span><span>Alex Chen</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Needs you</span></div>
+          <time class="lrow__time">1h</time>
+          <div class="lrow__acts"><a class="btn btn--sm btn--accent" href="#job"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Continue</a><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <div class="lrow" data-tone="needs">
+          <span class="mono-tile hue-2" aria-hidden="true">L</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Product Security Engineer</a>
+            <div class="lrow__meta"><span class="lrow__company">Lumen Health</span><span class="sep">New York, NY</span><span class="chip chip--quiet">Ashby</span></div>
+            <p class="lrow__note" data-tone="needs">One field on step 2 could not be matched: "Desired start date".</p>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-1" aria-hidden="true">J</span><span>Jordan Lee</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Needs you</span></div>
+          <time class="lrow__time">2h</time>
+          <div class="lrow__acts"><a class="btn btn--sm btn--accent" href="#job"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Continue</a><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <h2 class="group-head" data-tone="ready"><span class="group-head__dot"></span>Ready <span class="group-head__count">3</span><span class="group-head__hint">your move</span></h2>
+
+        <div class="lrow" data-tone="ready">
+          <span class="mono-tile hue-0" aria-hidden="true">H</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Senior Solutions Engineer, Enterprise</a>
+            <div class="lrow__meta"><span class="lrow__company">Harbor Pay</span><span class="sep">New York, NY</span><span class="chip chip--quiet">Lever</span><span class="lrow__pay">$159k–200k</span></div>
+            <p class="lrow__note">Every field is filled. It is waiting at the final Submit.</p>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span><span>Sam Rivera</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--ready">Ready to submit</span></div>
+          <time class="lrow__time">6m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--sm btn--accent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Review and submit</button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <div class="lrow" data-tone="ready">
+          <span class="mono-tile hue-7" aria-hidden="true">Q</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Machine Learning Engineer, Ranking</a>
+            <div class="lrow__meta"><span class="lrow__company">Quill AI</span><span class="sep">Remote, United States</span><span class="chip chip--quiet">Ashby</span><span class="lrow__pay">$200k–250k</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-5" aria-hidden="true">A</span><span>Alex Chen</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--ready">Ready to apply</span><span class="lrow__sub">resume written 10:00</span></div>
+          <time class="lrow__time">11m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--sm btn--accent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Apply</button><button type="button" class="btn btn--quiet btn--sm btn--icon" title="View resume" aria-label="View resume"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <div class="lrow" data-tone="ready">
+          <span class="mono-tile hue-4" aria-hidden="true">C</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Staff Software Engineer, Platform</a>
+            <div class="lrow__meta"><span class="lrow__company">Cobalt Cloud</span><span class="sep">Denver, CO</span><span class="chip chip--quiet">Greenhouse</span><span class="lrow__pay">$230k–290k</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span><span>Sam Rivera</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--ready">Ready to apply</span><span class="lrow__sub">resume written 10:00</span></div>
+          <time class="lrow__time">11m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--sm btn--accent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Apply</button><button type="button" class="btn btn--quiet btn--sm btn--icon" title="View resume" aria-label="View resume"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <h2 class="group-head" data-tone="working"><span class="group-head__dot"></span>Working <span class="group-head__count">1</span><span class="group-head__hint">nothing for you to do</span></h2>
+
+        <div class="lrow">
+          <span class="mono-tile hue-6" aria-hidden="true">T</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Software Engineer III, Kubernetes</a>
+            <div class="lrow__meta"><span class="lrow__company">Tessera</span><span class="sep">Redwood City, CA</span><span class="chip chip--quiet">Greenhouse</span><span class="lrow__pay">$165k–206k</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-1" aria-hidden="true">J</span><span>Jordan Lee</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--live"><span class="dot dot--action dot--pulse" aria-hidden="true"></span>Writing the resume</span><span class="lrow__sub">started 10:58</span></div>
+          <time class="lrow__time">1m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <h2 class="group-head" data-tone="quiet"><span class="group-head__dot"></span>Waiting <span class="group-head__count">3</span><span class="group-head__hint">oldest first · resumes are written about once an hour</span></h2>
+
+        <div class="lrow">
+          <span class="mono-tile hue-0" aria-hidden="true">H</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Senior Backend Engineer, Payments</a>
+            <div class="lrow__meta"><span class="lrow__company">Harbor Pay</span><span class="sep">Remote, United States</span><span class="chip chip--quiet">Lever</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span><span>Sam Rivera</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--quiet">Waiting for a resume</span><span class="lrow__sub">next round about 11:00</span></div>
+          <time class="lrow__time">38m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm">Write it now</button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <div class="lrow">
+          <span class="mono-tile hue-8" aria-hidden="true">F</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">AI Engineer, Applied Research</a>
+            <div class="lrow__meta"><span class="lrow__company">Finch Labs</span><span class="sep">Seattle, WA</span><span class="chip chip--quiet">Ashby</span><span class="lrow__pay">$180k–230k</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-5" aria-hidden="true">A</span><span>Alex Chen</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--quiet">Waiting for a resume</span><span class="lrow__sub">next round about 11:00</span></div>
+          <time class="lrow__time">24m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm">Write it now</button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+
+        <div class="lrow">
+          <span class="mono-tile hue-3" aria-hidden="true">V</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#job">Cybersecurity Engineer, Identity</a>
+            <div class="lrow__meta"><span class="lrow__company">Verde Energy</span><span class="sep">Houston, TX</span><span class="chip chip--quiet">Workday</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-1" aria-hidden="true">J</span><span>Jordan Lee</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--quiet">Being checked</span><span class="lrow__sub">arrived 2 min ago</span></div>
+          <time class="lrow__time">2m</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== History ============================== -->
+    <section class="page screen" id="history" aria-label="History">
+      <header class="page-head">
+        <div class="page-head__text">
+          <h1 class="page-title">History</h1>
+          <p class="page-sub">Every job Zytheq applied to, skipped or could not finish.</p>
+        </div>
+        <div class="cluster">
+          <button type="button" class="btn btn--quiet"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-copy"></use></svg>Copy share link</button>
+          <button type="button" class="btn"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-download"></use></svg>Export CSV</button>
+        </div>
+      </header>
+      <div class="tabs page-tabs" role="tablist" aria-label="Show">
+        <button type="button" class="tab" role="tab" aria-selected="true">Applied <span class="tab__count">132</span></button>
+        <button type="button" class="tab" role="tab" aria-selected="false">Not applied <span class="tab__count">30</span></button>
+        <button type="button" class="tab" role="tab" aria-selected="false">All <span class="tab__count">162</span></button>
+      </div>
+      <div class="cmdbar rise">
+        <label class="search cmd-search"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg><input type="search" placeholder="Search company, title or job code" aria-label="Search company, title or job code"><span class="kbd" aria-hidden="true">/</span></label>
+        <select aria-label="Candidate"><option>Everyone</option><option>Sam Rivera</option><option>Alex Chen</option><option>Jordan Lee</option></select>
+        <select aria-label="Result"><option>Any result</option><option>Applied</option><option>Skipped</option><option>Failed</option></select>
+        <select aria-label="When"><option>Any time</option><option>Today</option><option>Last 7 days</option><option>Last 30 days</option></select>
+      </div>
+      <div class="ledger ledger--history">
+        <div class="ledger__head" aria-hidden="true"><span></span><span>Job</span><span>For</span><span>Result</span><span class="is-end">When</span><span></span></div>
+        <h2 class="day-head">Today</h2>
+        <div class="lrow">
+          <span class="mono-tile hue-1" aria-hidden="true">A</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#history">Senior Software Engineer, Spend</a>
+            <div class="lrow__meta"><span class="lrow__company">Atlas Freight</span><span class="sep">San Francisco, CA</span><span class="chip chip--quiet">Greenhouse</span><span class="code" title="Job code. Click to copy.">JD 13T8NI317Q</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span><span>Sam Rivera</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--good"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Applied</span></div>
+          <time class="lrow__time">10:12</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm btn--icon" title="View the resume that was sent" aria-label="View the resume that was sent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" title="Open the posting" aria-label="Open the posting"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+        <div class="lrow">
+          <span class="mono-tile hue-6" aria-hidden="true">C</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#history">Senior Solutions Engineer (1043), Department of Technology, Enterprise Applications</a>
+            <div class="lrow__meta"><span class="lrow__company">City and County of San Francisco</span><span class="sep">San Francisco, CA</span><span class="chip chip--quiet">SmartRecruiters</span><span class="lrow__pay">$159k–200k</span><span class="code">JD 0ZJKD1D1KT</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-3" aria-hidden="true">S</span><span>Sam Rivera</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--good"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Applied</span></div>
+          <time class="lrow__time">09:47</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="View the resume that was sent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="Open the posting"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+        <div class="lrow">
+          <span class="mono-tile hue-2" aria-hidden="true">U</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#history">IAM Analyst Lead</a>
+            <div class="lrow__meta"><span class="lrow__company">Upland Credit</span><span class="sep">Remote, United States</span><span class="chip chip--quiet">Ashby</span><span class="lrow__pay">$138k–179k</span><span class="code">JD 0T0R6QN1B5</span></div>
+            <p class="lrow__note">Already applied for this candidate (same company and title).</p>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-1" aria-hidden="true">J</span><span>Jordan Lee</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--quiet">Skipped</span></div>
+          <time class="lrow__time">09:20</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="Open the posting"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+        <h2 class="day-head">Yesterday</h2>
+        <div class="lrow">
+          <span class="mono-tile hue-8" aria-hidden="true">S</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#history">Senior Software Engineer, Cortex Tools</a>
+            <div class="lrow__meta"><span class="lrow__company">Snowcap Data</span><span class="sep">Bellevue, WA</span><span class="chip chip--quiet">Workday</span><span class="lrow__pay">$230k–331k</span><span class="code">JD 1ENYK0H10N</span></div>
+            <p class="lrow__note" data-tone="failed">The site signed out halfway through step 4 and the form was lost.</p>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-5" aria-hidden="true">A</span><span>Alex Chen</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--problem"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-block"></use></svg>Failed</span></div>
+          <time class="lrow__time">8 Dec</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--sm">Try again</button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+        <div class="lrow">
+          <span class="mono-tile hue-4" aria-hidden="true">B</span>
+          <div class="lrow__main">
+            <a class="lrow__title" href="#history">Software Engineer III, Kubernetes</a>
+            <div class="lrow__meta"><span class="lrow__company">Boxwood</span><span class="sep">Redwood City, CA</span><span class="chip chip--quiet">Greenhouse</span><span class="lrow__pay">$165k–206k</span><span class="code">JD 1R9L1ZN0UE</span></div>
+          </div>
+          <div class="lrow__who"><span class="mono-tile mono-tile--xs hue-5" aria-hidden="true">A</span><span>Alex Chen</span></div>
+          <div class="lrow__state"><span class="chip chip--lg chip--meaning chip--good"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Applied</span></div>
+          <time class="lrow__time">8 Dec</time>
+          <div class="lrow__acts"><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="View the resume that was sent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="Open the posting"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== Candidates (the list) ============================== -->
+    <section class="page screen" id="candidates" aria-label="Candidates">
+      <header class="page-head">
+        <div class="page-head__text">
+          <h1 class="page-title">Candidates</h1>
+          <p class="page-sub">The people Zytheq applies for. Each has their own details, answers and resume.</p>
+        </div>
+        <button type="button" class="btn btn--primary"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>New candidate</button>
+      </header>
+      <div class="people">
+        <a class="person spot" href="#candidate">
+          <div class="person__top"><span class="mono-tile mono-tile--lg hue-3" aria-hidden="true">S</span><div class="person__text"><div class="person__name">Sam Rivera</div><div class="person__sub">Resume: Sam_Rivera_Resume.pdf</div></div></div>
+          <div class="person__stats">
+            <div class="stat" data-tone="needs"><span class="stat__n">1</span><span class="stat__l">needs you</span></div>
+            <div class="stat"><span class="stat__n">3</span><span class="stat__l">in line</span></div>
+            <div class="stat"><span class="stat__n">61</span><span class="stat__l">applied</span></div>
+          </div>
+          <div class="cluster"><span class="chip chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>4 things forms often ask are empty</span></div>
+        </a>
+        <a class="person spot" href="#candidate">
+          <div class="person__top"><span class="mono-tile mono-tile--lg hue-5" aria-hidden="true">A</span><div class="person__text"><div class="person__name">Alex Chen</div><div class="person__sub">Resume: Alex_Chen_2026.pdf</div></div></div>
+          <div class="person__stats">
+            <div class="stat" data-tone="needs"><span class="stat__n">1</span><span class="stat__l">needs you</span></div>
+            <div class="stat"><span class="stat__n">2</span><span class="stat__l">in line</span></div>
+            <div class="stat"><span class="stat__n">48</span><span class="stat__l">applied</span></div>
+          </div>
+          <div class="cluster"><span class="chip chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>No job-site password saved</span></div>
+        </a>
+        <a class="person spot" href="#candidate">
+          <div class="person__top"><span class="mono-tile mono-tile--lg hue-1" aria-hidden="true">J</span><div class="person__text"><div class="person__name">Jordan Lee</div><div class="person__sub">Resume: Jordan_Lee_Security.pdf</div></div></div>
+          <div class="person__stats">
+            <div class="stat" data-tone="needs"><span class="stat__n">1</span><span class="stat__l">needs you</span></div>
+            <div class="stat"><span class="stat__n">2</span><span class="stat__l">in line</span></div>
+            <div class="stat"><span class="stat__n">23</span><span class="stat__l">applied</span></div>
+          </div>
+          <div class="cluster"><span class="chip chip--meaning chip--good"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Nothing missing</span></div>
+        </a>
+      </div>
+    </section>
+
+    <!-- ============================== One candidate ============================== -->
+    <section class="page page--form screen" id="candidate" aria-label="Sam Rivera">
+      <a class="back-link" href="#candidates"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-arrow-left"></use></svg>Candidates</a>
+      <header class="page-head">
+        <div class="cluster">
+          <span class="mono-tile mono-tile--lg hue-3" aria-hidden="true">S</span>
+          <div class="page-head__text">
+            <h1 class="page-title">Sam Rivera</h1>
+            <p class="page-sub">Last saved today at 10:42 · resume Sam_Rivera_Resume.pdf</p>
+          </div>
+        </div>
+        <div class="cluster">
+          <button type="button" class="btn btn--quiet"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-copy"></use></svg>Duplicate</button>
+          <button type="button" class="btn btn--quiet btn--icon" title="More: delete this candidate" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button>
+        </div>
+      </header>
+
+      <div class="form-layout">
+        <nav class="section-index" aria-label="Sections">
+          <a href="#candidate" aria-current="true">Resume and documents</a>
+          <a href="#candidate">Identity and contact<span class="section-index__flag" title="1 thing forms often ask is empty">1</span></a>
+          <a href="#candidate">Work authorization<span class="section-index__flag" title="1 answer needs a look">1</span></a>
+          <a href="#candidate">Experience</a>
+          <a href="#candidate">Education<span class="section-index__flag" title="2 dates are empty">2</span></a>
+          <a href="#candidate">Skills and languages</a>
+          <a href="#candidate">Preferences</a>
+          <a href="#candidate">Screening answers</a>
+          <span class="section-index__rule" aria-hidden="true"></span>
+          <a href="#candidate">Self-identification<svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-lock"></use></svg></a>
+          <a href="#candidate">Job sites and automation</a>
+        </nav>
+
+        <div class="form-main">
+          <section class="card form-section" aria-labelledby="sec-resume">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-resume">Resume and documents</h2></div>
+            <p class="form-section__intro">The resume every tailored version starts from. One file is the default; it is what goes out when no tailored resume was written.</p>
+            <div class="card-list">
+              <div class="file-item"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg><span class="file-item__name">Sam_Rivera_Resume.pdf</span><span class="chip chip--ready">Default</span><span class="file-item__meta">added 2 Dec</span>
+                <button type="button" class="btn btn--quiet btn--sm"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg>View</button><button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+              <label class="dropzone"><span class="dropzone__icon"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-upload"></use></svg></span><span><span class="dropzone__title">Add a resume</span><br><span class="dropzone__hint">Drop a PDF, DOCX or TXT here, or click to choose one</span></span></label>
+            </div>
+            <div><button type="button" class="link-btn">Fill this profile from a resume…</button> <span class="muted-2 t-meta">Shows what would change before anything is replaced.</span></div>
+            <div class="field"><label class="field__label" for="c-notes">Notes for tailoring</label>
+              <textarea id="c-notes" rows="3">Backend and platform work first. Keep the payments projects near the top.</textarea>
+              <span class="field__hint">Read by the resume writer for every job. Plain sentences work best.</span></div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="sec-id">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-id">Identity and contact</h2></div>
+            <div class="form-grid">
+              <div class="field"><label class="field__label" for="c-first">First name</label><input id="c-first" value="Sam"></div>
+              <div class="field"><label class="field__label" for="c-middle">Middle name</label><input id="c-middle"></div>
+              <div class="field"><label class="field__label" for="c-last">Last name</label><input id="c-last" value="Rivera"></div>
+              <div class="field"><label class="field__label" for="c-pref">Preferred name</label><input id="c-pref"></div>
+              <div class="field"><label class="field__label" for="c-pro">Pronouns</label><select id="c-pro"><option>they/them</option><option>she/her</option><option>he/him</option><option>Leave blank</option></select></div>
+              <div class="field"><label class="field__label" for="c-email">Email</label><input id="c-email" type="email" value="sam.rivera@example.com"></div>
+              <div class="field"><label class="field__label" for="c-phone">Phone</label>
+                <div class="field__row"><select aria-label="Country code"><option>+1</option><option>+44</option><option>+91</option></select><input id="c-phone" inputmode="tel" value="415 555 0134"></div></div>
+              <div class="field"><span class="field__label">Phone type</span>
+                <div class="seg" role="radiogroup" aria-label="Phone type"><button type="button" class="seg__btn" role="radio" aria-checked="true">Mobile</button><button type="button" class="seg__btn" role="radio" aria-checked="false">Home</button><button type="button" class="seg__btn" role="radio" aria-checked="false">Work</button></div></div>
+            </div>
+            <h3 class="sub-title">Address</h3>
+            <div class="form-grid">
+              <div class="field span-2"><label class="field__label" for="c-a1">Street address<span class="field__tag">Often asked</span></label><input id="c-a1" placeholder="Empty: forms that require it will stop and ask"></div>
+              <div class="field"><label class="field__label" for="c-a2">Apartment, suite</label><input id="c-a2"></div>
+              <div class="field"><label class="field__label" for="c-city">City</label><input id="c-city" value="Oakland"></div>
+              <div class="field"><label class="field__label" for="c-state">State</label><select id="c-state"><option>California</option><option>New York</option><option>Texas</option></select></div>
+              <div class="field"><label class="field__label" for="c-zip">Postal code</label><input id="c-zip" value="94612"></div>
+            </div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="sec-auth">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-auth">Work authorization</h2></div>
+            <div class="qa-list">
+              <div class="qa-row"><div class="qa-row__q">Authorized to work in the United States</div>
+                <div class="seg" role="radiogroup" aria-label="Authorized to work in the United States"><button type="button" class="seg__btn" role="radio" aria-checked="true">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="false">No</button></div></div>
+              <div class="qa-row"><div class="qa-row__q">Needs visa sponsorship now</div>
+                <div class="seg" role="radiogroup" aria-label="Needs visa sponsorship now"><button type="button" class="seg__btn" role="radio" aria-checked="false">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="true">No</button></div></div>
+              <div class="qa-row"><div class="qa-row__q">Will need sponsorship in the future</div>
+                <div class="seg" role="radiogroup" aria-label="Will need sponsorship in the future"><button type="button" class="seg__btn" role="radio" aria-checked="false">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="true">No</button></div></div>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label class="field__label" for="c-visa">Visa or work status</label><input id="c-visa" value="Permanent resident"></div>
+              <div class="field"><label class="field__label" for="c-cit">Citizenship</label><input id="c-cit" value="no" aria-invalid="true" aria-describedby="c-cit-err">
+                <span class="field__error" id="c-cit-err">This should be a country, for example "Mexico". Forms ask "country of citizenship".</span></div>
+              <div class="field"><label class="field__label" for="c-clr">Security clearance</label><select id="c-clr"><option>None</option><option>Secret</option><option>Top Secret</option></select></div>
+            </div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="sec-exp">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-exp">Experience</h2><button type="button" class="btn btn--sm"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>Add a job</button></div>
+            <div class="item-card">
+              <div class="item-card__head"><span class="mono-tile mono-tile--sm hue-0" aria-hidden="true">H</span><span class="item-card__title">Senior Software Engineer <span class="item-card__sub">· Harbor Pay · Jul 2019 to now</span></span>
+                <button type="button" class="btn btn--quiet btn--sm btn--icon" title="Move up" aria-label="Move up"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-chevron-up"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" title="Move down" aria-label="Move down"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg></button><button type="button" class="btn btn--quiet btn--sm btn--icon" title="More: remove this job" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button></div>
+              <div class="form-grid">
+                <div class="field"><label class="field__label" for="e-co">Company</label><input id="e-co" value="Harbor Pay"></div>
+                <div class="field"><label class="field__label" for="e-ti">Title</label><input id="e-ti" value="Senior Software Engineer"></div>
+                <div class="field"><label class="field__label" for="e-lo">Location</label><input id="e-lo" value="San Francisco, CA"></div>
+                <div class="field"><label class="field__label" for="e-ty">Employment type</label><select id="e-ty"><option>Full-time</option><option>Part-time</option><option>Contract</option></select></div>
+                <div class="field"><span class="field__label">Start</span><div class="field__row"><select aria-label="Start month"><option>July</option></select><select aria-label="Start year"><option>2019</option></select></div></div>
+                <div class="field"><span class="field__label">End</span><label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="switch__label">Works here now</span></label></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="sec-screen">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-screen">Screening answers</h2>
+              <div class="seg" role="radiogroup" aria-label="Show"><button type="button" class="seg__btn" role="radio" aria-checked="true">All 31</button><button type="button" class="seg__btn" role="radio" aria-checked="false">Changed from usual 2</button></div></div>
+            <p class="form-section__intro">Yes or no questions most applications ask in some wording. Each has a usual answer; change it here only where Sam's is different.</p>
+            <div class="qa-list">
+              <div class="qa-row is-usual"><div class="qa-row__q">Over 18?</div>
+                <div class="seg" role="radiogroup" aria-label="Over 18"><button type="button" class="seg__btn" role="radio" aria-checked="true">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="false">No</button></div></div>
+              <div class="qa-row"><div class="qa-row__q">Willing to travel? <span class="chip chip--ready">Changed</span><span class="qa-row__hint">Usual answer: Yes</span></div>
+                <div class="seg" role="radiogroup" aria-label="Willing to travel"><button type="button" class="seg__btn" role="radio" aria-checked="false">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="true">No</button></div></div>
+              <div class="qa-row is-usual"><div class="qa-row__q">Can pass a background check?</div>
+                <div class="seg" role="radiogroup" aria-label="Can pass a background check"><button type="button" class="seg__btn" role="radio" aria-checked="true">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="false">No</button></div></div>
+              <div class="qa-row is-usual"><div class="qa-row__q">Bound by a non-compete?</div>
+                <div class="seg" role="radiogroup" aria-label="Bound by a non-compete"><button type="button" class="seg__btn" role="radio" aria-checked="false">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="true">No</button></div></div>
+              <div class="qa-row is-usual"><div class="qa-row__q">Previously worked at the company?</div>
+                <div class="seg" role="radiogroup" aria-label="Previously worked at the company"><button type="button" class="seg__btn" role="radio" aria-checked="false">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="true">No</button></div></div>
+            </div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="sec-self">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-self">Self-identification</h2></div>
+            <div class="sealed"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-lock"></use></svg><div class="sealed__text"><span class="sealed__title">7 answers, hidden</span>
+              <span class="sealed__note">Gender, race, veteran and disability status and the like. Kept in this browser and your Zytheq account. Used only for the voluntary questions on forms, and not sent to the AI unless you allow that in Settings.</span></div>
+              <button type="button" class="btn btn--sm"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg>Show</button></div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="sec-auto">
+            <div class="form-section__head"><h2 class="form-section__title" id="sec-auto">Job sites and automation</h2></div>
+            <div class="set-list">
+              <div class="set-row"><div><div class="set-row__title">Write a resume when a job arrives</div><p class="set-row__desc">For jobs that pass Sam's checks. Never: a resume is only written when you press "Write it now".</p></div>
+                <select aria-label="Write a resume when a job arrives"><option>For every job that passes</option><option>Never</option></select></div>
+              <div class="set-row set-row--stack"><div><div class="set-row__title">Sign-in for job sites <span class="chip chip--meaning chip--caution">Private</span></div><p class="set-row__desc">Some sites want an account before applying. With a password saved, Zytheq creates the account the first time and signs in after that. Empty: it stops at sign-in pages and asks you. Kept in this browser only.</p></div>
+                <div class="form-grid">
+                  <div class="field"><label class="field__label" for="c-site-mail">Email for accounts</label><input id="c-site-mail" type="email" value="sam.rivera@example.com"></div>
+                  <div class="field"><label class="field__label" for="c-site-pw">Password</label><div class="field__row"><input id="c-site-pw" type="password" value="example-only"><button type="button" class="btn btn--icon" title="Show the password" aria-label="Show the password"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg></button></div></div>
+                </div></div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="savebar" role="region" aria-label="Unsaved changes"><span class="savebar__text">2 unsaved changes</span><button type="button" class="btn">Discard</button><button type="button" class="btn btn--primary">Save changes</button></div>
+    </section>
+
+    <!-- ============================== Settings ============================== -->
+    <section class="page page--form screen" id="settings" aria-label="Settings">
+      <header class="page-head">
+        <div class="page-head__text">
+          <h1 class="page-title">Settings</h1>
+          <p class="page-sub">How far Zytheq goes on its own, what the AI may see, and what it remembers. Changes apply at once.</p>
+        </div>
+      </header>
+      <div class="form-layout">
+        <nav class="section-index" aria-label="Sections">
+          <a href="#settings" aria-current="true">Applying</a>
+          <a href="#settings">AI</a>
+          <a href="#settings">Memory and data</a>
+          <a href="#settings">Connections</a>
+          <a href="#settings">Advanced</a>
+        </nav>
+        <div class="form-main">
+          <section class="card form-section" aria-labelledby="set-apply">
+            <div class="form-section__head"><h2 class="form-section__title" id="set-apply">Applying</h2></div>
+            <div class="set-list">
+              <div class="set-row"><div><div class="set-row__title">Fill each new step by itself</div><p class="set-row__desc">When a form moves to its next step, that step is filled without waiting for you.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="sr-only">Fill each new step by itself</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Submit at the last step <span class="chip chip--meaning chip--caution">Acts without asking</span></div><p class="set-row__desc">Presses the final Submit when every required field is filled. Off: it stops there and waits for you. This is the same switch as "At the last step" on the Inbox.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox"><span class="switch__track"></span><span class="sr-only">Submit at the last step</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Tick privacy and terms boxes <span class="chip chip--meaning chip--caution">Acts without asking</span></div><p class="set-row__desc">Ticks the boxes that say the candidate agrees to a site's privacy notice and terms. Off: it stops and asks.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="sr-only">Tick privacy and terms boxes</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Replace what a form already holds</div><p class="set-row__desc">Overwrites values a site filled in by itself with the candidate's own. Off: fields that already hold something are left alone.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox"><span class="switch__track"></span><span class="sr-only">Replace what a form already holds</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Open the panel on application pages</div><p class="set-row__desc">Shows the Zytheq panel as soon as a page looks like an application form.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="sr-only">Open the panel on application pages</span></label></div>
+            </div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="set-ai">
+            <div class="form-section__head"><h2 class="form-section__title" id="set-ai">AI</h2><span class="chip chip--lg chip--meaning chip--good"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Key works · checked 2 min ago</span></div>
+            <div class="set-list">
+              <div class="set-row"><div><div class="set-row__title">Use AI</div><p class="set-row__desc">Lets a model answer questions that have no saved answer and write tailored resumes. Off: only saved answers are used.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="sr-only">Use AI</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Tailor the resume to each job</div><p class="set-row__desc">Writes a version of the candidate's resume for each job from its description.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="sr-only">Tailor the resume to each job</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Ask before each request</div><p class="set-row__desc">Shows what would be sent and waits for your OK. Slower, and nothing leaves without you seeing it.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox"><span class="switch__track"></span><span class="sr-only">Ask before each request</span></label></div>
+              <div class="set-row"><div><div class="set-row__title">Let the AI see self-identification and date of birth <span class="chip chip--meaning chip--caution">Private data</span></div><p class="set-row__desc">Off: those answers are filled from the profile only and never sent to the model.</p></div>
+                <label class="switch"><input class="switch__input" type="checkbox"><span class="switch__track"></span><span class="sr-only">Let the AI see self-identification and date of birth</span></label></div>
+              <div class="set-row set-row--stack"><div><div class="set-row__title">Model and key</div><p class="set-row__desc">The key is kept in this browser. It is shown once when you type it and hidden after that.</p></div>
+                <div class="form-grid">
+                  <div class="field"><label class="field__label" for="s-prov">Provider</label><select id="s-prov"><option>Groq</option><option>OpenAI</option><option>Anthropic</option></select></div>
+                  <div class="field span-2"><label class="field__label" for="s-key">API key</label><div class="field__row"><input id="s-key" class="grow" value="gsk_••••••••••••3f9a" readonly><button type="button" class="btn">Change</button><button type="button" class="btn btn--quiet"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-refresh"></use></svg>Test the key</button></div></div>
+                </div></div>
+            </div>
+          </section>
+
+          <section class="card form-section" aria-labelledby="set-conn">
+            <div class="form-section__head"><h2 class="form-section__title" id="set-conn">Connections</h2></div>
+            <div class="set-list">
+              <div class="set-row"><div><div class="set-row__title">Job portal inbox <span class="chip chip--meaning chip--good">Last job 12 min ago</span></div><p class="set-row__desc">Jobs you send from the job portal arrive through this address. Treat it like a password.</p></div>
+                <div class="set-row__control"><code class="code">https://…/functions/v1/inbox</code><button type="button" class="btn btn--sm"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-copy"></use></svg>Copy address</button></div></div>
+              <div class="set-row"><div><div class="set-row__title">Account sync <span class="chip chip--quiet">Synced 2 min ago</span></div><p class="set-row__desc">Profiles and answers are kept in your Zytheq account so another browser can use them.</p></div>
+                <button type="button" class="btn btn--sm"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-refresh"></use></svg>Sync now</button></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== Parts ============================== -->
+    <section class="page page--form screen" id="parts" aria-label="Parts">
+      <header class="page-head">
+        <div class="page-head__text">
+          <h1 class="page-title">Parts</h1>
+          <p class="page-sub">Every part the screens are built from, in each of its states. Not a product page.</p>
+        </div>
+      </header>
+      <div class="parts">
+        <section class="card form-section">
+          <h2 class="form-section__title">Buttons</h2>
+          <div class="parts__row">
+            <button type="button" class="btn btn--primary"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Primary</button>
+            <button type="button" class="btn">Default</button>
+            <button type="button" class="btn btn--accent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Your move</button>
+            <button type="button" class="btn btn--quiet">Quiet</button>
+            <button type="button" class="btn btn--danger"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg>Delete candidate…</button>
+            <button type="button" class="btn" disabled>Disabled</button>
+            <button type="button" class="btn btn--sm">Small</button>
+            <button type="button" class="btn btn--sm btn--accent"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Continue</button>
+            <button type="button" class="btn btn--quiet btn--sm btn--icon" aria-label="More"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg></button>
+          </div>
+          <p class="muted-2 t-meta">One gradient button per screen: the one thing the screen is for. Row actions use "Your move" (ember outline) or Default.</p>
+        </section>
+        <section class="card form-section">
+          <h2 class="form-section__title">States</h2>
+          <div class="parts__row">
+            <span class="chip chip--lg chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Needs you</span>
+            <span class="chip chip--lg chip--ready">Ready to submit</span>
+            <span class="chip chip--lg chip--ready">Ready to apply</span>
+            <span class="chip chip--lg chip--live"><span class="dot dot--action dot--pulse" aria-hidden="true"></span>Applying now</span>
+            <span class="chip chip--lg chip--live"><span class="dot dot--action dot--pulse" aria-hidden="true"></span>Writing the resume</span>
+            <span class="chip chip--lg chip--quiet">Waiting for a resume</span>
+            <span class="chip chip--lg chip--quiet">Being checked</span>
+            <span class="chip chip--lg chip--meaning chip--good"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>Applied</span>
+            <span class="chip chip--lg chip--meaning chip--problem"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-block"></use></svg>Failed</span>
+            <span class="chip chip--lg chip--quiet">Skipped</span>
+            <span class="chip chip--lg chip--quiet">Screened out</span>
+            <span class="chip chip--lg chip--quiet">Closed</span>
+            <span class="chip chip--lg chip--meaning chip--caution">No candidate</span>
+          </div>
+          <p class="muted-2 t-meta">Amber: needs a person. Ember: your move. Violet: working by itself. Green: done. Red: broke. Grey: waiting or left out.</p>
+        </section>
+        <div class="parts__grid">
+          <section class="card form-section">
+            <h2 class="form-section__title">Controls</h2>
+            <div class="parts__row">
+              <label class="switch"><input class="switch__input" type="checkbox" checked><span class="switch__track"></span><span class="switch__label">On</span></label>
+              <label class="switch"><input class="switch__input" type="checkbox"><span class="switch__track"></span><span class="switch__label">Off</span></label>
+              <label class="check"><input type="checkbox" checked><span>Ticked</span></label>
+              <label class="check"><input type="checkbox"><span>Not ticked</span></label>
+            </div>
+            <div class="parts__row">
+              <div class="seg" role="radiogroup" aria-label="Example"><button type="button" class="seg__btn" role="radio" aria-checked="true">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="false">No</button></div>
+              <div class="seg" role="radiogroup" aria-label="Example"><button type="button" class="seg__btn" role="radio" aria-checked="false">Stop for me</button><button type="button" class="seg__btn" role="radio" aria-checked="true">Submit</button></div>
+              <select aria-label="Example"><option>A dropdown shows its arrow</option></select>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label class="field__label" for="p-a">Field</label><input id="p-a" value="Filled in"></div>
+              <div class="field"><label class="field__label" for="p-b">Empty<span class="field__tag">Often asked</span></label><input id="p-b" placeholder="What goes here"></div>
+              <div class="field"><label class="field__label" for="p-c">Wrong</label><input id="p-c" value="no" aria-invalid="true"><span class="field__error">Says what is wrong and what to type.</span></div>
+            </div>
+          </section>
+          <section class="card form-section">
+            <h2 class="form-section__title">Messages</h2>
+            <div class="banner banner--caution" role="status"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg><span>Zytheq could not reach the AI. Jobs wait until it answers again.</span></div>
+            <div class="banner banner--problem" role="alert"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-block"></use></svg><span>The key was refused. Check it under Settings, AI.</span></div>
+            <div class="toast toast--good"><span>Saved. Sam's answers are up to date.</span></div>
+            <div class="savebar"><span class="savebar__text">2 unsaved changes</span><button type="button" class="btn">Discard</button><button type="button" class="btn btn--primary">Save changes</button></div>
+          </section>
+          <section class="card form-section">
+            <h2 class="form-section__title">Menu on a row</h2>
+            <div class="menu" role="menu">
+              <button type="button" class="menu__item" role="menuitem"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg>View resume</button>
+              <button type="button" class="menu__item" role="menuitem"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg>Open the posting</button>
+              <button type="button" class="menu__item" role="menuitem"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg>Put back in line</button>
+              <div class="menu__rule"></div>
+              <button type="button" class="menu__item menu__item--danger" role="menuitem"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg>Remove from the inbox…</button>
+            </div>
+          </section>
+          <section class="card form-section">
+            <h2 class="form-section__title">A question before something is lost</h2>
+            <div class="dlg" open>
+              <div class="dlg__head"><h3 class="dlg__title">Delete Sam Rivera?</h3><button type="button" class="btn btn--sm btn--quiet dlg__close" aria-label="Close"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg></button></div>
+              <div class="dlg__body"><p class="dlg__lead">This removes Sam's details, 31 saved answers and 2 resumes from this browser and your account. The 61 applications already sent stay in History. It cannot be undone.</p></div>
+              <div class="dlg__foot"><span class="dlg__status"></span><button type="button" class="btn">Keep Sam</button><button type="button" class="btn btn--danger">Delete Sam Rivera</button></div>
+            </div>
+          </section>
+        </div>
+        <section class="card card--flush">
+          <div class="empty"><svg class="icon" width="24" height="24" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-inbox"></use></svg><h2 class="empty__title">Nothing in the inbox yet</h2>
+            <p class="empty__text">Jobs you send from the job portal land here, for the person you picked. Each one is checked, gets a resume written, and then waits for you or is applied to, depending on the switch above.</p>
+            <button type="button" class="btn">Show the inbox address</button></div>
+        </section>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ============================== one job, opened from the inbox ============================== -->
+<div class="overlay-host" id="job">
+  <a class="scrim" href="#inbox" aria-label="Close"></a>
+  <aside class="drawer" aria-label="Senior Software Engineer, Spend">
+    <header class="drawer__head">
+      <span class="mono-tile hue-9" aria-hidden="true">N</span>
+      <div class="drawer__heading">
+        <h2 class="drawer__title">Senior Software Engineer, Spend</h2>
+        <div class="lrow__meta"><span class="lrow__company">Northwind Robotics</span><span class="sep">San Francisco, CA</span><span class="lrow__pay">$185k–240k</span></div>
+        <div class="cluster cluster--tight"><span class="chip chip--lg chip--meaning chip--caution"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Needs you</span><span class="chip chip--lg chip--quiet">Greenhouse</span><span class="chip chip--lg chip--quiet">for Sam Rivera</span></div>
+      </div>
+      <a class="btn btn--quiet btn--sm btn--icon" href="#inbox" aria-label="Close"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg></a>
+    </header>
+    <div class="drawer__body">
+      <div class="needs-box">
+        <div class="needs-box__title"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>Two required questions have no answer</div>
+        <p class="t-meta muted">Answer them here. They are saved to Sam's answers, and the application carries on from step 3.</p>
+        <div class="field"><label class="field__label" for="n-1">How many years of experience do you have with Go?</label><input id="n-1" inputmode="numeric" placeholder="A number"></div>
+        <div class="field"><span class="field__label">Can you work from the San Francisco office three days a week?</span>
+          <div class="seg" role="radiogroup" aria-label="Can you work from the San Francisco office three days a week?"><button type="button" class="seg__btn" role="radio" aria-checked="false">Yes</button><button type="button" class="seg__btn" role="radio" aria-checked="false">No</button></div></div>
+        <div class="cluster"><button type="button" class="btn btn--primary"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-play"></use></svg>Save and continue</button><button type="button" class="btn"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg>Open its tab</button></div>
+      </div>
+      <div>
+        <p class="block-label">What happened</p>
+        <ol class="timeline">
+          <li><time>09:12</time><span>Arrived from the job portal</span></li>
+          <li data-tone="done"><time>09:12</time><span>Checked: the right kind of role, enough years of experience</span></li>
+          <li data-tone="done"><time>10:00</time><span>Resume written</span></li>
+          <li data-tone="working"><time>10:04</time><span>Started applying</span></li>
+          <li data-tone="needs"><time>10:06</time><span><strong>Stopped at step 3 of 4.</strong> Two required questions have no saved answer.</span></li>
+        </ol>
+      </div>
+      <div>
+        <p class="block-label">Resume written for this job</p>
+        <div class="file-item"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-file"></use></svg><span class="file-item__name">Sam_Rivera_Northwind_Senior_SWE.pdf</span><span class="file-item__meta">10:00</span><button type="button" class="btn btn--quiet btn--sm"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg>View</button><button type="button" class="btn btn--quiet btn--sm">Write again</button></div>
+      </div>
+      <div>
+        <p class="block-label">From the job portal</p>
+        <dl class="kv">
+          <dt>Experience asked</dt><dd>5+ years</dd>
+          <dt>Arrangement</dt><dd>Hybrid</dd>
+          <dt>Visa sponsorship</dt><dd>Not mentioned</dd>
+          <dt>Posted</dt><dd>9 Dec</dd>
+          <dt>Job code</dt><dd><span class="mono">JD 13T8NI317Q</span></dd>
+        </dl>
+      </div>
+    </div>
+    <footer class="drawer__foot">
+      <button type="button" class="btn"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#i-external"></use></svg>Open the posting</button>
+      <span class="grow"></span>
+      <button type="button" class="btn btn--quiet">Skip this job</button>
+    </footer>
+  </aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+Fonts in this folder are bundled under the SIL Open Font License 1.1 (https://openfontlicense.org):
+- Geist and Geist Mono, Copyright (c) Vercel, in collaboration with basement.studio
+- Instrument Serif, Copyright (c) the Instrument Serif Project Authors
+Files come from the Fontsource npm packages (latin subsets).
