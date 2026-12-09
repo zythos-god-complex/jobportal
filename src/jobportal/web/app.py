@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from jobportal.web import routes_feed, routes_health, routes_pages, routes_settings
+from jobportal.web import routes_feed, routes_health, routes_pages, routes_settings, routes_zytheq
 from jobportal.web.deps import Deps
 from jobportal.web.routes_pages import STATIC_DIR
 
@@ -51,6 +51,7 @@ def create_app(deps: Deps) -> FastAPI:
     app.include_router(routes_feed.router)
     app.include_router(routes_settings.router)
     app.include_router(routes_health.router)
+    app.include_router(routes_zytheq.router)
     app.include_router(routes_pages.router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

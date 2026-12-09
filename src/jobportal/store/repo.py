@@ -463,6 +463,42 @@ class ChainEntryState:
         return out
 
 
+@dataclass
+class OutboxRow:
+    """One chosen job for one Zytheq candidate (table zytheq_outbox, see pipeline.zytheq)."""
+    id: int
+    job_key: str                     # the id sent to Zytheq
+    job_pk: int                      # jobs.id of the posting that was chosen
+    company_name: str
+    title: str
+    url: str
+    candidate_id: str
+    candidate_name: str
+    status: str                      # waiting | sent | failed
+    attempts: int
+    next_try_at: datetime | None     # not before this (a failed try backs off; a held row is looked at again)
+    hold_until: datetime | None      # waiting for the job's description until then
+    last_error: str
+    assigned: bool | None            # Zytheq's answer: the candidate was recognised
+    duplicate: bool | None           # Zytheq's answer: it already had this job for this candidate
+    created_at: str
+    updated_at: str
+    sent_at: str | None
+    payload: dict[str, Any] | None = None    # the request body; only loaded when asked for
+
+    def to_dict(self) -> dict[str, Any]:
+        out = asdict(self)
+        out.pop("payload", None)
+        out["next_try_at"] = ts_opt(self.next_try_at)
+        out["hold_until"] = ts_opt(self.hold_until)
+        return out
+
+
+_OUTBOX_COLS = ("id, job_key, job_pk, company_name, title, url, candidate_id, candidate_name, status, attempts, "
+                "next_try_at, hold_until, last_error, assigned, duplicate, created_at, updated_at, sent_at")
+OUTBOX_STATUSES = ("waiting", "sent", "failed")
+
+
 COVERAGE_COLUMNS = (
     "name", "groups", "status", "status_reason", "ats_type", "ats_id", "state", "enabled", "delayed_source",
     "last_success_at", "last_attempt_at", "open_jobs_seen", "matches", "consecutive_failures", "careers_url",
@@ -1508,6 +1544,190 @@ class Repository:
         if not members:  # closed job: still show itself
             members = [GroupMember(job.id, job.url, job.locations, job.countries)]
         return JobDetail(job=job, members=members, locations=_merge_locations(members, job.locations))
+
+    # ----- Zytheq outbox (pipeline.zytheq) ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _outbox_row(r: sqlite3.Row, with_payload: bool = False) -> OutboxRow:
+        payload: dict[str, Any] | None = None
+        if with_payload and r["payload"]:
+            try:
+                loaded = json.loads(_decompress(r["payload"]) or "null")
+                payload = loaded if isinstance(loaded, dict) else None
+            except (zlib.error, UnicodeDecodeError, ValueError):
+                payload = None            # an unreadable stored body: the worker marks the row failed
+        return OutboxRow(
+            id=r["id"], job_key=r["job_key"], job_pk=r["job_pk"], company_name=r["company_name"], title=r["title"],
+            url=r["url"], candidate_id=r["candidate_id"], candidate_name=r["candidate_name"], status=r["status"],
+            attempts=r["attempts"], next_try_at=parse_ts(r["next_try_at"]), hold_until=parse_ts(r["hold_until"]),
+            last_error=r["last_error"], assigned=None if r["assigned"] is None else bool(r["assigned"]),
+            duplicate=None if r["duplicate"] is None else bool(r["duplicate"]), created_at=r["created_at"],
+            updated_at=r["updated_at"], sent_at=r["sent_at"], payload=payload)
+
+    def outbox_put(self, *, job_key: str, job_pk: int, company_name: str, title: str, url: str, candidate_id: str,
+                   candidate_name: str, payload: Mapping[str, Any], hold_until: datetime | None, now: datetime,
+                   force: bool = False) -> str:
+        """Queue one job for one candidate. Returns "queued" (a new row), "requeued" (a failed row, or with force
+        any row, set back to waiting with the fresh body) or "already" (waiting or sent: left as it is)."""
+        now_s = ts(now)
+        blob = _compress(_dumps(dict(payload)))
+        with self.db.write() as c:
+            row = c.execute("SELECT id, status FROM zytheq_outbox WHERE job_key = ? AND candidate_id = ?",
+                            (job_key, candidate_id)).fetchone()
+            if row is None:
+                c.execute(
+                    "INSERT INTO zytheq_outbox (job_key, job_pk, company_name, title, url, candidate_id, "
+                    "candidate_name, payload, hold_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (job_key, job_pk, company_name, title, url, candidate_id, candidate_name, blob,
+                     ts_opt(hold_until), now_s, now_s))
+                return "queued"
+            if row["status"] != "failed" and not force:
+                return "already"
+            c.execute(
+                "UPDATE zytheq_outbox SET job_pk = ?, company_name = ?, title = ?, url = ?, candidate_name = ?, "
+                "payload = ?, status = 'waiting', attempts = 0, next_try_at = NULL, hold_until = ?, last_error = '', "
+                "assigned = NULL, duplicate = NULL, sent_at = NULL, updated_at = ? WHERE id = ?",
+                (job_pk, company_name, title, url, candidate_name, blob, ts_opt(hold_until), now_s, row["id"]))
+            return "requeued"
+
+    def outbox_for_jobs(self, job_pks: Sequence[int]) -> list[OutboxRow]:
+        """Every outbox row of the given postings (jobs.id), any status, without the bodies."""
+        out: list[OutboxRow] = []
+        for chunk in _chunks(list(dict.fromkeys(int(p) for p in job_pks))):
+            marks = ",".join("?" * len(chunk))
+            out += [self._outbox_row(r) for r in self._rows(
+                f"SELECT {_OUTBOX_COLS} FROM zytheq_outbox WHERE job_pk IN ({marks})", list(chunk))]
+        return out
+
+    def group_job_pks(self, group_key: str) -> list[int]:
+        """jobs.id of every stored posting in a group (open or closed): the same job in its other places."""
+        return [int(r["id"]) for r in self._rows("SELECT id FROM jobs WHERE group_key = ?", (group_key,))]
+
+    def outbox_delete(self, row_ids: Sequence[int]) -> None:
+        ids = [int(i) for i in row_ids]
+        if not ids:
+            return
+        with self.db.write() as c:
+            for chunk in _chunks(ids):
+                c.execute(f"DELETE FROM zytheq_outbox WHERE id IN ({','.join('?' * len(chunk))})", list(chunk))
+
+    def outbox_due(self, now: datetime, limit: int = 25) -> list[OutboxRow]:
+        """Waiting rows whose time has come, oldest first, bodies loaded."""
+        rows = self._rows(
+            f"SELECT {_OUTBOX_COLS}, payload FROM zytheq_outbox WHERE status = 'waiting' "
+            "AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY id LIMIT ?", (ts(now), limit))
+        return [self._outbox_row(r, True) for r in rows]
+
+    def outbox_wait_s(self, now: datetime) -> float | None:
+        """Seconds until the next waiting row is due: 0 when one is due now, None when nothing is waiting."""
+        row = self._row("SELECT COUNT(*) AS n, COALESCE(SUM(next_try_at IS NULL), 0) AS ready, MIN(next_try_at) AS t "
+                        "FROM zytheq_outbox WHERE status = 'waiting'")
+        if row is None or not row["n"]:
+            return None
+        if row["ready"]:
+            return 0.0
+        due = parse_ts(row["t"])
+        return max((due - _utc(now)).total_seconds(), 0.0) if due else 0.0
+
+    def outbox_sent(self, row_id: int, now: datetime, *, assigned: bool | None, duplicate: bool | None) -> None:
+        """The inbox took the job. The stored body is emptied (it is no longer needed)."""
+        now_s = ts(now)
+        with self.db.write() as c:
+            c.execute(
+                "UPDATE zytheq_outbox SET status = 'sent', sent_at = ?, updated_at = ?, attempts = attempts + 1, "
+                "next_try_at = NULL, hold_until = NULL, last_error = '', assigned = ?, duplicate = ?, payload = ? "
+                "WHERE id = ?",
+                (now_s, now_s, None if assigned is None else int(assigned),
+                 None if duplicate is None else int(duplicate), b"", row_id))
+
+    def outbox_tried(self, row_id: int, now: datetime, error: str, *, next_try_at: datetime | None,
+                     counted: bool = True) -> None:
+        """A try that did not get through. next_try_at None = no further tries (the row is marked failed).
+        counted=False: the fault was not this row's (no connection, a refused key), so it costs it no try."""
+        with self.db.write() as c:
+            c.execute(
+                "UPDATE zytheq_outbox SET attempts = attempts + ?, last_error = ?, next_try_at = ?, status = ?, "
+                "updated_at = ? WHERE id = ?",
+                (1 if counted else 0, error[:300], ts_opt(next_try_at),
+                 "waiting" if next_try_at is not None else "failed", ts(now), row_id))
+
+    def outbox_look_again(self, row_id: int, at: datetime) -> None:
+        """A held row (waiting for its description) is looked at again at `at`. Not counted as a try."""
+        with self.db.write() as c:
+            c.execute("UPDATE zytheq_outbox SET next_try_at = ? WHERE id = ? AND status = 'waiting'", (ts(at), row_id))
+
+    def outbox_set_payload(self, row_id: int, payload: Mapping[str, Any], now: datetime, *,
+                           hold_until: datetime | None) -> None:
+        with self.db.write() as c:
+            c.execute("UPDATE zytheq_outbox SET payload = ?, hold_until = ?, updated_at = ? WHERE id = ?",
+                      (_compress(_dumps(dict(payload))), ts_opt(hold_until), ts(now), row_id))
+
+    def outbox_counts(self) -> dict[str, int]:
+        out = {status: 0 for status in OUTBOX_STATUSES}
+        for r in self._rows("SELECT status, COUNT(*) AS n FROM zytheq_outbox GROUP BY status"):
+            out[r["status"]] = int(r["n"])
+        return out
+
+    def outbox_stamp(self) -> str:
+        """Changes whenever a row is added, sent, fails or is queued again (for the dashboard's cheap polling)."""
+        r = self._row("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS t, COALESCE(SUM(status = 'sent'), 0) AS s, "
+                      "COALESCE(SUM(status = 'failed'), 0) AS f, COALESCE(MAX(id), 0) AS top FROM zytheq_outbox")
+        return f"{r['n']}|{r['t']}|{r['s']}|{r['f']}|{r['top']}"
+
+    def outbox_marks(self, job_pk: int | None = None) -> list[dict[str, Any]]:
+        """What the feed shows on its rows: one entry per outbox row whose job is still stored, with that job's
+        current group key (the same job in another place carries the mark too). With job_pk: only the rows of
+        that posting and of the other postings in its group."""
+        sql = ("SELECT o.job_pk, j.group_key, o.candidate_id, o.candidate_name, o.status, o.assigned, o.sent_at, "
+               "o.hold_until, o.last_error FROM zytheq_outbox o JOIN jobs j ON j.id = o.job_pk")
+        params: tuple[Any, ...] = ()
+        if job_pk is not None:
+            sql += " WHERE o.job_pk = ? OR j.group_key = (SELECT group_key FROM jobs WHERE id = ?)"
+            params = (job_pk, job_pk)
+        return [{
+            "job": int(r["job_pk"]), "group": r["group_key"], "cid": r["candidate_id"], "name": r["candidate_name"],
+            "status": r["status"], "assigned": None if r["assigned"] is None else bool(r["assigned"]),
+            "sent_at": r["sent_at"], "held": r["hold_until"] is not None and r["status"] == "waiting",
+            "error": r["last_error"],
+        } for r in self._rows(sql + " ORDER BY o.id", params)]
+
+    def outbox_list(self, *, status: str | None = None, limit: int = 200) -> list[OutboxRow]:
+        """Newest changes first, for the dashboard's outbox window."""
+        where, params = "", []
+        if status in OUTBOX_STATUSES:
+            where, params = " WHERE status = ?", [status]
+        rows = self._rows(f"SELECT {_OUTBOX_COLS} FROM zytheq_outbox{where} ORDER BY updated_at DESC, id DESC LIMIT ?",
+                          (*params, max(1, min(int(limit), 1000))))
+        return [self._outbox_row(r) for r in rows]
+
+    def outbox_requeue_failed(self, now: datetime, row_ids: Sequence[int] | None = None) -> int:
+        """Failed rows go back to waiting (all of them, or the given ones). Returns how many."""
+        sql = ("UPDATE zytheq_outbox SET status = 'waiting', attempts = 0, next_try_at = NULL, last_error = '', "
+               "updated_at = ? WHERE status = 'failed' AND length(payload) > 0")
+        with self.db.write() as c:
+            if row_ids is None:
+                return int(c.execute(sql, (ts(now),)).rowcount or 0)
+            n = 0
+            for chunk in _chunks([int(i) for i in row_ids]):
+                n += int(c.execute(sql + f" AND id IN ({','.join('?' * len(chunk))})", (ts(now), *chunk)).rowcount or 0)
+            return n
+
+    def outbox_hurry(self, now: datetime) -> int:
+        """Rows waiting for their next try are due now (the owner asked). Rows waiting for a description keep
+        their own pace."""
+        with self.db.write() as c:
+            return int(c.execute("UPDATE zytheq_outbox SET next_try_at = NULL, updated_at = ? WHERE status = 'waiting' "
+                                 "AND hold_until IS NULL AND next_try_at IS NOT NULL", (ts(now),)).rowcount or 0)
+
+    def outbox_purge(self, now: datetime, *, sent_days: int = 90, failed_days: int = 60) -> int:
+        """Forget old rows: sent ones whose job is no longer stored, and failures nobody retried."""
+        with self.db.write() as c:
+            a = c.execute("DELETE FROM zytheq_outbox WHERE status = 'sent' AND sent_at < ? "
+                          "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = zytheq_outbox.job_pk)",
+                          (ts(now - timedelta(days=sent_days)),)).rowcount or 0
+            b = c.execute("DELETE FROM zytheq_outbox WHERE status = 'failed' AND updated_at < ?",
+                          (ts(now - timedelta(days=failed_days)),)).rowcount or 0
+        return int(a) + int(b)
 
     # ----- health and exports ----------------------------------------------------------------------------------------------
 

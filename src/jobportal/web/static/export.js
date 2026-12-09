@@ -255,7 +255,7 @@
     if (!dlg) return;
     const n = current.rows.length;
     ui.count.textContent = n
-      ? J.plural(n, "job") + ": everything your filters show right now. A job posted in several places counts once."
+      ? J.plural(n, "job") + ": " + (current.ctx.what || "everything your filters show right now") + ". A job posted in several places counts once."
       : "No job matches your filters, so there is nothing to export.";
     for (const [key, box] of ui.boxes) {
       box.checked = state.fields.has(key);
@@ -332,7 +332,8 @@
     document.body.append(dlg);
   }
 
-  /** open(rows, ctx): rows = the feed rows to export, in the order shown; ctx.level(row) -> the level text. */
+  /** open(rows, ctx): rows = the feed rows to export, in the order shown; ctx.level(row) -> the level text;
+   *  ctx.what = what the rows are when they are not "everything the filters show" (e.g. "the jobs you ticked"). */
   function open(rows, ctx) {
     build();
     current = { rows: Array.isArray(rows) ? rows : [], ctx: ctx || {} };

@@ -19,6 +19,7 @@ Status: built, but never run. Written 2026-12-07, built 2026-12-07 to 2026-12-08
 | Store, cycle, new-only logic, scheduler, AI worker | Written. |
 | Dashboard (Feed, Job detail, Settings, Health) | Written. |
 | App entry point, Windows scripts, README | Written. The `.bat` files have never run on Windows. |
+| Sending chosen jobs to Zytheq (tick rows in the feed, send window, outbox, background sender) | Written on 2026-12-09. Off until `ZYTHEQ_INBOX_URL` is in `.env`. README "Sending jobs to Zytheq"; `docs/ZYTHEQ-REPLY.md` has the request format. |
 | Company registry | Built from ten lists plus a public directory of job boards. Numbers below. |
 
 **Not delivered, because of the no-testing rule**

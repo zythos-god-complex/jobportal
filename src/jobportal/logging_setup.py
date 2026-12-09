@@ -1,7 +1,8 @@
 """Logging for the single-process app: one rotating file (5 files x 5 MB = 25 MB at most) plus the console.
 
 Every record passes through RedactFilter before it is written, so API keys never reach the log file or the
-console, whatever the message, its arguments or an exception traceback contains.
+console, whatever the message, its arguments or an exception traceback contains. The same goes for the Zytheq
+inbox address (ZYTHEQ_INBOX_URL), which carries its key in the address itself.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -19,7 +21,8 @@ MAX_BYTES = 5 * 1024 * 1024
 BACKUP_COUNT = 4                 # jobportal.log + 4 backups = 5 files, 25 MB in total
 REDACTED = "[redacted]"
 MIN_SECRET_LEN = 6               # shorter values are not treated as secrets (they would mangle ordinary text)
-DEFAULT_KEY_ENVS = ("GROQ_API_KEY",)
+DEFAULT_KEY_ENVS = ("GROQ_API_KEY", "ZYTHEQ_INBOX_URL")
+_SECRET_PARAMS = ("key", "apikey", "api_key", "token", "secret")   # query parameters of an address that are secrets
 
 _GROQ_KEY = re.compile(r"gsk_[A-Za-z0-9_\-]{6,}")
 _BEARER = re.compile(r"(\bbearer\s+)[A-Za-z0-9._~+/=\-]{8,}", re.IGNORECASE)
@@ -41,9 +44,33 @@ def key_env_names(ai_chain_path: Path) -> list[str]:
     return names
 
 
+def _address_secrets(value: str) -> set[str]:
+    """For a secret that is a web address with a key in its query: the key on its own (as written and decoded),
+    so it is also redacted where it turns up without the rest of the address."""
+    out: set[str] = set()
+    if "://" not in value or "?" not in value:
+        return out
+    query = value.split("?", 1)[1].split("#", 1)[0]
+    for pair in query.split("&"):
+        name, _, raw = pair.partition("=")
+        if name.strip().lower() in _SECRET_PARAMS:
+            for form in (raw, unquote(raw)):
+                if len(form) >= MIN_SECRET_LEN:
+                    out.add(form)
+    return out
+
+
 def collect_secrets(names: Iterable[str], env: Mapping[str, str]) -> list[str]:
     """The values of the named variables, longest first so a long secret is replaced before any prefix of it."""
-    values = {env[n] for n in names if env.get(n) and len(env[n]) >= MIN_SECRET_LEN}
+    values: set[str] = set()
+    for name in names:
+        value = env.get(name)
+        if not value:
+            continue
+        for form in (value, value.strip().strip("'\"").strip()):
+            if len(form) >= MIN_SECRET_LEN:
+                values.add(form)
+            values |= _address_secrets(form)
     return sorted(values, key=len, reverse=True)
 
 

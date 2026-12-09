@@ -36,6 +36,12 @@ class Deps:
     apply_settings_change: Callable[[Repository, Any], Any] | None = None
     # re-tests one chain entry by its entry_key; raises KeyError for an unknown key; may return a dict
     retest_ai_entry: Callable[[str], Any] | None = None
+    # Zytheq (pipeline.zytheq). zytheq_status() -> {"enabled": bool, "problem": str, "paused": bool}; None is read
+    # as "not set up". zytheq_candidates(force) -> [{"id", "name"}], raises ZytheqError with a text for the owner;
+    # None while Zytheq is not set up. zytheq_wake() asks the worker to look at the outbox now (thread-safe).
+    zytheq_status: Callable[[], Any] | None = None
+    zytheq_candidates: Callable[[bool], Any] | None = None
+    zytheq_wake: Callable[[], Any] | None = None
 
 
 async def call_maybe_async(fn: Callable[..., Any], *args: Any) -> Any:

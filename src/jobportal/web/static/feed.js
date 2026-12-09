@@ -8,7 +8,12 @@
 //
 // Stored filters (/api/ui-state last_filters) keep the old keys: role, group, company, workplace, jobtype, expmin,
 // expmax, expunstated, nosponsor, us, search. role and group are now arrays; old scalar values are accepted on load.
-// Newer keys: place (list of place keys from places.js), posted ("" | "1" | "3" | "7" days), level (list).
+// Newer keys: place (list of place keys from places.js), posted ("" | "1" | "3" | "7" days), level (list),
+// ats (list of source systems), zy ("" | "unsent" | "sent" | "not:<person id>": what was sent to Zytheq).
+//
+// Ticking rows (the selection) lives in this file only and is not remembered: `sel` holds the group_keys of the
+// ticked rows, always a subset of what the filters show. The bar at the bottom of the window (the dock) acts on
+// it: Send to Zytheq (zytheq.js) or Export (export.js).
 //
 // Shared with the job page through sessionStorage (this tab only):
 //   jobs.feedOrder    JSON array of job ids in the order the feed shows them (after filters), for Previous / Next
@@ -22,6 +27,8 @@
   const P = window.JobsPlaces || {
     NONE: "s:--", placesOf: () => ["s:--"], isState: () => true, stateCode: () => "", label: () => "US, state not given",
   };
+  // zytheq.js: sending ticked jobs to the owner's Zytheq inbox. Without it the feed has no Send button.
+  const Z = window.JobsZytheq || null;
   const { icon, chips, plural, fmtNumber } = J;
 
   const PAGE_SIZE = 200;
@@ -52,7 +59,7 @@
 
   // Failing-filter bits (see failBits): a row passes everything when its mask is 0.
   const B = { US: 1, ROLE: 2, GROUP: 4, COMPANY: 8, WORKPLACE: 16, JOBTYPE: 32, EXP: 64, SPONSOR: 128, SEARCH: 256, NEW: 512,
-    PLACE: 1024, POSTED: 2048, LEVEL: 4096 };
+    PLACE: 1024, POSTED: 2048, LEVEL: 4096, ATS: 8192, ZY: 16384 };
 
   const feed = {
     rows: new Map(),          // group_key -> row (all rows the server sent, held ones included)
@@ -87,29 +94,35 @@
     lastA: null,
     badge: -1,
     freshTimer: 0,
+    picking: false,           // tick boxes are showing on every row
+    lastPick: null,           // group_key ticked or unticked last (Shift+click takes the range from here)
+    atsSig: null,
+    zySig: null,
   };
 
   const F = {
     role: new Set(), group: new Set(), company: "", workplace: "", jobtype: "", expmin: "", expmax: "",
     expunstated: true, nosponsor: false, us: false, search: "",
-    place: new Set(), posted: "", level: new Set(),
+    place: new Set(), posted: "", level: new Set(), ats: new Set(), zy: "",
   };
 
+  const sel = new Set();     // group_keys of the ticked rows
   const nodes = new Map();   // list item key ("r:<group_key>", "d:<day>", "rule") -> element
   const ui = {};             // element references, filled in by buildPage
-  const rail = { roleItems: new Map(), groupItems: new Map(), levelItems: new Map(), sections: {} };
+  const rail = { roleItems: new Map(), groupItems: new Map(), levelItems: new Map(), atsItems: new Map(), sections: {} };
 
   const $id = (id) => document.getElementById(id);
   const toNum = (v) => (v === "" || v === null || v === undefined ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
   const listOf = (v) => (Array.isArray(v) ? v : (v === "" || v === null || v === undefined ? [] : [v]));
   const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const zyEntries = (r) => (Z ? Z.entriesFor(r) : []);
 
   // ================================================================================================ filters
 
   function resetFilterState() {
     F.role = new Set(); F.group = new Set(); F.company = ""; F.workplace = ""; F.jobtype = "";
     F.expmin = ""; F.expmax = ""; F.expunstated = true; F.nosponsor = false; F.us = false; F.search = "";
-    F.place = new Set(); F.posted = ""; F.level = new Set();
+    F.place = new Set(); F.posted = ""; F.level = new Set(); F.ats = new Set(); F.zy = "";
   }
 
   /** What is stored in /api/ui-state (same keys as the old page; role and group are lists now). */
@@ -117,7 +130,7 @@
     return {
       role: [...F.role], group: [...F.group], company: F.company, workplace: F.workplace, jobtype: F.jobtype,
       expmin: F.expmin, expmax: F.expmax, expunstated: F.expunstated, nosponsor: F.nosponsor, us: F.us, search: F.search,
-      place: [...F.place], posted: F.posted, level: [...F.level],
+      place: [...F.place], posted: F.posted, level: [...F.level], ats: [...F.ats], zy: F.zy,
     };
   }
 
@@ -130,11 +143,12 @@
    *  (the old page did the same by keeping "Any"). Old scalar role/group/company values are accepted. */
   function restoreFilters(saved) {
     const s = saved || {};
-    const groups = new Set(); const companies = new Set(); const types = new Set();
+    const groups = new Set(); const companies = new Set(); const types = new Set(); const systems = new Set();
     for (const r of feed.rows.values()) {
       for (const g of r.company_groups || []) groups.add(g);
       companies.add(String(r.company_id));
       if (r.employment_type) types.add(r.employment_type);
+      systems.add(r.ats_type || "");
     }
     F.role = new Set(listOf(s.role).map(String).filter((x) => ROLES.includes(x)));
     F.group = new Set(listOf(s.group).map(String).filter((g) => groups.has(g)));
@@ -155,6 +169,9 @@
     const posted = s.posted === null || s.posted === undefined ? "" : String(s.posted);
     F.posted = POSTED.some(([v]) => v === posted) ? posted : "";
     F.level = new Set(listOf(s.level).map(String).filter((x) => LEVELS.includes(x)));
+    F.ats = new Set(listOf(s.ats).map(String).filter((x) => systems.has(x)));
+    const zy = typeof s.zy === "string" ? s.zy : "";
+    F.zy = Z && /^(unsent|sent|not:.{1,120})$/.test(zy) ? zy : "";
   }
 
   /** The moment a job counts as posted, in ms: its own posted date, else when the app first saw it. A date
@@ -205,6 +222,8 @@
       places: F.place.size ? F.place : null,
       postedAfter: F.posted ? Date.now() - Number(F.posted) * DAY_MS : null,
       levels: F.level.size && F.level.size < LEVELS.length ? F.level : null,
+      ats: F.ats.size ? F.ats : null,
+      zy: F.zy, zyCid: F.zy.startsWith("not:") ? F.zy.slice(4) : "",
     };
   }
 
@@ -235,6 +254,13 @@
     if (c.places && !P.placesOf(r).some((k) => c.places.has(k))) m |= B.PLACE;
     if (c.postedAfter !== null && postedTime(r) < c.postedAfter) m |= B.POSTED;
     if (c.levels && !c.levels.has(levelOf(r))) m |= B.LEVEL;
+    if (c.ats && !c.ats.has(r.ats_type || "")) m |= B.ATS;
+    if (c.zy) {
+      // a send that failed did not reach Zytheq: the job still counts as not sent
+      const live = zyEntries(r).filter((e) => e.status !== "failed");
+      const fails = c.zy === "unsent" ? live.length > 0 : (c.zy === "sent" ? live.length === 0 : live.some((e) => e.cid === c.zyCid));
+      if (fails) m |= B.ZY;
+    }
     return m;
   }
 
@@ -253,8 +279,9 @@
     const sorted = sortedRows();
     const base = feed.held.size ? sorted.filter((r) => !feed.held.has(r.group_key)) : sorted;
     const matched = [];
-    const counts = { role: new Map(), group: new Map(), company: new Map(), place: new Map(), level: new Map() };
+    const counts = { role: new Map(), group: new Map(), company: new Map(), place: new Map(), level: new Map(), ats: new Map() };
     const places = new Set();
+    const systems = new Set();
     const companies = new Map();
     const types = new Set();
     const groups = new Set();
@@ -283,13 +310,16 @@
         const lv = levelOf(r);
         counts.level.set(lv, (counts.level.get(lv) || 0) + 1);
       }
+      const sys = r.ats_type || "";
+      systems.add(sys);
+      if ((m & ~B.ATS) === 0) counts.ats.set(sys, (counts.ats.get(sys) || 0) + 1);
     }
     let heldMatching = 0;
     for (const k of feed.held) {
       const r = feed.rows.get(k);
       if (r && failBits(r, c) === 0) heldMatching += 1;
     }
-    return { c, base, matched, counts, companies, places, types, groups, newCount, usOk, matchedAll, heldMatching };
+    return { c, base, matched, counts, companies, places, types, groups, systems, newCount, usOk, matchedAll, heldMatching };
   }
 
   function badgeNewCount() {
@@ -424,9 +454,11 @@
     syncBadge();
     const a = analyze();
     feed.lastA = a;
+    pruneSelection(a);
     updateRail(a);
     updateBar(a);
     renderList(a);
+    updateDock(a);
     updatePill(a.heldMatching);
     paintHero();
     persistOrderSoon();
@@ -512,6 +544,8 @@
     for (const n of locationBits(r, locs, expanded, locsId)) line2.append(n);
     for (const g of r.company_groups || []) line2.append(chips.group(g));
     for (const f of chips.flags(r)) line2.append(f);
+    const sentChip = Z ? Z.chip(Z.entriesFor(r)) : null;
+    if (sentChip) line2.append(sentChip);
 
     const arrangement = factCell("fact--arr", "Arrangement", r.workplace ? J.workplaceName(r.workplace) : "");
     const type = factCell("fact--type", "Job type", r.employment_type ? J.employmentName(r.employment_type) : "");
@@ -533,10 +567,21 @@
       "aria-label": "Details: " + r.title, dataset: { act: "details" },
     }, icon("chevron-right"));
 
+    // the tick box takes the place of the company tile while rows are being ticked (Select in the bar, or x)
+    const box = el("input", { type: "checkbox", "aria-label": "Select: " + r.title, dataset: { act: "pick" } });
+    box.checked = sel.has(key);
+    box.addEventListener("click", (ev) => onPickClick(key, box, ev));
+    const pick = el("label", {
+      class: "row-pick", title: "Select (x). Shift+click takes everything in between.",
+      onmousedown: (ev) => { if (ev.shiftKey) ev.preventDefault(); },     // no text selection on Shift+click
+    }, box);
+
     const row = el("div", {
-      class: ["job-row", "spot", isN && "is-new", feed.fresh.has(key) && "is-arriving"], tabindex: "-1", dataset: { key },
-    }, gutter, J.monogram(r.company_name), el("div", { class: "job-row__main" }, line1, line2),
+      class: ["job-row", "spot", isN && "is-new", feed.fresh.has(key) && "is-arriving", sel.has(key) && "is-picked"],
+      tabindex: "-1", dataset: { key },
+    }, gutter, J.monogram(r.company_name), pick, el("div", { class: "job-row__main" }, line1, line2),
     el("div", { class: "job-row__facts" }, arrangement, type, exp, visaCell), go);
+    row._pick = box;
     if (expanded) {
       const ul = el("ul", { class: "job-row__locs", id: locsId });
       for (const l of locs) ul.append(el("li", { text: l }));
@@ -572,7 +617,7 @@
       const expanded = (r.locations || []).length > 1 && feed.expanded.has(r.group_key);
       items.push({
         key: "r:" + r.group_key, row: r,
-        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + J.gutterTime(r.first_seen_at),
+        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
         make: () => makeRow(r),
       });
       const next = shownRows[i + 1];
@@ -644,6 +689,7 @@
       if (cn && !cn.classList.contains("is-cursor")) cn.classList.add("is-cursor");
     }
     for (const [k, n] of nodes) if (k.startsWith("r:") && k !== "r:" + feed.cursor) n.classList.remove("is-cursor");
+    syncPicks();
 
     if (restore) {
       const n = nodes.get("r:" + restore.key);
@@ -782,6 +828,17 @@
     ui.newBadge.textContent = fmtNumber(a.newCount);
     ui.seen.hidden = feed.badge <= 0;
     ui.exportBtn.disabled = shown === 0;
+    const showZy = !!Z && Z.visible();
+    ui.zyBtn.hidden = !showZy;
+    if (showZy) {
+      const zc = Z.state.counts;
+      const n = zc.failed || zc.waiting;
+      ui.zyBadge.hidden = !n;
+      ui.zyBadge.textContent = fmtNumber(n);
+      ui.zyBtn.dataset.state = zc.failed ? "failed" : (zc.waiting ? "waiting" : (Z.state.problem ? "failed" : "ok"));
+      ui.zyBtn.title = zc.failed ? plural(zc.failed, "send") + " to Zytheq failed"
+        : (zc.waiting ? plural(zc.waiting, "send") + " to Zytheq waiting" : (Z.state.problem || "What was sent to Zytheq"));
+    }
   }
 
   function updatePill(n) {
@@ -836,6 +893,134 @@
     } finally {
       feed.marking = false;
     }
+  }
+
+  // ================================================================================================ ticking rows
+
+  /** The selection never holds a row the filters no longer show: what is ticked is what you can see ticked. */
+  function pruneSelection(a) {
+    if (!sel.size) return;
+    const live = new Set();
+    for (const r of a.matched) if (sel.has(r.group_key)) live.add(r.group_key);
+    if (live.size === sel.size) return;
+    sel.clear();
+    for (const k of live) sel.add(k);
+  }
+
+  function syncPicks() {
+    for (const [k, n] of nodes) {
+      if (!k.startsWith("r:")) continue;
+      const on = sel.has(k.slice(2));
+      n.classList.toggle("is-picked", on);
+      if (n._pick && n._pick.checked !== on) n._pick.checked = on;
+    }
+  }
+
+  function setPick(key, on) {
+    if (on) sel.add(key); else sel.delete(key);
+  }
+
+  function onPickClick(key, box, ev) {
+    const on = box.checked;
+    if (ev.shiftKey && feed.lastPick && feed.lastPick !== key) {
+      const keys = renderedKeys();
+      const from = keys.indexOf(feed.lastPick);
+      const to = keys.indexOf(key);
+      if (from !== -1 && to !== -1) for (let i = Math.min(from, to); i <= Math.max(from, to); i += 1) setPick(keys[i], on);
+    }
+    setPick(key, on);
+    feed.lastPick = key;
+    scheduleRender();
+  }
+
+  function togglePick(key) {
+    if (!key || !feed.rows.has(key)) return;
+    setPick(key, !sel.has(key));
+    feed.lastPick = key;
+    render();
+  }
+
+  function endPicking() {
+    sel.clear();
+    feed.picking = false;
+    feed.lastPick = null;
+    render();
+  }
+
+  function togglePicking() {
+    if (feed.picking || sel.size) { endPicking(); return; }
+    feed.picking = true;
+    render();
+  }
+
+  function selectAllShown() {
+    const a = feed.lastA;
+    if (!a) return;
+    for (const r of a.matched) sel.add(r.group_key);
+    feed.picking = true;
+    render();
+  }
+
+  /** The ticked rows, in the order the feed shows them. */
+  function selectedRows() {
+    const a = feed.lastA;
+    return a ? a.matched.filter((r) => sel.has(r.group_key)) : [];
+  }
+
+  /** Which posting of a row is sent. A row can stand for the same job in several places: with the Location filter
+   *  on, the posting in a chosen place goes; otherwise the row's own (the one its title links to). */
+  function postingFor(r) {
+    if (!F.place.size || !Array.isArray(r.members) || r.members.length < 2 || typeof P.keysOfLocation !== "function") return r.id;
+    for (const m of r.members) {
+      const locs = Array.isArray(m && m[2]) ? m[2] : [];
+      if (locs.some((loc) => P.keysOfLocation(loc, "").some((k) => F.place.has(k)))) return m[0];
+    }
+    return r.id;
+  }
+
+  function sendSelected() {
+    if (!Z) return;
+    const rows = selectedRows();
+    if (!rows.length) return;
+    Z.openSend(rows.map((r) => ({ id: postingFor(r), title: r.title, company: r.company_name, entries: Z.entriesFor(r) })),
+      { onSent: endPicking });
+  }
+
+  function exportSelected() {
+    const rows = selectedRows();
+    if (!rows.length || !window.JobsExport) return;
+    window.JobsExport.open(rows, exportContext("the jobs you ticked"));
+  }
+
+  /** The bar at the bottom of the window while rows are being ticked. */
+  function buildDock() {
+    ui.dockCount = el("span", { class: "dock__count", "aria-live": "polite", "aria-atomic": "true" });
+    ui.dockAll = el("button", { type: "button", class: "btn btn--sm btn--quiet", onclick: selectAllShown });
+    ui.dockClear = el("button", { type: "button", class: "btn btn--sm btn--quiet", title: "Esc", onclick: endPicking }, "Clear");
+    ui.dockExport = el("button", { type: "button", class: "btn btn--sm btn--quiet", hidden: !window.JobsExport, onclick: exportSelected },
+      icon("download"), "Export");
+    ui.dockSend = el("button", { type: "button", class: "btn btn--sm btn--primary", hidden: !Z, onclick: sendSelected },
+      icon("send"), "Send to Zytheq");
+    ui.dock = el("div", { class: "dock", role: "region", "aria-label": "Ticked jobs", hidden: true },
+      ui.dockCount, ui.dockAll, ui.dockClear, el("span", { class: "dock__rule", "aria-hidden": "true" }), ui.dockExport, ui.dockSend);
+    document.body.append(ui.dock);
+  }
+
+  function updateDock(a) {
+    const n = sel.size;
+    const on = feed.picking || n > 0;
+    ui.dock.hidden = !on;
+    if (on) document.documentElement.dataset.dock = "on"; else delete document.documentElement.dataset.dock;
+    ui.list.classList.toggle("is-picking", on);
+    ui.selectBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!on) return;
+    const total = a.matched.length;
+    ui.dockCount.textContent = n ? fmtNumber(n) + " selected" : "Tick the jobs you want";
+    ui.dockAll.hidden = total === 0 || n >= total;
+    ui.dockAll.textContent = "Select all " + fmtNumber(total);
+    ui.dockClear.textContent = n ? "Clear" : "Done";
+    ui.dockExport.disabled = n === 0;
+    ui.dockSend.disabled = n === 0;
   }
 
   // ================================================================================================ hero
@@ -1067,6 +1252,14 @@
     }
     rail.sections.level = section("Level", levelBox, el("p", { class: "rail__hint muted-2", text: "Read from the words of the job title." }));
 
+    // source system (the job board a company uses) and what was sent to Zytheq: filled in by updateRail
+    ui.atsBox = el("div", { class: "tick-list" });
+    rail.sections.ats = section("Source system", ui.atsBox,
+      el("p", { class: "rail__hint muted-2", text: "The job board a company uses. It decides how applying works." }));
+    ui.zyHost = el("div", { class: "rail__seg" });
+    rail.sections.zy = section("Zytheq", ui.zyHost);
+    rail.sections.zy.el.hidden = true;
+
     // experience
     const numInput = (id, label, key) => {
       const n = el("input", { id, type: "number", min: "0", max: "40", inputmode: "numeric", "aria-label": label });
@@ -1093,7 +1286,8 @@
 
     const keys = el("p", { class: "rail__keys muted-2" },
       el("span", { class: "kbd", text: "/" }), " search  ", el("span", { class: "kbd", text: "j" }), el("span", { class: "kbd", text: "k" }), " move  ",
-      el("span", { class: "kbd", text: "Enter" }), " open  ", el("span", { class: "kbd", text: "d" }), " details  ", el("span", { class: "kbd", text: "n" }), " new only");
+      el("span", { class: "kbd", text: "Enter" }), " open  ", el("span", { class: "kbd", text: "d" }), " details  ", el("span", { class: "kbd", text: "n" }), " new only  ",
+      el("span", { class: "kbd", text: "x" }), " select");
 
     const bar = $id("results-bar");
     bar.insertBefore(searchBox, ui.count);
@@ -1101,7 +1295,7 @@
     bar.after(ui.roleBar);
     body.append(rail.sections.place.el, rail.sections.workplace.el, rail.sections.posted.el, rail.sections.level.el,
       rail.sections.exp.el, rail.sections.group.el, rail.sections.company.el, rail.sections.jobtype.el,
-      rail.sections.visa.el, el("div", { class: "rail__foot" }, ui.reset), keys);
+      rail.sections.ats.el, rail.sections.zy.el, rail.sections.visa.el, el("div", { class: "rail__foot" }, ui.reset), keys);
 
     $id("rail-done").addEventListener("click", () => setRailOpen(false, true));
   }
@@ -1139,7 +1333,61 @@
       jobtype: F.jobtype !== "", exp: F.expmin !== "" || F.expmax !== "" || F.expunstated === false,
       visa: F.nosponsor || F.us,
       place: F.place.size > 0, posted: F.posted !== "", level: F.level.size > 0 && F.level.size < LEVELS.length,
+      ats: F.ats.size > 0, zy: F.zy !== "",
     };
+  }
+
+  /** The Source system list: every job board the loaded jobs come from, by name. */
+  function updateSystemList(a) {
+    const present = [...new Set([...a.systems, ...F.ats])].sort((x, y) => J.atsName(x).localeCompare(J.atsName(y)));
+    rail.sections.ats.el.hidden = present.length < 2 && F.ats.size === 0;
+    const sig = present.join("|");
+    if (sig !== feed.atsSig) {
+      feed.atsSig = sig;
+      rail.atsItems.clear();
+      clear(ui.atsBox);
+      for (const sys of present) {
+        const item = tickItem({
+          label: J.atsName(sys),
+          onToggle: (on) => { if (on) F.ats.add(sys); else F.ats.delete(sys); onFiltersChanged(); },
+        });
+        rail.atsItems.set(sys, item);
+        ui.atsBox.append(item.el);
+      }
+    }
+    for (const [sys, item] of rail.atsItems) item.set(a.counts.ats.get(sys) || 0, F.ats.has(sys));
+  }
+
+  /** The Zytheq choice: any / not sent / sent, and with two or more people "not to <name>". Hidden until Zytheq
+   *  is set up or something was sent. */
+  function updateZyRail() {
+    const on = !!Z && (Z.visible() || F.zy !== "");
+    rail.sections.zy.el.hidden = !on;
+    if (!on) return;
+    const people = Z.people();
+    const named = people.length > 1 ? people : [];          // "Not to <name>" only says something with two or more
+    // a saved "not to" choice for someone who is not offered (one person only, or no longer listed) stays offered
+    const extra = F.zy.startsWith("not:") && !named.some((p) => "not:" + p.id === F.zy) ? F.zy : "";
+    const sig = people.map((p) => p.id + "=" + p.name).join("|") + "||" + extra;
+    if (sig === feed.zySig) {
+      if (ui.segZy && ui.segZy.get() !== F.zy) ui.segZy.set(F.zy);
+      return;
+    }
+    feed.zySig = sig;
+    const options = [{ value: "", label: "Any" }, { value: "unsent", label: "Not sent" }, { value: "sent", label: "Sent" }];
+    for (const p of named) options.push({ value: "not:" + p.id, label: "Not to " + p.name });
+    if (extra) {
+      const known = people.find((p) => "not:" + p.id === extra);
+      options.push({ value: extra, label: "Not to " + (known ? known.name : extra.slice(4)) });
+    }
+    const hadFocus = ui.zyHost.contains(document.activeElement);
+    ui.segZy = J.segmented({
+      label: "Sent to Zytheq", options, value: F.zy, wrap: true, class: "seg--rail",
+      onChange: (v) => { F.zy = v; onFiltersChanged(); },
+    });
+    clear(ui.zyHost).append(ui.segZy.el);
+    const stop = hadFocus ? ui.segZy.el.querySelector('[tabindex="0"]') : null;
+    if (stop) stop.focus({ preventScroll: true });
   }
 
   function updateGroupList(a) {
@@ -1243,6 +1491,8 @@
     updateGroupList(a);
     updateCompanyList(a);
     updatePlaceList(a);
+    updateSystemList(a);
+    updateZyRail();
 
     const extras = [...TYPE_EXTRA.filter((t) => a.types.has(t)),
       ...[...a.types].filter((t) => !TYPE_MAIN.includes(t) && !TYPE_EXTRA.includes(t)).sort()];
@@ -1266,6 +1516,8 @@
     rail.sections.place.set(act.place);
     rail.sections.posted.set(act.posted);
     rail.sections.level.set(act.level);
+    rail.sections.ats.set(act.ats);
+    rail.sections.zy.set(act.zy);
     const n = Object.values(act).filter(Boolean).length;
     ui.reset.disabled = n === 0;
     ui.filtersCount.textContent = String(n);
@@ -1284,12 +1536,14 @@
   // ================================================================================================ toolbar
 
   /** Opens the export window with every job that passes the filters right now, in the order the feed shows. */
+  function exportContext(what) {
+    return { what, level: (r) => { const lv = levelOf(r); return lv === "mid" ? "" : LEVEL_NAMES[lv]; } };
+  }
+
   function openExport() {
     if (!window.JobsExport || !feed.loaded) return;
     const a = analyze();
-    window.JobsExport.open(a.matched, {
-      level: (r) => { const lv = levelOf(r); return lv === "mid" ? "" : LEVEL_NAMES[lv]; },
-    });
+    window.JobsExport.open(a.matched, exportContext(""));
   }
 
   function buildBar() {
@@ -1305,13 +1559,23 @@
       type: "button", class: "btn btn--sm btn--quiet results__export", title: "Export the jobs your filters show",
       hidden: !window.JobsExport, onclick: openExport,
     }, icon("download"), "Export");
+    // Select: tick boxes on every row, and the bar at the bottom that sends or exports the ticked ones.
+    ui.selectBtn = el("button", {
+      type: "button", class: "btn btn--sm btn--quiet results__select", "aria-pressed": "false",
+      title: "Tick jobs to send to Zytheq or to export (x ticks the highlighted row)", onclick: togglePicking,
+    }, icon("tick-box"), "Select");
+    // Zytheq: what was sent, what is waiting, what failed (the outbox window of zytheq.js).
+    ui.zyBadge = el("span", { class: "badge", hidden: true, text: "0" });
+    ui.zyBtn = el("button", {
+      type: "button", class: "btn btn--sm btn--quiet results__zy", hidden: true, onclick: () => { if (Z) Z.openOutbox(); },
+    }, icon("send"), "Zytheq", ui.zyBadge);
     ui.filtersCount = el("span", { class: "badge", hidden: true, "aria-hidden": "true", text: "0" });
     ui.filtersSr = el("span", { class: "sr-only" });
     ui.filtersBtn = el("button", {
       type: "button", class: "btn btn--sm results__filters", "aria-controls": "rail", "aria-expanded": "false",
       onclick: () => setRailOpen(!feed.railOpen, false),
     }, icon("filter"), "Filters", ui.filtersSr, ui.filtersCount);
-    bar.append(ui.filtersBtn, ui.count, view, ui.seen, ui.exportBtn, el("span", { class: "grow" }), J.densitySwitch());
+    bar.append(ui.filtersBtn, ui.count, view, ui.seen, ui.selectBtn, ui.exportBtn, ui.zyBtn, el("span", { class: "grow" }), J.densitySwitch());
   }
 
   // ================================================================================================ keyboard
@@ -1357,21 +1621,25 @@
 
   function onKeydown(ev) {
     if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (document.querySelector("dialog[open]")) return;      // a window (export, send) is open: its keys are its own
     const t = ev.target;
+    const onPick = !!(t && t.dataset && t.dataset.act === "pick");   // a row's tick box is not a text field
     if (ev.key === "Escape") {
       if (t === ui.search) {
         ev.preventDefault();
         if (ui.search.value) { ui.search.value = ""; F.search = ""; onFiltersChanged(); } else ui.search.blur();
-      } else if (t && t.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) {
+      } else if (!onPick && t && t.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) {
         t.blur();
       } else if (feed.railOpen) {
         setRailOpen(false, true);
+      } else if (feed.picking || sel.size) {
+        endPicking();
       } else if (F.search) {
         ui.search.value = ""; F.search = ""; onFiltersChanged();
       }
       return;
     }
-    if (J.isTyping(ev)) return;
+    if (J.isTyping(ev) && !onPick) return;
     const k = ev.key;
     const inList = t === document.body || t === document.documentElement || (t && t.id === "page") || (t && t.closest && t.closest(".job-row"));
     if (k === "/") {
@@ -1394,6 +1662,9 @@
     } else if (k === "d" && inList && feed.cursor) {
       const r = feed.rows.get(feed.cursor);
       if (r) { ev.preventDefault(); persistView(); window.location.href = "/job.html?id=" + encodeURIComponent(r.id); }
+    } else if (k === "x" && inList && feed.cursor) {
+      ev.preventDefault();
+      togglePick(feed.cursor);
     }
   }
 
@@ -1444,7 +1715,7 @@
     try {
       const st = await J.visit.init();
       feed.visitSince = st.visitSince;
-      await loadFeed();
+      await Promise.all([loadFeed(), Z ? Z.init() : null]);     // Z.init never rejects
       restoreFilters(st.lastFilters);
     } catch (e) {
       showBootError(e);
@@ -1480,8 +1751,10 @@
     J.setTitle("Jobs");
     buildBar();
     buildRail();
+    buildDock();
     buildHero();
     showSkeleton();
+    if (Z) Z.onChange(() => { if (feed.loaded) scheduleRender(); });    // marks on rows, counts, the list of people
 
     ui.moreBtn.addEventListener("click", loadMore);
     if ("IntersectionObserver" in window) {

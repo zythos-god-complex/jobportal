@@ -49,6 +49,7 @@ from jobportal.pipeline.reports import write_coverage_csv
 from jobportal.pipeline.settings_model import FilterSettings
 from jobportal.pipeline.title_worker import TitleWorker
 from jobportal.pipeline.titles import match_role, set_title_verdicts
+from jobportal.pipeline.zytheq import ZytheqWorker, inbox_from_env
 from jobportal.registry.loader import RegistryLoader
 from jobportal.store import CompanyRow, Database, JobRow, Repository, utcnow
 from jobportal.store.db import ts
@@ -111,6 +112,10 @@ class AppRuntime:
     ai_queue: AIQueue
     ai_worker: AIWorker | None
     title_worker: TitleWorker | None = None
+    # Sends the jobs the owner chooses to his Zytheq inbox. None while ZYTHEQ_INBOX_URL is not set in .env
+    # (zytheq_problem then says what is wrong with the variable, or is empty when it is simply absent).
+    zytheq: ZytheqWorker | None = None
+    zytheq_problem: str = ""
 
     @classmethod
     def create(cls, config: AppConfig) -> AppRuntime:
@@ -125,7 +130,12 @@ class AppRuntime:
         if worker is not None:
             title_worker = TitleWorker(repo, worker.chain, daily_tokens=config.title_ai_tokens_per_day)
             repo.title_ai = True
-        return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker, title_worker)
+        inbox, zytheq_problem = inbox_from_env(config.env)
+        if zytheq_problem:
+            log.warning("zytheq is off: %s", zytheq_problem)
+        zytheq = ZytheqWorker(repo, inbox, user_agent=config.user_agent) if inbox is not None else None
+        return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker, title_worker,
+                   zytheq=zytheq, zytheq_problem=zytheq_problem)
 
     def startup(self) -> None:
         """Call once before the first cycle: close runs a crash left open and load companies.csv."""
@@ -140,8 +150,12 @@ class AppRuntime:
             self.ai_worker.start()
         if self.title_worker is not None:
             self.title_worker.start()
+        if self.zytheq is not None:
+            self.zytheq.start()
 
     async def aclose(self) -> None:
+        if self.zytheq is not None:
+            await self.zytheq.stop()
         if self.title_worker is not None:
             await self.title_worker.stop()
         if self.ai_worker is not None:

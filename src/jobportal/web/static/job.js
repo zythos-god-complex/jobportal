@@ -3,7 +3,7 @@
 //
 // What it reads:   GET /api/job/<id>  (job_detail_json)   GET /api/settings (best effort: only used to word the
 //                  "why you are seeing this" lines; the page works without it)
-// What it keeps:   sessionStorage "jobsFeedOrder"  JSON array of representative job ids in the order the feed
+// What it keeps:   sessionStorage "jobs.feedOrder"  JSON array of representative job ids in the order the feed
 //                  shows them (written by feed.js; see the contract below). Absent or unusable: no Previous/Next.
 //                  sessionStorage "jobsBackToFeed"  "1" when this tab reached the page from the feed, so
 //                  "Back to feed" can use history.back() (same filters, same scroll position).
@@ -11,7 +11,7 @@
 //                  no inline styles (only element.style.width on skeleton lines, which the CSP allows).
 //
 // CONTRACT for the feed page (feed.js): after every render of the filtered, sorted list, write
-//     sessionStorage.setItem("jobsFeedOrder", JSON.stringify(visibleRows.map((r) => r.id)));
+//     sessionStorage.setItem("jobs.feedOrder", JSON.stringify(visibleRows.map((r) => r.id)));
 // (r.id is the representative job id, the same id the "Details" link uses.) Wrap in try/catch.
 (function () {
   const A = JobsApp;
@@ -19,7 +19,9 @@
     groupName, atsName, workplaceName, employmentName, locationStatusName, aiStateName, factValue, sponsorshipName,
     experienceText, dash, plural } = A;
 
-  const ORDER_KEY = "jobsFeedOrder";
+  // zytheq.js: sending this job to the owner's Zytheq inbox. Without it the page has no such button.
+  const Z = window.JobsZytheq || null;
+  const ORDER_KEY = "jobs.feedOrder";     // the same key feed.js writes
   const BACK_KEY = "jobsBackToFeed";
   const FEED_PATHS = ["/", "/index.html"];
 
@@ -31,6 +33,8 @@
   let postingHref = null;       // the safe posting address of the job on screen, or null
   let prevId = null;
   let nextId = null;
+  let shownJob = null;          // the job on screen (for the Zytheq line, which changes after a send)
+  let zyLine = null;
 
   // ------------------------------------------------------------------------------------------ navigation
 
@@ -87,6 +91,7 @@
   }
 
   function onKey(ev) {
+    if (document.querySelector("dialog[open]")) return;       // a window is open: Esc closes it, nothing else
     if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || A.isTyping(ev)) return;
     const t = ev.target;
     const inWidget = !!(t && t.closest && t.closest('[role="radiogroup"], [role="tablist"], [role="menu"], dialog'));
@@ -176,6 +181,27 @@
     return bar;
   }
 
+  // ------------------------------------------------------------------------------------------ zytheq
+
+  /** Who this job was sent for, and how far that got (empty when it never was). */
+  function paintZy(j) {
+    if (!zyLine || !Z) return;
+    clear(zyLine);
+    const entries = Z.entriesFor(j);
+    if (!entries.length) return;
+    zyLine.append(el("span", { text: "Zytheq" }));
+    for (const e of entries) {
+      const text = e.name + " · " + Z.describe(e);
+      if (e.status === "waiting") zyLine.append(chip("quiet", text, { icon: "clock" }));
+      else zyLine.append(chip("meaning", text, { tone: e.status === "failed" ? "problem" : (e.unassigned ? "caution" : "good"), icon: "send" }));
+    }
+  }
+
+  function sendToZytheq(j) {
+    if (!Z) return;
+    Z.openSend([{ id: j.id, title: j.title, company: j.company_name, entries: Z.entriesFor(j) }], {});
+  }
+
   // ------------------------------------------------------------------------------------------ head
 
   function headBlock(j, f) {
@@ -232,10 +258,16 @@
         el("button", {
           type: "button", class: "btn", onclick: () => A.copyText(postingHref, { message: "Posting link copied." }),
         }, icon("copy"), "Copy link"));
+      if (Z && j.state === "open") {
+        actions.append(el("button", { type: "button", class: "btn", onclick: () => sendToZytheq(j) }, icon("send"), "Send to Zytheq"));
+      }
     } else {
       actions.append(el("span", { class: "t-meta muted-2", text: "This job has no usable posting address." }));
     }
     head.append(actions);
+    zyLine = el("p", { class: "job-zy", role: "status" });
+    head.append(zyLine);
+    paintZy(j);
     return head;
   }
 
@@ -600,6 +632,7 @@
     const hiddenOnlyUsPersons = !j.shown && reasons.length > 0 && reasons.every((r) => r === "US persons only");
 
     A.setTitle(j.title + " · Jobs");
+    shownJob = j;
     clear(page);
     const article = el("article", { class: "stack stack--loose job-article", "aria-labelledby": "job-title" });
     article.append(headBlock(j, f), ...banners(j, f, hiddenOnlyUsPersons), factCards(j, fr, hasFacts), whySection(j, st, hiddenOnlyUsPersons));
@@ -619,6 +652,7 @@
       const [jobRes, settingsRes] = await Promise.all([
         api("/api/job/" + encodeURIComponent(id)),
         api("/api/settings").then((s) => (s && s.settings) || null).catch(() => null),
+        Z ? Z.init({ job: Number(id) }) : null,          // never rejects
       ]);
       job = jobRes;
       st = settingsRes;
@@ -649,6 +683,7 @@
       nextId = orderIdx < orderIds.length - 1 ? orderIds[orderIdx + 1] : null;
     }
     document.addEventListener("keydown", onKey);
+    if (Z) Z.onChange(() => { if (shownJob) paintZy(shownJob); });
     await load(id);
   });
 })();

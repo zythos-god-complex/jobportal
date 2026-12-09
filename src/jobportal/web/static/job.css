@@ -36,6 +36,8 @@
 .job-actions .btn { height: 44px; padding: 0 20px; border-radius: 13px; font-size: 14.5px; }
 .job-actions .btn--primary .icon { transition: transform var(--t-med) var(--ease); }
 .job-actions .btn--primary:hover .icon { transform: translate(2px, -2px); }
+.job-zy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 14px 0 0; font-size: 13px; line-height: 20px; color: var(--ink-3); }
+.job-zy:empty { display: none; }
 
 /* ---------- four fact cards ---------- */
 .job-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

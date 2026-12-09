@@ -18,13 +18,15 @@ He is not a programmer, is comfortable with tech, writes casually and wants spee
 
 Rules that are still in force (several were said more than once):
 
-- **Budget $0. Everything local. One user.**
+- **Budget $0. Everything local. One user.** One deliberate exception, by his own decision: jobs he ticks in
+  the feed are sent to his own Zytheq inbox (section 12a). Nothing is ever sent by itself.
 - **Sources:** only each company's own career site or the hiring system (ATS) behind it. No LinkedIn, no
   Indeed, no job boards, no staffing sites.
 - **Polite fetching:** honest User-Agent, a pace per site, robots.txt respected, logged out. No logins, no
   CAPTCHA solving, no proxy rotation, no way around a block. A site that blocks is marked blocked and left
   alone (it is retried once a day).
-- **Keys** live in `.env`. Never log them, commit them or ask for them in chat.
+- **Keys** live in `.env`. Never log them, commit them or ask for them in chat. The Zytheq inbox address
+  (`ZYTHEQ_INBOX_URL`) carries its key in the address and is treated the same way.
 - **No testing, ever.** Do not run the app, the test suite or project code. He tests on his own PC and sends
   the log back. Syntax checks only: `python -m compileall` and `node --check`. Say plainly in every hand-over
   that nothing was run.
@@ -66,10 +68,11 @@ src/jobportal/
   adapters/   one file per hiring system, base.py, _common.py
   registry/   loader.py (reads companies.csv) detect.py merge.py names.py evidence.py
   pipeline/   scheduler.py cycle.py company_check.py background.py decision.py titles.py locations.py
-              grouping.py settings_model.py ai_worker.py title_worker.py reports.py
+              grouping.py settings_model.py ai_worker.py title_worker.py reports.py zytheq.py
   classify/   rules.py patterns.py facts.py excerpt.py ai.py ai_prompt.py ai_validate.py title_ai.py
   store/      db.py repo.py queries.py migrations/
-  web/        app.py deps.py schemas.py routes_feed.py routes_settings.py routes_health.py routes_pages.py static/
+  web/        app.py deps.py wiring.py schemas.py routes_feed.py routes_settings.py routes_health.py
+              routes_zytheq.py routes_pages.py static/
 tests/                  early unit tests for fetch, adapters and filters; never run
 reports/                written at run time and by the registry tool; ignored by git
 ```
@@ -226,9 +229,11 @@ Health.
 - **Feed** (`feed.js`, `feed.css`): `GET /api/feed` returns the whole shown feed once; `GET /api/changes` is
   polled every 20 seconds. **All filtering and counting happen in the browser.** Filters: search, role,
   location (states and cities read from location text by `places.js`), arrangement, posted within, level (from
-  title words), experience, group, company, job type, visa and flags, new only. They are remembered through
-  `/api/ui-state`. **Export** (`export.js`) turns the filtered jobs into CSV, text or JSON with chosen fields.
-- **Job**: the facts with the quoted sentence behind each, and "why you are seeing this".
+  title words), experience, group, company, job type, source system, what was sent to Zytheq, visa and flags,
+  new only. They are remembered through `/api/ui-state`. **Export** (`export.js`) turns the filtered jobs into CSV, text or JSON with chosen fields.
+  **Select** puts a tick box on every row and a bar at the bottom (Send to Zytheq, Export).
+- **Job**: the facts with the quoted sentence behind each, and "why you are seeing this". A "Send to Zytheq"
+  button, and who the job was already sent for.
 - **Settings**: roles and phrases, experience, job types, toggles, the AI's title verdicts.
 - **Health**: companies working and blocked, first-look progress, the last 24 hours of checks, AI models,
   a company table.
@@ -238,6 +243,24 @@ or styles (setting `element.style.x` from JavaScript is fine). All third-party t
 `textContent` (the `el()` helper in `common.js`); links only through `safeUrl`. Fonts are bundled (Geist, Geist
 Mono, Instrument Serif). Look: dark by default with a light and a system option, an ember gradient accent, a
 floating glass header, a hero with a countdown ring, company monogram tiles.
+
+## 12a. Zytheq (sending chosen jobs out)
+
+Zytheq is the owner's own job-application helper (a Chrome extension with an inbox endpoint; another chat
+builds it). `docs/ZYTHEQ-REPLY.md` is the portal's side of that conversation: the exact request body, the
+retry rules and the open points.
+
+- The owner ticks rows in the feed (or uses the button on a Job page), picks one or more people in the send
+  window, and presses Send. The browser calls `POST /api/zytheq/send`; it never sees the inbox address.
+- `pipeline/zytheq.py`: `queue_jobs()` builds the request body at that moment and writes one row per job and
+  person to the table `zytheq_outbox`. `ZytheqWorker`, an asyncio task of its own (started and stopped with the
+  AI workers), posts the rows one at a time with its own `httpx` client. It is not part of the fetch cycle and
+  does not use `PoliteFetcher`.
+- The address comes from `.env` (`ZYTHEQ_INBOX_URL`). Without it the worker does not exist and the send window
+  explains the setup. `logging_setup` redacts the address and the key inside it.
+- The id sent is `<system>:<board id>:<source job id>`. A job chosen before its description was read is held
+  up to 40 minutes. A job already waiting or sent for a person is not queued again.
+- `zytheq.js` (feed and Job page): the send window, the outbox window, the marks on rows.
 
 ## 13. Web API (all under `/api`, JSON, local only)
 
@@ -254,6 +277,12 @@ floating glass header, a hero with a countdown ring, company monogram tiles.
 | `GET /health` | everything the Health page shows |
 | `POST /run-now` | start a check now |
 | `POST /health/retest-ai/{entry}` | re-test one AI model |
+| `GET /zytheq/state` | Zytheq set up or not, what is wrong, outbox counts, limits |
+| `GET /zytheq/candidates?refresh=` | the people a job can be sent for (read from the inbox, kept 5 minutes) |
+| `POST /zytheq/send` `{job_ids, candidates, force}` | queue chosen jobs for chosen people (writes the outbox, wakes the worker) |
+| `GET /zytheq/sent?job=` | the marks on feed rows: job, person, state (ETag) |
+| `GET /zytheq/outbox` | failed, waiting and the latest sent rows |
+| `POST /zytheq/retry` `{ids}` | failed rows back to waiting, and try everything waiting now |
 
 Requests that change something are refused unless they come from the local origin.
 
@@ -262,7 +291,9 @@ Requests that change something are refused unless they come from the local origi
 `companies` (registry row, status `working|blocked|unsupported|needs_review`, state, baseline, validators,
 failure counters, cool-off), `seen_jobs`, `jobs` (description stored compressed; dropped when a job is hidden or
 closed), `detection_evidence`, `ai_cache`, `ai_chain_state`, `title_verdicts`, `title_pending`, `runs` (one row
-per cycle with counts and notes), `settings` (filter settings and internal queues), `ui_state`.
+per cycle with counts and notes), `settings` (filter settings and internal queues), `ui_state`,
+`zytheq_outbox` (one row per chosen job and person: the stored request body, state `waiting|sent|failed`,
+tries, what the inbox answered).
 Access goes through `store/repo.py`; each public method is one transaction.
 
 ## 15. Running it on Windows

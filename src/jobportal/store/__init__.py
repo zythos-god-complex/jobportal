@@ -13,6 +13,7 @@ from jobportal.store.repo import (
     JobDetail,
     JobRow,
     JobUpsert,
+    OutboxRow,
     Repository,
     RunRow,
     SeenResult,
@@ -22,6 +23,6 @@ from jobportal.store.repo import (
 
 __all__ = [
     "COVERAGE_COLUMNS", "EVIDENCE_COLUMNS", "ChainEntryState", "ClosureResult", "CompanyHealth", "CompanyRow",
-    "Database", "FeedFilters", "FeedRow", "GroupMember", "JobDetail", "JobRow", "JobUpsert", "Repository",
+    "Database", "FeedFilters", "FeedRow", "GroupMember", "JobDetail", "JobRow", "JobUpsert", "OutboxRow", "Repository",
     "RunRow", "SeenResult", "SeenTitle", "SyncResult", "apply_migrations", "connect", "utcnow",
 ]

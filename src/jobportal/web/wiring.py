@@ -70,6 +70,19 @@ def build_deps(runtime: AppRuntime, scheduler: Scheduler, loop: asyncio.Abstract
             raise KeyError(entry_key)
         return await run_on_loop(loop, lambda: worker.chain.retest(entry_key))
 
+    zytheq = runtime.zytheq
+
+    def zytheq_status() -> dict[str, Any]:
+        if zytheq is None:
+            return {"enabled": False, "problem": runtime.zytheq_problem, "paused": False}
+        return zytheq.status()
+
+    async def zytheq_candidates(force: bool) -> list[dict[str, str]]:
+        return await run_on_loop(loop, lambda: zytheq.candidates(force))
+
+    def zytheq_wake() -> None:
+        loop.call_soon_threadsafe(zytheq.wake)       # called from a worker thread
+
     return Deps(
         repo=runtime.repo,
         config=ConfigInfo(companies_csv=cfg.companies_csv, ai_chain_yaml=cfg.ai_chain_path,
@@ -79,4 +92,7 @@ def build_deps(runtime: AppRuntime, scheduler: Scheduler, loop: asyncio.Abstract
         ai_chain_status=ai_chain_status,
         apply_settings_change=apply_settings,
         retest_ai_entry=retest_ai_entry if worker is not None else None,
+        zytheq_status=zytheq_status,
+        zytheq_candidates=zytheq_candidates if zytheq is not None else None,
+        zytheq_wake=zytheq_wake if zytheq is not None else None,
     )
