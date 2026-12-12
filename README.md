@@ -93,10 +93,10 @@ The same button is on every job's own page.
 ## Show today's postings once
 Normally the app shows only postings that are **new since it first looked** at a company. The setting `show_posted_since` in `config\app.yaml` makes one exception: any posting whose **own posted date** is on or after that day (a date like `2026-12-08`, read as your PC's local calendar day) is shown, even if it already existed when the app first looked. Older postings, and everything else, behave as before. The same filters (roles, US location, experience, job type) still apply, and these postings appear in the feed like any other new job (listed by their posted date).
 - **Change the day:** edit the date in `config\app.yaml`, then **stop.bat** and **start.bat**.
-- **It is one-time:** it stops working by itself 2 days after that day (companies you add later are never backfilled), and a posting that was not reached within 24 hours of being queued is given up. Still, blank it once today's postings have appeared.
+- **It is one-time:** it stops working by itself 2 days after that day (companies you add later are never backfilled), and a posting that was not reached within 6 hours of being queued is given up. Still, blank it once today's postings have appeared.
 - **Turn it off:** set `show_posted_since: ""` (blank) and restart the same way. Postings already shown stay shown (they are marked as backfilled and are not hidden again as "old"); postings still waiting in the queue are dropped.
 - **Undated sources are excluded:** a company whose job list gives no posted date cannot be backfilled; its old postings stay hidden. Sources that give only a day count the whole day.
-- It works through the backlog in batches (up to 200 postings per 15-minute cycle), so a large first pass takes a few cycles to appear.
+- It works through the backlog in batches (up to 400 postings per 15-minute cycle), so a large first pass takes a few cycles to appear.
 
 ## A new company's recent postings
 When the app looks at a company for the first time (a row you added, or the board directory), everything already on its job board is recorded silently, so old postings do not flood the feed. One exception: postings whose **own posted date** is no more than **2 days** older than that first look count as new and go through your filters like any other new job. A company you add today shows what it posted yesterday and today, instead of nothing.
