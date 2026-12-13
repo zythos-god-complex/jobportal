@@ -1,5 +1,5 @@
 "use strict";
-// Settings page (docs/UI_PLAN.md section 8).
+// Settings page (UI/UX plan, Part 10).
 //
 // Shape of the PUT body is unchanged from the old page: {roles: {role: {include, exclude, include_requires,
 // exclude_unless}}, experience_min, experience_max, experience_mode, job_types_shown, hide_no_sponsorship,
@@ -84,6 +84,37 @@
     return n;
   }
 
+  /** Which parts differ from what the server has: {roles: Set of role keys, experience, types, visibility}. */
+  function dirtyParts() {
+    const out = { roles: new Set(), experience: false, types: false, visibility: false };
+    if (!saved || !draft) return out;
+    for (const role of payload.role_order) {
+      for (const kind of KINDS) if (listDiff(saved.roles[role][kind], draft.roles[role][kind]) > 0) out.roles.add(role);
+    }
+    out.experience = draft.experience_min !== saved.experience_min || draft.experience_max !== saved.experience_max ||
+      draft.experience_mode !== saved.experience_mode;
+    out.types = listDiff(saved.job_types_shown, draft.job_types_shown) > 0;
+    out.visibility = draft.hide_no_sponsorship !== saved.hide_no_sponsorship || draft.show_us_person_only !== saved.show_us_person_only;
+    return out;
+  }
+
+  /** The small dots: next to a section name in the index, and on a role tab, where something is not saved yet. */
+  function paintDirty() {
+    if (!ui || !ui.navDots) return;
+    const d = dirtyParts();
+    const set = (node, on) => {
+      if (!node) return;
+      if (node.hidden === !on) return;
+      node.hidden = !on;
+      if (on && !J.reducedMotion() && node.animate) node.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], { duration: 150, easing: "cubic-bezier(0.34, 1.4, 0.64, 1)" });
+    };
+    set(ui.navDots["sec-roles"], d.roles.size > 0);
+    set(ui.navDots["sec-experience"], d.experience);
+    set(ui.navDots["sec-types"], d.types);
+    set(ui.navDots["sec-visibility"], d.visibility);
+    for (const role of payload.role_order) set(ui.roles[role].tab && ui.roles[role].tab.dirty, d.roles.has(role));
+  }
+
   function pendingText() {
     if (!ui) return false;
     for (const role of payload.role_order) {
@@ -129,6 +160,7 @@
 
   function afterChange() {
     if (bar) bar.setDirty(countChanges());
+    paintDirty();
   }
 
   function register(key, err, marks, boxes) {
@@ -136,8 +168,15 @@
   }
 
   function setError(key, msg, server) {
+    const fresh = !errors.has(key);
     errors.set(key, { msg, server: !!server });
     paintErrors();
+    const slot = slots.get(key);
+    const target = slot && slot.marks[0];
+    if (fresh && target && target.animate && !J.reducedMotion()) {
+      target.animate([{ transform: "translateX(0)" }, { transform: "translateX(-4px)" }, { transform: "translateX(4px)" },
+        { transform: "translateX(-2px)" }, { transform: "translateX(0)" }], { duration: 240, easing: "linear" });
+    }
   }
 
   function clearError(key) {
@@ -174,19 +213,50 @@
   function paintChips(role, kind) {
     const g = ui.roles[role][kind];
     for (const li of Array.from(g.ul.querySelectorAll("li.phrase-chip"))) li.remove();
+    const savedList = saved.roles[role][kind];
+    const left = new Map();
+    for (const x of savedList) left.set(x, (left.get(x) || 0) + 1);
     for (const phrase of draft.roles[role][kind]) {
       const c = removableChip(phrase, () => removePhrase(role, kind, phrase));
       const cond = conditionFor(role, kind, phrase);
       if (cond) c.title = "“" + phrase + "”: " + cond;
+      const n = left.get(phrase) || 0;
+      if (n > 0) left.set(phrase, n - 1); else c.classList.add("is-unsaved");
       g.ul.insertBefore(el("li", { class: "phrase-chip" }, c), g.addLi);
     }
-    if (g.empty) g.empty.hidden = draft.roles[role][kind].length > 0;
+    g.count.textContent = String(draft.roles[role][kind].length);
+    // phrases taken out but not saved yet stay listed under the box, with an Undo
+    const have = new Map();
+    for (const x of draft.roles[role][kind]) have.set(x, (have.get(x) || 0) + 1);
+    const removed = [];
+    for (const x of savedList) {
+      const n = have.get(x) || 0;
+      if (n > 0) have.set(x, n - 1); else removed.push(x);
+    }
+    clear(g.removed);
+    g.removed.hidden = removed.length === 0;
+    if (removed.length) {
+      g.removed.append(el("span", { text: "Removed: " + removed.join(", ") + " · " }),
+        el("button", { type: "button", class: "link-btn", text: "Undo", onclick: () => {
+          for (const x of removed) if (!draft.roles[role][kind].includes(x)) draft.roles[role][kind].push(x);
+          clearError(errKeyFor(role, kind));
+          paintChips(role, kind);
+          paintConditions(role);
+          afterChange();
+        } }));
+    }
+    if (kind === "include") {
+      const none = draft.roles[role].include.length === 0;
+      ui.roles[role].emptyBanner.hidden = !none;
+      if (ui.roles[role].tab) ui.roles[role].tab.warn.hidden = !none;
+    }
   }
 
   function paintConditions(role) {
     const host = clear(ui.roles[role].conds);
     const base = (payload.settings.roles && payload.settings.roles[role]) || {};
     const lines = [];
+    host.append(icon("info"));
     for (const [phrase, needs] of Object.entries(base.include_requires || {})) {
       if (draft.roles[role].include.includes(phrase) && needs.length) {
         lines.push("“" + phrase + "” also needs " + needs.join(" or ") + " in the title.");
@@ -198,7 +268,7 @@
       }
     }
     host.hidden = lines.length === 0;
-    for (const line of lines) host.append(el("p", { class: "field__hint", text: line }));
+    host.append(el("div", {}, ...lines.map((line) => el("p", { text: line }))));
   }
 
   function paintRoleCount(role) {
@@ -210,12 +280,26 @@
     }
     node.hidden = false;
     node.textContent = plural(counts[role], "job") + " in feed";
+    const tab = ui.roles[role].tab;
+    if (tab) { tab.count.hidden = false; tab.count.textContent = fmtNumber(counts[role]); }
   }
 
   function paintRole(role) {
     for (const kind of KINDS) paintChips(role, kind);
     paintConditions(role);
     paintRoleCount(role);
+  }
+
+  /** A phrase that is already in the list is not added twice: its chip flashes once instead. */
+  function flashDuplicates(role, kind, dups) {
+    const want = new Set(dups.map((d) => d.toLowerCase()));
+    for (const li of ui.roles[role][kind].ul.querySelectorAll("li.phrase-chip")) {
+      const t = li.querySelector(".chip__text");
+      if (t && want.has(t.textContent.toLowerCase())) {
+        li.classList.add("is-dup");
+        setTimeout(() => li.classList.remove("is-dup"), 600);
+      }
+    }
   }
 
   function addPhrases(role, kind, rawLines) {
@@ -236,6 +320,7 @@
     }
     list.push(...added);
     const key = errKeyFor(role, kind);
+    if (dups.length) flashDuplicates(role, kind, dups);
     if (tooLong) setError(key, "A phrase can be at most " + MAX_PHRASE_CHARS + " characters. Shorten it and press Enter again.", false);
     else if (full) setError(key, "A list can hold at most " + MAX_PHRASES + " phrases.", false);
     else clearError(key);
@@ -277,19 +362,30 @@
     const hint = kind === "include" ? "A title needs one of these" : "A title must have none of these";
     const key = errKeyFor(role, kind);
     const input = el("input", {
-      type: "text", class: "phrase-input", autocomplete: "off", spellcheck: "false", placeholder: "Add a phrase",
+      type: "text", class: "phrase-input", autocomplete: "off", spellcheck: "false", placeholder: "Add a phrase…",
       "aria-label": "Add " + kind + " phrase for " + name, "aria-describedby": "err-" + role + "-" + kind,
     });
     const addLi = el("li", { class: "phrase-add" }, input);
     const ul = el("ul", { class: "phrase-list", "aria-label": label + " phrases for " + name }, addLi);
     const err = el("p", { class: "field__error", id: "err-" + role + "-" + kind, hidden: true });
-    const empty = kind === "include"
-      ? el("p", { class: "field__hint", hidden: true, text: "No include phrases, so this role matches nothing." }) : null;
+    const removed = el("p", { class: "field__hint phrase-removed", hidden: true });
+    const count = el("span", { class: "phrase-group__n", text: "0" });
+    let armed = false;      // Backspace in an empty box marks the last chip; a second Backspace removes it
+    const disarm = () => { armed = false; for (const li of ul.querySelectorAll(".is-armed")) li.classList.remove("is-armed"); };
     input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") { ev.preventDefault(); commitInput(role, kind); }
+      if (ev.key === "Enter" || ev.key === ",") { ev.preventDefault(); commitInput(role, kind); disarm(); return; }
+      if (ev.key === "Backspace" && input.value === "" && draft.roles[role][kind].length) {
+        const list = draft.roles[role][kind];
+        if (armed) { const last = list[list.length - 1]; disarm(); removePhrase(role, kind, last); return; }
+        const items = ul.querySelectorAll("li.phrase-chip");
+        if (items.length) { items[items.length - 1].classList.add("is-armed"); armed = true; }
+        return;
+      }
+      if (ev.key !== "Backspace") disarm();
     });
-    input.addEventListener("blur", () => commitInput(role, kind));
+    input.addEventListener("blur", () => { disarm(); commitInput(role, kind); });
     input.addEventListener("input", () => {
+      disarm();
       const e = errors.get(key);
       if (e && !e.server) clearError(key);
     });
@@ -299,13 +395,14 @@
       ev.preventDefault();
       addPhrases(role, kind, text.split(/\r?\n/));
     });
+    ul.addEventListener("click", (ev) => { if (ev.target === ul || ev.target === addLi) input.focus(); });   // the whole box is the field
     register(key, err, [input], [ul]);
-    const body = el("div", { class: "phrase-group__body" }, ul, empty, err);
     const node = el("div", { class: "phrase-group" },
-      el("div", { class: "phrase-group__label" }, el("span", { class: "phrase-group__name", text: label }),
+      el("div", { class: "phrase-group__head" },
+        el("span", { class: "phrase-group__name" }, label, " · ", count),
         el("span", { class: "phrase-group__hint", text: hint })),
-      body);
-    return { node, ul, addLi, input, empty };
+      ul, removed, err);
+    return { node, ul, addLi, input, count, removed };
   }
 
   function buildRole(role) {
@@ -316,9 +413,66 @@
       count);
     const inc = buildGroup(role, "include");
     const exc = buildGroup(role, "exclude");
-    const conds = el("div", { class: "role-block__conds", hidden: true });
-    ui.roles[role] = { count, conds, include: inc, exclude: exc };
-    return el("div", { class: "role-block" }, head, inc.node, exc.node, conds);
+    const conds = el("div", { class: "role-block__conds banner banner--info", hidden: true });
+    const emptyBanner = el("div", { class: "banner banner--caution", hidden: true }, icon("alert"),
+      el("span", { text: "No include phrases, so this role matches nothing." }));
+    const node = el("div", { class: "role-block", role: "tabpanel", id: "panel-" + role, "aria-labelledby": "tab-" + role, hidden: true },
+      head, emptyBanner, el("div", { class: "phrase-cols" }, inc.node, exc.node), conds);
+    ui.roles[role] = { count, conds, include: inc, exclude: exc, emptyBanner, node, tab: null };
+    return node;
+  }
+
+  const ROLE_TAB_KEY = "jobs.settings.role";
+
+  /** One tab per role (name, feed count, a dot when something is not saved); one role's editor shows at a time. */
+  function buildRoleTabs(panels) {
+    let current = null;
+    try { current = window.sessionStorage.getItem(ROLE_TAB_KEY); } catch (e) { current = null; }
+    if (!payload.role_order.includes(current)) current = payload.role_order[0];
+    const tabs = el("div", { class: "tabs role-tabs", role: "tablist", "aria-label": "Roles" });
+    const parts = new Map();
+    for (const role of payload.role_order) {
+      const count = el("span", { class: "badge", hidden: true });
+      const dirty = el("span", { class: "tab__dirty", hidden: true, "aria-hidden": "true" });
+      const warn = el("span", { class: "tab__warn", hidden: true, title: "No include phrases" }, icon("alert", { size: 12 }));
+      const b = el("button", { type: "button", class: "tab", role: "tab", id: "tab-" + role, "aria-controls": "panel-" + role },
+        el("span", { class: "role-dot", "data-role": role, "aria-hidden": "true" }), el("span", { text: roleName(role) }), count, dirty, warn);
+      b.addEventListener("click", () => select(role, true));
+      parts.set(role, b);
+      ui.roles[role].tab = { count, dirty, warn };
+      tabs.append(b);
+    }
+    function select(role, fromUser) {
+      const old = current;
+      current = role;
+      for (const [r, b] of parts) {
+        b.setAttribute("aria-selected", r === role ? "true" : "false");
+        b.tabIndex = r === role ? 0 : -1;
+        const panel = ui.roles[r].node;
+        const show = r === role;
+        if (panel.hidden === !show) continue;
+        panel.hidden = !show;
+        if (show && fromUser && !J.reducedMotion() && panel.animate) panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "linear" });
+      }
+      if (fromUser) { try { window.sessionStorage.setItem(ROLE_TAB_KEY, role); } catch (e) { /* storage blocked */ } }
+      return old;
+    }
+    tabs.addEventListener("keydown", (ev) => {
+      const ids = payload.role_order;
+      const i = ids.indexOf(current);
+      let next = null;
+      if (ev.key === "ArrowRight") next = ids[(i + 1) % ids.length];
+      else if (ev.key === "ArrowLeft") next = ids[(i - 1 + ids.length) % ids.length];
+      else if (ev.key === "Home") next = ids[0];
+      else if (ev.key === "End") next = ids[ids.length - 1];
+      if (!next) return;
+      ev.preventDefault();
+      parts.get(next).focus();
+      select(next, true);
+    });
+    J.slide(tabs);
+    select(current, false);
+    return el("div", { class: "role-list" }, tabs, ...panels);
   }
 
   // ------------------------------------------------------------------------------------------------ experience
@@ -353,10 +507,13 @@
     return { title: J.pretty(mode), desc: "" };
   }
 
+  /** An example posting: a tick when it would be shown, a strike when it would be hidden. */
   function exampleChip(text, shown) {
-    return shown ? chip("meaning", text + " shown", { tone: "good", icon: "check" })
-      : chip("quiet", text + " hidden", { icon: "block" });
+    return el("span", { class: ["chip", "ex-chip", shown ? "is-shown" : "is-hidden"], title: shown ? "Shown" : "Hidden" },
+      icon(shown ? "check" : "close", { size: 12 }), el("span", { class: "chip__text", text }),
+      el("span", { class: "sr-only", text: shown ? " (shown)" : " (hidden)" }));
   }
+  const plusYears = (n) => n + "+ " + (n === 1 ? "yr" : "yrs");
 
   function validateRange() {
     const lo = draft.experience_min;
@@ -382,18 +539,28 @@
       m.desc.textContent = info.desc;
       m.label.classList.toggle("is-selected", draft.experience_mode === mode);
       m.input.checked = draft.experience_mode === mode;
-      const ex = clear(m.examples);
-      if (info.desc) for (const n of minima) ex.append(exampleChip(experienceText(n, null), minimumShown(mode, lo, hi, n)));
     }
+    const prev = ui.preview;
+    const before = new Map(Array.from(prev.querySelectorAll(".ex-chip")).map((n) => [n.dataset.k, n.classList.contains("is-shown")]));
+    clear(prev);
+    minima.forEach((n, i) => {
+      const shown = minimumShown(draft.experience_mode, lo, hi, n);
+      const c = exampleChip(plusYears(n), shown);
+      c.dataset.k = String(n);
+      if (before.has(String(n)) && before.get(String(n)) !== shown && !J.reducedMotion() && c.animate) {
+        c.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 150, delay: i * 30, easing: "linear", fill: "backwards" });
+      }
+      prev.append(c);
+    });
     const insideHigh = Math.min(hi, lo + 2);
     const inside = experienceText(lo, insideHigh, true);
     const outside = experienceText(hi + 2, hi + 4, true);
     const always = clear(ui.always);
     always.append(
       el("span", { class: "exp-always__label", text: "Always, whichever you pick:" }),
-      exampleChip("“" + inside + "”", rangeShown(lo, hi, lo, insideHigh)),
-      exampleChip("“" + outside + "”", rangeShown(lo, hi, hi + 2, hi + 4)),
-      chip("meaning", "No years stated: shown", { tone: "good", icon: "check" }));
+      exampleChip(inside, rangeShown(lo, hi, lo, insideHigh)),
+      exampleChip(outside, rangeShown(lo, hi, hi + 2, hi + 4)),
+      exampleChip("No years stated", true));
   }
 
   function buildExperience() {
@@ -423,8 +590,7 @@
       const input = el("input", { type: "radio", name: "exp-mode", value: mode });
       const title = el("span", { class: "mode__title" });
       const desc = el("span", { class: "mode__desc" });
-      const examples = el("span", { class: "mode__examples" });
-      const label = el("label", { class: "mode" }, input, el("span", { class: "mode__body" }, title, desc, examples));
+      const label = el("label", { class: "mode" }, input, el("span", { class: "mode__body" }, title, desc));
       input.addEventListener("change", () => {
         if (!input.checked) return;
         draft.experience_mode = mode;
@@ -432,16 +598,18 @@
         paintExperience();
         afterChange();
       });
-      ui.modes[mode] = { input, title, desc, examples, label };
+      ui.modes[mode] = { input, title, desc, label };
       modeBox.append(label);
     }
     const radios = Object.values(ui.modes).map((m) => m.input);
     register("mode", modeErr, radios, [modeBox]);
     ui.always = el("div", { class: "exp-always" });
+    ui.preview = el("div", { class: "exp-preview__chips" });
     ui.examplesHost = el("div", { class: "exp-examples" },
       el("fieldset", { class: "mode-fieldset" },
         el("legend", { class: "mode-fieldset__legend", text: "When a posting gives only a minimum, like “5+ years”:" }),
         modeBox, modeErr),
+      el("div", { class: "exp-preview" }, el("span", { class: "exp-preview__label", text: "With this choice" }), ui.preview),
       ui.always);
 
     return el("div", { class: "stack" },
@@ -455,33 +623,34 @@
   // ------------------------------------------------------------------------------------------------ job types
 
   function paintTypes() {
-    for (const [t, btn] of Object.entries(ui.typeBtns)) {
-      btn.setAttribute("aria-pressed", draft.job_types_shown.includes(t) ? "true" : "false");
+    for (const [t, input] of Object.entries(ui.typeBtns)) {
+      const on = draft.job_types_shown.includes(t);
+      input.checked = on;
+      input.closest(".type-tile").classList.toggle("is-on", on);
     }
     ui.typesHint.hidden = draft.job_types_shown.length > 0;
   }
 
   function buildTypes() {
     ui.typeBtns = {};
-    const row = el("div", { class: "cluster type-chips", role: "group", "aria-label": "Job types shown" });
+    const row = el("div", { class: "type-tiles", role: "group", "aria-label": "Job types shown" });
     for (const t of payload.employment_types) {
-      const btn = el("button", { type: "button", class: "chip-toggle", "aria-pressed": "false" },
-        icon("check", { size: 12 }), el("span", { text: employmentName(t) }));
-      btn.addEventListener("click", () => {
+      const input = el("input", { type: "checkbox", value: t });
+      input.addEventListener("change", () => {
         const i = draft.job_types_shown.indexOf(t);
-        if (i >= 0) draft.job_types_shown.splice(i, 1);
-        else draft.job_types_shown.push(t);
+        if (input.checked && i < 0) draft.job_types_shown.push(t);
+        else if (!input.checked && i >= 0) draft.job_types_shown.splice(i, 1);
         clearError("types");
         paintTypes();
         afterChange();
       });
-      ui.typeBtns[t] = btn;
-      row.append(btn);
+      ui.typeBtns[t] = input;
+      row.append(el("label", { class: "type-tile" }, input, el("span", { text: employmentName(t) })));
     }
     const err = el("p", { class: "field__error", id: "err-types", hidden: true });
     register("types", err, Object.values(ui.typeBtns), [row]);
-    ui.typesHint = el("p", { class: "field__hint", hidden: true,
-      text: "No type is selected, so only jobs that state no type will show." });
+    ui.typesHint = el("div", { class: "banner banner--caution", hidden: true }, icon("alert"),
+      el("span", { text: "No type is selected, so only jobs that state no type will show." }));
     return el("div", { class: "stack stack--tight" }, row,
       el("p", { class: "field__hint", text: "Jobs that do not state a type are always shown." }), ui.typesHint, err);
   }
@@ -498,21 +667,23 @@
     });
     ui.switches[key] = input;
     return el("div", { class: "vis-row" },
-      el("label", { class: "switch" }, input, el("span", { class: "switch__track" }), el("span", { class: "switch__label", text: label })),
-      el("p", { class: "vis-row__desc field__hint", id: id + "-desc", text: desc }));
+      el("div", { class: "vis-row__text" },
+        el("label", { class: "vis-row__title", for: id, text: label }),
+        el("p", { class: "vis-row__desc", id: id + "-desc", text: desc })),
+      el("label", { class: "switch" }, input, el("span", { class: "switch__track" }), el("span", { class: "sr-only", text: label })));
   }
 
   function buildVisibility() {
     ui.switches = {};
     const err = el("p", { class: "field__error", id: "err-vis", hidden: true });
-    const box = el("div", { class: "stack" },
+    const box = el("div", { class: "vis-list" },
       buildSwitch("hide_no_sponsorship", "Hide jobs that say they will not sponsor visas",
         "Jobs that say nothing about visas stay visible, and so do jobs that offer sponsorship."),
       buildSwitch("show_us_person_only", "Show jobs flagged “US persons only”",
         "Off: these are hidden from the feed. On: they appear, marked with a flag."),
       err);
     register("vis", err, Object.values(ui.switches), []);
-    const locked = el("div", { class: "locked-note" },
+    const locked = el("div", { class: "banner banner--info" },
       icon("lock"),
       el("p", {},
         el("strong", { text: "Always hidden, and not switchable: " }),
@@ -522,13 +693,29 @@
 
   // ------------------------------------------------------------------------------------------------ files
 
+  /** A long path with the middle cut out; the whole path stays in the tooltip and is what Copy takes. */
+  function midEllipsis(text, max) {
+    const t = String(text || "");
+    if (t.length <= max) return t;
+    const keep = max - 1;
+    const head = Math.ceil(keep / 2);
+    return t.slice(0, head) + "…" + t.slice(t.length - (keep - head));
+  }
+
   function fileRow(label, path, extra) {
-    const copy = el("button", { type: "button", class: "btn btn--sm", "aria-label": "Copy path of " + label.toLowerCase(),
-      onclick: () => J.copyText(path, { message: label + " path copied." }) }, icon("copy"), "Copy path");
+    const ico = el("span", { class: "copy-ico" }, icon("copy"));
+    const copy = el("button", { type: "button", class: "btn btn--icon btn--sm", "aria-label": "Copy path of " + label.toLowerCase(),
+      "data-tip": "Copy path", "data-tip-pos": "left" }, ico);
+    copy.addEventListener("click", async () => {
+      const ok = await J.copyText(path, { silent: true });
+      if (!ok) { J.toast("Could not copy.", { kind: "problem" }); return; }
+      ico.replaceChildren(icon("check"));
+      setTimeout(() => ico.replaceChildren(icon("copy")), 1200);
+    });
     return el("div", { class: "file-row" },
       el("div", { class: "file-row__label", text: label }),
       el("div", { class: "file-row__main" },
-        el("code", { class: "file-row__path mono", text: path }),
+        el("code", { class: "file-row__path mono", title: path, text: midEllipsis(path, 64) }),
         extra || null),
       copy);
   }
@@ -542,7 +729,7 @@
       : fmtNumber(enabled) + " of " + fmtNumber(total) + " companies enabled" }));
     const n = info.registry_row_problems;
     if (n > 0) {
-      parts.push(chip("meaning", n === 1 ? "1 row had a problem" : fmtNumber(n) + " rows had problems", { tone: "caution" }));
+      parts.push(el("span", { class: "status status--caution", text: n === 1 ? "1 row had a problem" : fmtNumber(n) + " rows had problems" }));
       parts.push(el("a", { href: "/health.html", text: "See Health" }));
     } else if (info.registry_ok === true) {
       parts.push(el("span", { class: "muted", text: "No row problems" }));
@@ -570,37 +757,49 @@
   // Separate from the form above: each change is saved at once (PUT /api/titles), there is no Save button for it.
 
   const TITLES_PAGE = 50;
-  const titles = { q: "", role: "", rows: [], total: 0, waiting: 0, enabled: false, busy: false, timer: 0 };
+  const titles = { q: "", role: "", rows: [], total: 0, waiting: 0, enabled: false, busy: false, timer: 0, page: 0 };
 
   function buildTitles() {
     const search = el("input", { type: "search", autocomplete: "off", placeholder: "Find a title", "aria-label": "Find a title" });
     search.addEventListener("input", () => {
       titles.q = search.value;
       clearTimeout(titles.timer);
-      titles.timer = setTimeout(() => loadTitles(false), 250);
+      titles.timer = setTimeout(() => loadTitles(0), 250);
     });
     const filter = el("select", { "aria-label": "Show" },
-      el("option", { value: "", text: "All answers" }),
+      el("option", { value: "", text: "All" }),
       ...payload.role_order.map((r) => el("option", { value: r, text: roleName(r) })),
-      el("option", { value: "none", text: "Not one of my roles" }));
-    filter.addEventListener("change", () => { titles.role = filter.value; loadTitles(false); });
+      el("option", { value: "none", text: "No role" }));
+    filter.addEventListener("change", () => { titles.role = filter.value; loadTitles(0); });
     ui.titleMeta = el("p", { class: "title-meta", role: "status", "aria-live": "polite" });
-    ui.titleList = el("div", { class: "title-list" });
-    ui.titleMore = el("button", { type: "button", class: "btn btn--sm", hidden: true, onclick: () => loadTitles(true) }, "Show more");
-    loadTitles(false);
+    ui.titleOff = el("div", { class: "banner banner--info", hidden: true }, icon("info"),
+      el("span", { text: "AI title sorting is off (no key), so only your phrases and the answers below are used." }));
+    ui.titleBody = el("tbody");
+    ui.titleEmpty = el("p", { class: "title-empty", hidden: true });
+    ui.titlePos = el("span", { class: "title-pos num" });
+    ui.titlePrev = el("button", { type: "button", class: "btn btn--icon btn--sm", "aria-label": "Previous page", onclick: () => loadTitles(titles.page - 1) }, icon("chevron-left"));
+    ui.titleNext = el("button", { type: "button", class: "btn btn--icon btn--sm", "aria-label": "Next page", onclick: () => loadTitles(titles.page + 1) }, icon("chevron-right"));
+    ui.titlePager = el("div", { class: "title-pager", hidden: true }, ui.titlePos, ui.titlePrev, ui.titleNext);
+    loadTitles(0);
     return el("div", { class: "stack" },
-      el("div", { class: "title-tools" }, el("label", { class: "search" }, icon("search"), search), filter),
-      ui.titleMeta, ui.titleList, el("div", {}, ui.titleMore));
+      ui.titleOff,
+      el("div", { class: "title-tools" }, el("label", { class: "search" }, icon("search"), search), filter, ui.titleMeta),
+      el("div", { class: "table-wrap", hidden: false },
+        el("table", { class: "table table--dense title-table" },
+          el("thead", {}, el("tr", {},
+            el("th", { text: "Title core" }), el("th", { text: "Role" }), el("th", { text: "Source" }), el("th", { text: "Sample title" }), el("th", { text: "Decided" }))),
+          ui.titleBody)),
+      ui.titleEmpty, ui.titlePager);
   }
 
-  async function loadTitles(more) {
+  async function loadTitles(page) {
     if (titles.busy) return;
     titles.busy = true;
     try {
-      const offset = more ? titles.rows.length : 0;
-      const data = await J.api("/api/titles?limit=" + TITLES_PAGE + "&offset=" + offset +
+      const data = await J.api("/api/titles?limit=" + TITLES_PAGE + "&offset=" + (Math.max(page, 0) * TITLES_PAGE) +
         "&q=" + encodeURIComponent(titles.q) + "&role=" + encodeURIComponent(titles.role));
-      titles.rows = more ? titles.rows.concat(data.rows || []) : (data.rows || []);
+      titles.rows = data.rows || [];
+      titles.page = Math.max(page, 0);
       titles.total = data.total || 0;
       titles.waiting = data.waiting || 0;
       titles.enabled = !!data.enabled;
@@ -613,38 +812,43 @@
   }
 
   function renderTitles() {
-    const bits = [plural(titles.total, "title") + (titles.q || titles.role ? " found" : " sorted so far")];
-    if (titles.waiting) bits.push(plural(titles.waiting, "title") + " waiting for the AI");
-    if (!titles.enabled) bits.push("the AI is off (no key), so only your phrases and the answers below are used");
-    ui.titleMeta.textContent = bits.join(" · ");
-    clear(ui.titleList);
-    if (!titles.rows.length) {
-      ui.titleList.append(el("p", { class: "title-empty", text: titles.q || titles.role
-        ? "No titles match."
-        : "Nothing yet. The first answers appear a few minutes after a new job arrives whose title matches none of your phrases." }));
-    }
-    for (const row of titles.rows) ui.titleList.append(titleRow(row));
-    ui.titleMore.hidden = titles.rows.length >= titles.total;
+    ui.titleMeta.textContent = titles.waiting ? plural(titles.waiting, "title") + " waiting for the AI" : "";
+    ui.titleOff.hidden = titles.enabled;
+    clear(ui.titleBody);
+    ui.titleEmpty.hidden = titles.rows.length > 0;
+    ui.titleEmpty.textContent = titles.q || titles.role
+      ? "No titles match."
+      : "Nothing yet. The first answers appear a few minutes after a new job arrives whose title matches none of your phrases.";
+    for (const row of titles.rows) ui.titleBody.append(titleRow(row));
+    const from = titles.total ? titles.page * TITLES_PAGE + 1 : 0;
+    const to = titles.page * TITLES_PAGE + titles.rows.length;
+    ui.titlePager.hidden = titles.total <= TITLES_PAGE;
+    ui.titlePos.textContent = fmtNumber(from) + "–" + fmtNumber(to) + " of " + fmtNumber(titles.total);
+    ui.titlePrev.disabled = titles.page <= 0;
+    ui.titleNext.disabled = to >= titles.total;
   }
 
   function titleRow(row) {
-    const select = el("select", { "aria-label": "Role for " + (row.sample || row.core) },
-      el("option", { value: "", text: "Not one of my roles" }),
+    const select = el("select", { class: "title-select", "aria-label": "Role for " + (row.sample || row.core) },
+      el("option", { value: "", text: "No role" }),
       ...payload.role_order.map((r) => el("option", { value: r, text: roleName(r) })));
     select.value = row.role || "";
     const tags = el("span", { class: "title-row__tags" });
+    const source = el("td", {});
     const paintTags = () => {
       clear(tags);
-      if (row.source === "user") tags.append(chip("quiet", "Your choice"));
-      else if (row.unsure) tags.append(chip("meaning", "AI unsure", { tone: "caution" }));
+      if (row.unsure) tags.append(el("span", { class: "status status--caution", text: "Unsure" }));
+      clear(source);
+      if (row.source === "user") source.append(el("span", { class: "chip chip--quiet", text: "Yours" }));
+      else source.append(el("span", { class: "status status--ai", text: row.model ? "AI · " + row.model : "AI" }));
     };
     paintTags();
-    const node = el("div", { class: ["title-row", row.role ? "is-role" : "is-none"], dataset: row.role ? { role: row.role } : {} },
-      el("span", { class: "role-dot", "aria-hidden": "true" }),
-      el("div", { class: "title-row__main" },
-        el("span", { class: "title-row__title", text: row.sample || row.core }),
-        el("span", { class: "title-row__core", text: row.core })),
-      tags, select);
+    const node = el("tr", { class: ["title-row", row.role ? "is-role" : "is-none"], dataset: row.role ? { role: row.role } : {} },
+      el("td", {}, el("span", { class: "title-row__core mono", title: row.core, text: row.core })),
+      el("td", {}, el("span", { class: "title-row__rolecell" }, select, tags)),
+      source,
+      el("td", {}, el("span", { class: "title-row__title", title: row.sample || "", text: row.sample || "" })),
+      el("td", {}, el("span", { class: "mono title-row__when", text: row.decided_at ? J.when(row.decided_at) : "" })));
     select.addEventListener("change", async () => {
       const role = select.value;
       select.disabled = true;
@@ -655,7 +859,8 @@
         node.classList.toggle("is-none", !role);
         if (role) node.dataset.role = role; else delete node.dataset.role;
         paintTags();
-        J.toast("Saved." + (out && out.changed ? " " + plural(out.changed, "job") + " in the feed changed." : "") +
+        if (!J.reducedMotion() && node.animate) node.animate([{ backgroundColor: "var(--good-soft)" }, { backgroundColor: "transparent" }], { duration: 900, easing: "linear" });
+        J.toast("Moved to " + (role ? roleName(role) : "no role") + "." + (out && out.changed ? " " + plural(out.changed, "job") + " changed." : "") +
           (out && out.queued ? " " + plural(out.queued, "waiting job") + " will be looked at on the next check." : ""), { kind: "good" });
       } catch (e) {
         select.value = row.role || "";
@@ -671,14 +876,21 @@
 
   function section(id, title, intro, body) {
     return el("section", { class: "card settings-section", id, "aria-labelledby": id + "-h" },
-      el("h2", { class: "panel-title", id: id + "-h", text: title }),
+      el("div", { class: "sec-head" }, el("h2", { class: "sec-head__title", id: id + "-h", text: title })),
       intro ? el("p", { class: "settings-section__intro", text: intro }) : null,
       body);
   }
 
-  function setupScrollSpy(links) {
+  function setupScrollSpy(links, indicator, list) {
     let current = null;
     let queued = false;
+    const place = () => {
+      const a = links.find(([sid]) => sid === current);
+      if (!a || !a[1].offsetHeight) return;
+      indicator.style.height = a[1].offsetHeight + "px";
+      indicator.style.transform = "translateY(" + a[1].offsetTop + "px)";
+      indicator.classList.add("is-ready");
+    };
     const set = (id) => {
       if (id === current) return;
       current = id;
@@ -686,6 +898,7 @@
         if (sid === id) a.setAttribute("aria-current", "true");
         else a.removeAttribute("aria-current");
       }
+      place();
     };
     const update = () => {
       queued = false;
@@ -704,32 +917,35 @@
       if (!queued) { queued = true; requestAnimationFrame(update); }
     };
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
+    window.addEventListener("resize", () => { schedule(); place(); });
     for (const [sid, a] of links) a.addEventListener("click", () => set(sid));
     update();
   }
 
   function build() {
-    ui = { roles: {} };
+    ui = { roles: {}, navDots: {} };
     slots.clear();
     const links = [];
     const list = el("ul", { class: "settings-index__list" });
+    const indicator = el("span", { class: "settings-index__ind", "aria-hidden": "true" });
     for (const s of SECTIONS) {
-      const a = el("a", { href: "#" + s.id, text: s.label });
+      const dot = el("span", { class: "nav-dirty", hidden: true, title: "Unsaved changes", "aria-hidden": "true" });
+      ui.navDots[s.id] = dot;
+      const a = el("a", { href: "#" + s.id }, el("span", { text: s.label }), dot);
       links.push([s.id, a]);
       list.append(el("li", {}, a));
     }
+    list.append(indicator);
     const index = el("nav", { class: "settings-index", "aria-label": "Settings sections" }, list);
 
-    const roleHost = el("div", { class: "role-list" });
-    for (const role of payload.role_order) roleHost.append(buildRole(role));
+    const roleHost = buildRoleTabs(payload.role_order.map((role) => buildRole(role)));
     ui.files = el("div", { class: "file-list" });
 
     const main = el("div", { class: "settings-main" },
       section("sec-roles", "Roles",
-        "A job matches a role when its title contains one of the include phrases as whole words and none of the exclude phrases. Type a phrase and press Enter. Paste several lines to add them all.",
+        "A job matches a role when its title contains one of the include phrases as whole words and none of the exclude phrases. Type a phrase and press Enter, or paste several lines.",
         roleHost),
-      section("sec-titles", "Titles sorted by AI",
+      section("sec-titles", "AI titles",
         "A new job whose title matches none of your phrases is sorted by the AI, once, and the answer is remembered. Change any answer here: your choice is final and applies straight away.",
         buildTitles()),
       section("sec-experience", "Experience", null, buildExperience()),
@@ -740,7 +956,7 @@
     const root = document.getElementById("settings-root");
     clear(root).append(el("div", { class: "settings-layout" }, index, main));
     root.removeAttribute("aria-busy");
-    setupScrollSpy(links);
+    setupScrollSpy(links, indicator, list);
   }
 
   function paintAll() {
@@ -849,17 +1065,16 @@
     clear(root).append(
       el("p", { class: "sr-only", text: "Loading settings" }),
       el("div", { class: "settings-layout" }, lines,
-        el("div", { class: "settings-main" }, J.skeletonBlock(340), J.skeletonBlock(220), J.skeletonBlock(120), J.skeletonBlock(160))));
+        el("div", { class: "settings-main" }, J.skeletonBlock(300), J.skeletonBlock(200))));
   }
 
   function showLoadError(e) {
     const root = document.getElementById("settings-root");
     root.removeAttribute("aria-busy");
-    clear(root).append(el("div", { class: "banner banner--problem", role: "alert" }, icon("alert"),
-      el("div", { class: "stack stack--tight" },
-        el("strong", { text: "Could not load settings." }),
-        el("span", { text: J.errorText(e) }),
-        el("div", {}, el("button", { type: "button", class: "btn btn--sm", text: "Try again", onclick: load })))));
+    clear(root).append(el("div", { class: "empty card", role: "alert" }, icon("alert", { size: 20 }),
+      el("div", { class: "empty__title", text: "Could not load settings." }),
+      el("p", { class: "empty__text", text: J.errorText(e) }),
+      el("button", { type: "button", class: "btn", text: "Try again", onclick: load })));
   }
 
   async function load() {
