@@ -235,7 +235,7 @@
     }
     company.append(where);
     idText.append(company);
-    head.append(el("div", { class: "job-id" }, A.monogram(j.company_name, { large: true }), idText));
+    head.append(el("div", { class: "job-id" }, A.monogram(j.company_name, { large: true, companyId: j.company_id }), idText));
     head.append(el("h1", { class: "job-title", id: "job-title", text: j.title }));
 
     const flagChips = chips.flags({
@@ -653,6 +653,7 @@
         api("/api/job/" + encodeURIComponent(id)),
         api("/api/settings").then((s) => (s && s.settings) || null).catch(() => null),
         Z ? Z.init({ job: Number(id) }) : null,          // never rejects
+        A.logos.load(),                                  // never rejects
       ]);
       job = jobRes;
       st = settingsRes;

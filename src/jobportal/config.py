@@ -112,6 +112,8 @@ class AppConfig:
     # A company's first look: postings whose own date is at most this many days older than that first look
     # count as new (README: "A new company's recent postings"). 0 = off, everything found then is silent.
     first_look_days: int = DEFAULT_FIRST_LOOK_DAYS
+    # Company logos in the dashboard, fetched once per company from a free logo service (README: "Company logos").
+    company_logos: bool = True
 
     @property
     def cycle_interval_s(self) -> float:
@@ -155,6 +157,9 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
     if host not in _ALLOWED_HOSTS:
         raise ValueError("app.yaml: host must be 127.0.0.1 (the dashboard is local only)")
     max_concurrency = _int(data, "max_concurrency", 16)
+    company_logos = data.get("company_logos", True)
+    if not isinstance(company_logos, bool):
+        raise ValueError("app.yaml: company_logos must be true or false")
     cycle_minutes = _int(data, "cycle_minutes", 15)
     soft = float(data.get("soft_deadline_s", DEFAULT_SOFT_DEADLINE_S))
     hard = float(data.get("hard_deadline_s", DEFAULT_HARD_DEADLINE_S))
@@ -181,4 +186,5 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
         show_posted_since=active_show_since(_show_since(data.get("show_posted_since"))),
         title_ai_tokens_per_day=_int(data, "title_ai_tokens_per_day", 150_000, 0),
         first_look_days=min(_int(data, "first_look_days", DEFAULT_FIRST_LOOK_DAYS, 0), MAX_FIRST_LOOK_DAYS),
+        company_logos=company_logos,
     )

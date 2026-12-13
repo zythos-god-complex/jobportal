@@ -412,17 +412,47 @@ const JobsApp = (function () {
     return node;
   }
 
-  /** A coloured letter tile standing in for a company logo (nothing is fetched). opts: {large, class}. */
+  // Company logos: the ids of the companies the app holds a picture for (GET /api/logos). The pictures come from
+  // this app only (/api/logo/<id>). Until the list is loaded, and for every other company, the letter tile shows.
+  const logoIds = new Set();
+  let logosPromise = null;
+  const logos = {
+    /** Loads the list once per page. Never rejects: without it there are simply no logos. */
+    load() {
+      if (!logosPromise) {
+        logosPromise = api("/api/logos").then((d) => {
+          for (const id of (d && d.ids) || []) logoIds.add(Number(id));
+        }).catch(() => {});
+      }
+      return logosPromise;
+    },
+    has: (id) => logoIds.has(Number(id)),
+  };
+
+  /** The company tile: its logo when the app holds one (opts.companyId), else a coloured letter.
+   *  opts: {large, class, companyId}. */
   function monogram(name, opts) {
     const o = opts || {};
     const s = String(name || "?").trim();
     const m = s.match(/[A-Za-z0-9]/);
     let h = 0;
     for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return el("span", {
+    const letter = (m ? m[0] : "?").toUpperCase();
+    const tile = el("span", {
       class: ["mono-tile", "hue-" + (h % 10), o.large && "mono-tile--lg", o.class], "aria-hidden": "true",
-      text: (m ? m[0] : "?").toUpperCase(),
+      text: letter,
     });
+    if (o.companyId !== undefined && o.companyId !== null && logos.has(o.companyId)) {
+      const img = el("img", { src: "/api/logo/" + encodeURIComponent(o.companyId), alt: "", loading: "lazy", decoding: "async" });
+      img.addEventListener("error", () => {         // a picture that will not load: back to the letter
+        tile.classList.remove("mono-tile--logo");
+        tile.textContent = letter;
+      });
+      tile.textContent = "";
+      tile.classList.add("mono-tile--logo");
+      tile.append(img);
+    }
+    return tile;
   }
 
   /** Cursor spotlight: elements with class "spot" get --mx / --my (px inside the element) while the pointer moves. */
@@ -1183,7 +1213,7 @@ const JobsApp = (function () {
     locationStatusName, aiStateName, factName, factValue, sponsorshipName, companyStatusName, experienceModeName,
     sourceName, experienceText, dash,
     // components
-    chip, chips, removableChip, monogram, progress, splitBar, skeletonRows, skeletonTableRows, skeletonTiles, skeletonBlock,
+    chip, chips, removableChip, monogram, logos, progress, splitBar, skeletonRows, skeletonTableRows, skeletonTiles, skeletonBlock,
     segmented, densitySwitch, tabList, toast, saveBar, warnOnLeave, copyText, debounce, debouncedSaver,
     // run and health helpers
     runNotes, runTone, verdictInfo,

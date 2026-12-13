@@ -45,6 +45,7 @@ from jobportal.pipeline.company_check import (
     queue_backfill,
 )
 from jobportal.pipeline.decision import Decision, decide
+from jobportal.pipeline.logos import LogoWorker
 from jobportal.pipeline.reports import write_coverage_csv
 from jobportal.pipeline.settings_model import FilterSettings
 from jobportal.pipeline.title_worker import TitleWorker
@@ -116,6 +117,8 @@ class AppRuntime:
     # (zytheq_problem then says what is wrong with the variable, or is empty when it is simply absent).
     zytheq: ZytheqWorker | None = None
     zytheq_problem: str = ""
+    # Fetches company logos for the dashboard (pipeline.logos). None when app.yaml says company_logos: false.
+    logos: LogoWorker | None = None
 
     @classmethod
     def create(cls, config: AppConfig) -> AppRuntime:
@@ -134,8 +137,11 @@ class AppRuntime:
         if zytheq_problem:
             log.warning("zytheq is off: %s", zytheq_problem)
         zytheq = ZytheqWorker(repo, inbox, user_agent=config.user_agent) if inbox is not None else None
+        logos = None
+        if getattr(config, "company_logos", False):
+            logos = LogoWorker(repo, config.db_path.parent / "logos", user_agent=config.user_agent)
         return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker, title_worker,
-                   zytheq=zytheq, zytheq_problem=zytheq_problem)
+                   zytheq=zytheq, zytheq_problem=zytheq_problem, logos=logos)
 
     def startup(self) -> None:
         """Call once before the first cycle: close runs a crash left open and load companies.csv."""
@@ -152,8 +158,12 @@ class AppRuntime:
             self.title_worker.start()
         if self.zytheq is not None:
             self.zytheq.start()
+        if self.logos is not None:
+            self.logos.start()
 
     async def aclose(self) -> None:
+        if self.logos is not None:
+            await self.logos.stop()
         if self.zytheq is not None:
             await self.zytheq.stop()
         if self.title_worker is not None:

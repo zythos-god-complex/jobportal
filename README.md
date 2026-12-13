@@ -90,6 +90,14 @@ The same button is on every job's own page.
 - **Zytheq** (in the bar above the list) opens the outbox: what failed and why, what is waiting, and the latest that went through. "Try again" is there.
 - A job in several places is sent once. If the Location filter is on, the posting in the place you filtered for is the one sent.
 
+## Company logos
+The feed and the job page show a company's logo where one can be found, and the coloured letter tile otherwise.
+- The app asks a free logo service once per company (Google's icon service, then DuckDuckGo's) for the icon of the company's website, about one a second in the background, and keeps the picture in `data\logos`. Your browser loads logos from the app only.
+- Those two services are told the company's website name, nothing else. No account or key is needed.
+- Only companies with a `website` in `config\companies.csv` can get one. Most "Board directory" companies have none, so they keep the letter tile; fill in `website` for the ones you care about.
+- A company with no usable picture is asked again after 30 days. Logos appear after a page reload.
+- **Turn it off:** add the line `company_logos: false` to `config\app.yaml`, then **stop.bat** and **start.bat**. Pictures already saved stay; delete the `data\logos` folder to remove them.
+
 ## Show today's postings once
 Normally the app shows only postings that are **new since it first looked** at a company. The setting `show_posted_since` in `config\app.yaml` makes one exception: any posting whose **own posted date** is on or after that day (a date like `2026-12-08`, read as your PC's local calendar day) is shown, even if it already existed when the app first looked. Older postings, and everything else, behave as before. The same filters (roles, US location, experience, job type) still apply, and these postings appear in the feed like any other new job (listed by their posted date).
 - **Change the day:** edit the date in `config\app.yaml`, then **stop.bat** and **start.bat**.

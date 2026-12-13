@@ -384,6 +384,10 @@ main:focus { outline: none; }
   box-shadow: inset 0 0 0 1px hsl(var(--h) 70% 60% / 0.24), inset 0 1px 0 hsl(var(--h) 90% 85% / 0.2);
 }
 .mono-tile--lg { width: 60px; height: 60px; border-radius: 18px; font-size: 25px; }
+/* a real company logo (common.js monogram): a plain light tile so dark and light marks both read */
+.mono-tile--logo { padding: 5px; background: #FFFFFF; box-shadow: inset 0 0 0 1px var(--line-strong); overflow: hidden; }
+.mono-tile--logo.mono-tile--lg { padding: 8px; }
+.mono-tile--logo img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
 .hue-0 { --h: 200; } .hue-1 { --h: 344; } .hue-2 { --h: 152; } .hue-3 { --h: 176; } .hue-4 { --h: 222; }
 .hue-5 { --h: 262; } .hue-6 { --h: 244; } .hue-7 { --h: 286; } .hue-8 { --h: 316; } .hue-9 { --h: 20; }
 

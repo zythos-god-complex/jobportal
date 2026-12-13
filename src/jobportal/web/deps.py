@@ -42,6 +42,8 @@ class Deps:
     zytheq_status: Callable[[], Any] | None = None
     zytheq_candidates: Callable[[bool], Any] | None = None
     zytheq_wake: Callable[[], Any] | None = None
+    # Folder with the company logos the app fetched (pipeline.logos); None = no logos are served.
+    logos_dir: Path | None = None
 
 
 async def call_maybe_async(fn: Callable[..., Any], *args: Any) -> Any:

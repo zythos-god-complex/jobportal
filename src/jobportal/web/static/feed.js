@@ -579,7 +579,7 @@
     const row = el("div", {
       class: ["job-row", "spot", isN && "is-new", feed.fresh.has(key) && "is-arriving", sel.has(key) && "is-picked"],
       tabindex: "-1", dataset: { key },
-    }, gutter, J.monogram(r.company_name), pick, el("div", { class: "job-row__main" }, line1, line2),
+    }, gutter, J.monogram(r.company_name, { companyId: r.company_id }), pick, el("div", { class: "job-row__main" }, line1, line2),
     el("div", { class: "job-row__facts" }, arrangement, type, exp, visaCell), go);
     row._pick = box;
     if (expanded) {
@@ -1715,7 +1715,7 @@
     try {
       const st = await J.visit.init();
       feed.visitSince = st.visitSince;
-      await Promise.all([loadFeed(), Z ? Z.init() : null]);     // Z.init never rejects
+      await Promise.all([loadFeed(), Z ? Z.init() : null, J.logos.load()]);     // Z.init and logos.load never reject
       restoreFilters(st.lastFilters);
     } catch (e) {
       showBootError(e);
