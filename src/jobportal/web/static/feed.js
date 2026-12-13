@@ -1,5 +1,5 @@
 "use strict";
-// Feed page (docs/UI_PLAN.md section 6): filter rail, ledger rows, NEW marks, live updates.
+// Feed page (docs/UI-UX-HANDOFF plan, Part 8): toolbar, filter panel, role row, active-filter chips, list rows, bulk bar.
 //
 // Data flow (unchanged from the old page): GET /api/feed once, then GET /api/changes every 20 s, merged by group_key
 // (full payload replaces, incremental payload upserts rows and drops keys no longer listed). Filtering and counting
@@ -12,8 +12,8 @@
 // ats (list of source systems), zy ("" | "unsent" | "sent" | "not:<person id>": what was sent to Zytheq).
 //
 // Ticking rows (the selection) lives in this file only and is not remembered: `sel` holds the group_keys of the
-// ticked rows, always a subset of what the filters show. The bar at the bottom of the window (the dock) acts on
-// it: Send to Zytheq (zytheq.js) or Export (export.js).
+// ticked rows, always a subset of what the filters show. A row can always be ticked; the bar at the bottom of the
+// window (the dock) appears with the first tick and acts on them: Send to Zytheq (zytheq.js) or Export (export.js).
 //
 // Shared with the job page through sessionStorage (this tab only):
 //   jobs.feedOrder    JSON array of job ids in the order the feed shows them (after filters), for Previous / Next
@@ -40,6 +40,8 @@
   const DAY_MS = 86400000;
   const ORDER_KEY = "jobs.feedOrder";
   const VIEW_KEY = "jobs.feedView";
+  const RAIL_KEY = "jobs.rail";                // which filter sections are open
+  const COLLAPSE_KEY = "jobs.railCollapsed";   // the filter panel is hidden on wide windows
   const RESTORE_KEY = "jobs.feedRestore";
 
   const ROLES = ["product_manager", "business_analyst", "ai_engineer", "software_engineer", "cybersecurity"];
@@ -49,11 +51,11 @@
   const TYPE_MAIN = ["full_time", "part_time", "contract", "contract_to_hire"];
   const TYPE_EXTRA = ["internship", "temporary", "other"];
   const ROLE_SHORT = { product_manager: "Product", business_analyst: "Analyst", ai_engineer: "AI", software_engineer: "Software", cybersecurity: "Security" };
-  const POSTED = [["", "Any time"], ["1", "24 hours"], ["3", "3 days"], ["7", "7 days"]];
+  const POSTED = [["", "Any"], ["1", "24 h"], ["3", "3 d"], ["7", "7 d"]];
   // Level, read from the words of the title (see levelOf). "mid" = the title carries no level word.
   const LEVELS = ["intern", "junior", "mid", "senior", "staff", "lead"];
   const LEVEL_NAMES = {
-    intern: "Intern or new grad", junior: "Junior or associate", mid: "No level in the title", senior: "Senior",
+    intern: "Intern or new grad", junior: "Junior or associate", mid: "Level not stated", senior: "Senior",
     staff: "Staff or principal", lead: "Lead, manager, director",
   };
 
@@ -83,7 +85,7 @@
     panelSig: "",
     panelShown: false,
     pollTimer: 0,
-    railOpen: false,
+    railOpen: false,          // the filter drawer (narrow windows)
     coLimit: CO_STEP,
     coQuery: "",
     placeLimit: PLACE_STEP,
@@ -94,7 +96,12 @@
     lastA: null,
     badge: -1,
     freshTimer: 0,
-    picking: false,           // tick boxes are showing on every row
+    entered: false,           // the first rows have played their entrance
+    headSig: "",
+    activeSig: null,
+    focusChip: null,
+    facetCount: 0,
+    railCollapsed: false,
     lastPick: null,           // group_key ticked or unticked last (Shift+click takes the range from here)
     atsSig: null,
     zySig: null,
@@ -279,7 +286,8 @@
     const sorted = sortedRows();
     const base = feed.held.size ? sorted.filter((r) => !feed.held.has(r.group_key)) : sorted;
     const matched = [];
-    const counts = { role: new Map(), group: new Map(), company: new Map(), place: new Map(), level: new Map(), ats: new Map() };
+    const counts = { role: new Map(), group: new Map(), company: new Map(), place: new Map(), level: new Map(), ats: new Map(),
+      workplace: new Map(), jobtype: new Map() };
     const places = new Set();
     const systems = new Set();
     const companies = new Map();
@@ -310,6 +318,8 @@
         const lv = levelOf(r);
         counts.level.set(lv, (counts.level.get(lv) || 0) + 1);
       }
+      if ((m & ~B.WORKPLACE) === 0) { const k = r.workplace || "not_stated"; counts.workplace.set(k, (counts.workplace.get(k) || 0) + 1); }
+      if ((m & ~B.JOBTYPE) === 0) { const k = r.employment_type || "not_stated"; counts.jobtype.set(k, (counts.jobtype.get(k) || 0) + 1); }
       const sys = r.ats_type || "";
       systems.add(sys);
       if ((m & ~B.ATS) === 0) counts.ats.set(sys, (counts.ats.get(sys) || 0) + 1);
@@ -460,7 +470,7 @@
     renderList(a);
     updateDock(a);
     updatePill(a.heldMatching);
-    paintHero();
+    paintHead();
     persistOrderSoon();
   }
 
@@ -468,6 +478,7 @@
     feed.shown = PAGE_SIZE;
     feed.held.clear();
     J.visit.queueFilters(readFilters());
+    dipList();
     scheduleRender();
   }
 
@@ -490,30 +501,59 @@
     render();
   }
 
-  function locationBits(r, locs, expanded, locsId) {
-    if (!locs.length) {
-      const t = r.location_status ? J.locationStatusName(r.location_status) : "";
-      return t ? [el("span", { class: "job-loc muted-2", text: t })] : [];
-    }
-    const out = [el("span", { class: "job-loc", title: locs[0], text: locs[0] })];
+  const isCompact = () => !!window.JobsTheme && window.JobsTheme.getDensity() === "compact";
+  const zyOn = () => !!Z && Z.visible();
+
+  function sep() { return el("span", { class: "sep", "aria-hidden": "true", text: "·" }); }
+
+  /** A cell whose fact is unknown: a faint centred dot, with the words for screen readers. */
+  function noneCell(label) {
+    return el("span", { class: "fact-none" }, el("span", { "aria-hidden": "true", text: "·" }), el("span", { class: "sr-only", text: label }));
+  }
+
+  /** What stands between a candidate and a job, in the order of the row: sponsorship, then the flags. */
+  function eligibilityItems(r) {
+    const out = [];
+    if (r.sponsorship === "offered") out.push({ tone: "good", text: "Sponsors visas" });
+    else if (r.sponsorship === "not_offered") out.push({ tone: "problem", text: "No sponsorship" });
+    if (r.us_person_hidden) out.push({ tone: "caution", text: "US persons only" });
+    if ((r.labels || []).includes("clearance preferred")) out.push({ tone: "caution", text: "Clearance preferred" });
+    return out;
+  }
+
+  function sentTone(entries) {
+    if (entries.some((e) => e.status === "failed")) return "problem";
+    if (entries.some((e) => e.status === "waiting")) return "muted";
+    return entries.some((e) => e.unassigned) ? "caution" : "good";
+  }
+
+  function locationLine(r, locs, expanded, locsId) {
+    const labels = r.labels || [];
+    const notStated = labels.includes("remote, country not stated");
+    const nodes_ = [];
+    let first = locs[0] || "";
+    if (!first) first = r.location_status ? J.locationStatusName(r.location_status) : "";
+    if (notStated) first = locs[0] ? locs[0] + " (country not stated)" : "Remote (country not stated)";
+    if (first) nodes_.push(el("span", { class: "job-loc", title: locs[0] || first, text: first }));
     if (locs.length > 1) {
-      out.push(el("button", {
+      nodes_.push(el("button", {
         type: "button", class: "loc-more", "aria-expanded": expanded ? "true" : "false",
         "aria-controls": expanded ? locsId : null,
         "aria-label": (expanded ? "Hide" : "Show") + " all " + locs.length + " locations",
         dataset: { act: "locs" }, onclick: () => toggleLocs(r.group_key),
       }, expanded ? "Hide" : "+" + (locs.length - 1)));
     }
-    return out;
+    return nodes_;
   }
 
-  function factCell(cls, label, text, node) {
-    const known = !!text || !!node;
-    const cell = el("div", { class: ["fact", cls, !known && "fact--unknown"] });
-    if (node) cell.append(node);
-    else if (text) cell.append(el("span", { class: "sr-only", text: label + ": " }), text);
-    else cell.append(J.dash(label + " not stated"));
-    return cell;
+  function goToJob(key) {
+    const r = feed.rows.get(key);
+    if (!r) return;
+    const n = nodes.get("r:" + key);
+    const t = n && n.querySelector(".job-title");
+    if (t) t.style.viewTransitionName = "job-title";       // the title glides into the Job page header
+    persistView();
+    window.location.href = "/job.html?id=" + encodeURIComponent(r.id);
   }
 
   function makeRow(r) {
@@ -523,51 +563,92 @@
     const expanded = locs.length > 1 && feed.expanded.has(key);
     const locsId = "locs-" + r.id;
     const roleLabel = r.role ? J.roleName(r.role) : "";
+    const entries = Z ? Z.entriesFor(r) : [];
 
-    const title = J.extLink(r.url, r.title, {
-      class: "job-title",
-      children: [icon("external", { size: 12, class: "job-title__ext" }), el("span", { class: "sr-only", text: " (opens the posting in a new tab)" })],
-    });
-    title.dataset.act = "title";
-    const line1 = el("div", { class: "job-row__line1" }, roleLabel ? el("span", { class: "sr-only", text: roleLabel + ": " }) : null, title);
-    if (isN) line1.append(chips.newMark());
-    if (r.ai_state === "pending") line1.append(chips.aiChecking());
+    // line 1: NEW dot, title (leads to the detail page), AI still reading
+    const title = el("a", {
+      class: "job-title", href: "/job.html?id=" + encodeURIComponent(r.id), title: r.title, dataset: { act: "title" },
+      onclick: (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.button === 0) { title.style.viewTransitionName = "job-title"; persistView(); } },
+    }, isN ? el("span", { class: "sr-only", text: "New: " }) : null, r.title);
+    const line1 = el("div", { class: "job-row__line1" }, isN ? el("span", { class: "new-dot", "aria-hidden": "true" }) : null, title);
+    if (r.ai_state === "pending") {
+      line1.append(el("span", { class: "ai-wait", "data-tip": "AI is still reading this posting" },
+        el("span", { class: "spinner spinner--ai", "aria-hidden": "true" }), el("span", { class: "sr-only", text: "AI is still reading this posting" })));
+    }
+    if (entries.length) {
+      line1.append(el("span", { class: ["sent-dot", "dot", "dot--" + sentTone(entries)], title: "Sent to Zytheq" },
+        el("span", { class: "sr-only", text: "Sent to Zytheq" })));
+    }
 
+    // line 2: company, place, first company list
     const line2 = el("div", { class: "job-row__line2" });
     if (r.role) {
-      line2.append(el("span", {
-        class: "role-tag", dataset: { role: r.role }, text: ROLE_SHORT[r.role] || roleLabel,
-        title: roleLabel + (r.role_keyword ? (r.role_keyword.startsWith("ai: ") ? " · sorted by the AI" : ' · matched "' + r.role_keyword + '"') : ""),
-      }));
+      line2.append(el("span", { class: "role-inline", dataset: { role: r.role } }, el("span", { class: "role-dot", "aria-hidden": "true" }),
+        el("span", { text: ROLE_SHORT[r.role] || roleLabel })), sep());
     }
-    line2.append(el("span", { class: "job-company", text: r.company_name }));
-    for (const n of locationBits(r, locs, expanded, locsId)) line2.append(n);
-    for (const g of r.company_groups || []) line2.append(chips.group(g));
-    for (const f of chips.flags(r)) line2.append(f);
-    const sentChip = Z ? Z.chip(Z.entriesFor(r)) : null;
-    if (sentChip) line2.append(sentChip);
+    line2.append(el("span", { class: "job-company", text: r.company_name, title: r.company_name }));
+    const where = locationLine(r, locs, expanded, locsId);
+    if (where.length) line2.append(sep(), ...where);
+    const groups = r.company_groups || [];
+    if (groups.length) {
+      line2.append(sep(), el("span", { class: "job-list-name", text: J.groupName(groups[0]), title: groups.map(J.groupName).join(", ") }));
+      if (groups.length > 1) line2.append(el("span", { class: "loc-more", title: groups.map(J.groupName).join(", "), text: "+" + (groups.length - 1) }));
+    }
 
-    const arrangement = factCell("fact--arr", "Arrangement", r.workplace ? J.workplaceName(r.workplace) : "");
-    const type = factCell("fact--type", "Job type", r.employment_type ? J.employmentName(r.employment_type) : "");
-    const exp = factCell("fact--exp", "Experience", J.experienceText(r.min_years, r.max_years));
-    const visa = chips.visa(r.sponsorship);
-    const visaCell = factCell("fact--visa", "Visa sponsorship", "", visa);
-    const lead = [arrangement, type, exp].find((f) => !f.classList.contains("fact--unknown"));
-    if (lead) lead.classList.add("fact--lead");
+    // fact columns
+    const wpName = r.workplace ? J.workplaceName(r.workplace) : "";
+    const typeName = r.employment_type ? J.employmentName(r.employment_type) : "";
+    const expText = J.experienceText(r.min_years, r.max_years);
+    const role = el("div", { class: "c-role", dataset: r.role ? { role: r.role } : {},
+      title: r.role ? roleLabel + (r.role_keyword ? (r.role_keyword.startsWith("ai: ") ? " · sorted by the AI" : ' · matched "' + r.role_keyword + '"') : "") : "" });
+    if (r.role) {
+      role.append(el("span", { class: "role-dot", "aria-hidden": "true" }), el("span", { class: "truncate", text: ROLE_SHORT[r.role] || roleLabel }));
+      if ((r.labels || []).includes("role unsure")) {
+        role.append(el("span", { class: "role-unsure", title: "The AI sorted this title and could not be sure from the title alone.", text: "?" }));
+      }
+    } else role.append(noneCell("Role not stated"));
+    const wp = el("div", { class: "c-wp" });
+    if (wpName) wp.append(el("span", { class: "sr-only", text: "Workplace: " }), wpName);
+    else wp.append(noneCell("Workplace not stated"));
+    if (typeName) wp.append(el("span", { class: "type-inline", text: " · " + typeName }));
+    const type = el("div", { class: "c-type" });
+    if (typeName) type.append(el("span", { class: "sr-only", text: "Job type: " }), typeName);
+    else type.append(noneCell("Job type not stated"));
+    const exp = el("div", { class: "c-exp" });
+    if (expText) exp.append(el("span", { class: "sr-only", text: "Experience: " }), expText);
+    else exp.append(noneCell("Experience not stated"));
+
+    let items = eligibilityItems(r);
+    if (isCompact()) items = items.slice().sort((a, b) => ({ problem: 0, caution: 1, good: 2 }[a.tone] - { problem: 0, caution: 1, good: 2 }[b.tone]));
+    const elig = el("div", { class: "c-elig" });
+    if (items.length) {
+      for (const it of items.slice(0, 2)) elig.append(el("span", { class: "status status--" + it.tone }, el("span", { text: it.text })));
+      if (isCompact() && items.length > 1) elig.append(el("span", { class: "elig-more", title: items.map((i) => i.text).join(", "), text: "+" + (items.length - 1) }));
+      else if (items.length > 2) elig.append(el("span", { class: "elig-more", title: items.map((i) => i.text).join(", "), text: "+" + (items.length - 2) }));
+    } else elig.append(noneCell("Eligibility not stated"));
+
+    const facts = el("div", { class: "c-facts" }, role, wp, type, exp, elig);
+
+    let sent = null;
+    if (zyOn()) {
+      sent = el("div", { class: "c-sent" });
+      const st = Z.status(entries);
+      if (st) sent.append(st); else sent.append(noneCell("Not sent to Zytheq"));
+    }
 
     const seenAt = J.parseTime(r.first_seen_at);
     const ageMin = seenAt ? (Date.now() - seenAt) / 60000 : Infinity;
-    const gutter = el("time", {
-      class: ["job-row__gutter", ageMin < 60 && "is-hot", ageMin >= 60 && ageMin < 1440 && "is-warm"],
-      datetime: r.first_seen_at, title: gutterTitle(r),
-    },
-      el("span", { class: "sr-only", text: "First seen " }), el("span", { text: J.gutterTime(r.first_seen_at) }));
-    const go = el("a", {
-      class: "btn btn--quiet btn--icon job-row__go", href: "/job.html?id=" + encodeURIComponent(r.id), title: "Details",
-      "aria-label": "Details: " + r.title, dataset: { act: "details" },
-    }, icon("chevron-right"));
+    const seen = el("time", { class: ["c-seen", ageMin < 60 && "is-hot"], datetime: r.first_seen_at, title: gutterTitle(r) },
+      el("span", { class: "sr-only", text: "First seen " }),
+      r.is_delayed_source ? el("span", { "data-tip": "This source lists jobs late; the posting may be older than it looks here." }, icon("clock", { size: 12 })) : null,
+      el("span", { text: J.gutterTime(r.first_seen_at) }));
 
-    // the tick box takes the place of the company tile while rows are being ticked (Select in the bar, or x)
+    const go = J.extLink(r.url, "", { class: "btn btn--quiet btn--icon btn--sm job-row__go", children: [icon("arrow-up-right")] });
+    go.setAttribute("aria-label", "Open posting: " + r.title);
+    go.setAttribute("data-tip", "Open posting  Enter");
+    go.setAttribute("data-tip-pos", "left");
+    go.dataset.act = "open";
+
     const box = el("input", { type: "checkbox", "aria-label": "Select: " + r.title, dataset: { act: "pick" } });
     box.checked = sel.has(key);
     box.addEventListener("click", (ev) => onPickClick(key, box, ev));
@@ -577,10 +658,9 @@
     }, box);
 
     const row = el("div", {
-      class: ["job-row", "spot", isN && "is-new", feed.fresh.has(key) && "is-arriving", sel.has(key) && "is-picked"],
+      class: ["job-row", isN && "is-new", feed.fresh.has(key) && "is-arriving", sel.has(key) && "is-picked"],
       tabindex: "-1", dataset: { key },
-    }, gutter, J.monogram(r.company_name), pick, el("div", { class: "job-row__main" }, line1, line2),
-    el("div", { class: "job-row__facts" }, arrangement, type, exp, visaCell), go);
+    }, el("div", { class: "c-check" }, pick), el("div", { class: "c-job" }, line1, line2), facts, sent, seen, el("div", { class: "c-act" }, go));
     row._pick = box;
     if (expanded) {
       const ul = el("ul", { class: "job-row__locs", id: locsId });
@@ -590,34 +670,35 @@
     return row;
   }
 
-  function makeDay(text) {
-    return el("h2", { class: "day-head", text });
+  function makeDay(text, count) {
+    return el("h2", { class: "day-head", text: text + " · " + fmtNumber(count) });
   }
 
   function makeRule(count) {
     const since = visitLabel();
     return el("div", { class: "new-rule" },
-      el("span", { class: "new-rule__dot", "aria-hidden": "true" }),
-      el("span", { class: "new-rule__text", text: fmtNumber(count) + " new above" + (since ? " · since " + since : "") }),
-      el("span", { class: "new-rule__line", "aria-hidden": "true" }),
-      el("button", { type: "button", class: "btn btn--sm btn--quiet", onclick: markAllSeen }, icon("check"), "Mark all seen"));
+      el("span", { class: "new-rule__text", text: fmtNumber(count) + " new above" + (since ? " · since " + since : "") }));
   }
 
   function buildItems(a, shownRows, moreHidden) {
     const items = [];
     let day = null;
+    const perDay = new Map();
+    for (const r of a.matched) { const k = J.dayKey(r.first_seen_at); perDay.set(k, (perDay.get(k) || 0) + 1); }
+    const flags = (isCompact() ? "c" : "n") + (zyOn() ? "z" : "-");
     shownRows.forEach((r, i) => {
       const dk = J.dayKey(r.first_seen_at);
       if (dk !== day) {
         day = dk;
         const text = J.dayHeading(r.first_seen_at);
-        items.push({ key: "d:" + dk, sig: text, make: () => makeDay(text) });
+        const cnt = perDay.get(dk) || 0;
+        items.push({ key: "d:" + dk, sig: text + "|" + cnt, make: () => makeDay(text, cnt) });
       }
       const n = isNew(r);
       const expanded = (r.locations || []).length > 1 && feed.expanded.has(r.group_key);
       items.push({
         key: "r:" + r.group_key, row: r,
-        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
+        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
         make: () => makeRow(r),
       });
       const next = shownRows[i + 1];
@@ -660,10 +741,46 @@
     }
   }
 
+  /** The column heads of the list card, with the select-all box. */
+  function buildHead() {
+    ui.headCheck = el("input", { type: "checkbox", "aria-label": "Select all jobs the filters show" });
+    ui.headCheck.addEventListener("click", () => {
+      const a = feed.lastA;
+      if (!a) return;
+      if (sel.size > 0 && sel.size >= a.matched.length) clearSelection(); else selectAllShown();
+    });
+    ui.headSent = el("span", { class: "c-sent", text: "Sent to" });
+    ui.head.append(
+      el("span", { class: "c-check" }, ui.headCheck), el("span", { class: "c-job", text: "Job" }), el("span", { class: "c-role", text: "Role" }),
+      el("span", { class: "c-wp", text: "Workplace" }), el("span", { class: "c-type", text: "Type" }), el("span", { class: "c-exp", text: "Experience" }),
+      el("span", { class: "c-elig", text: "Eligibility" }), ui.headSent, el("span", { class: "c-seen", text: "Seen" }), el("span", { class: "c-act" }));
+  }
+
+  const FIRST_PAINT_ROWS = 12;
+  function enterRows() {
+    if (feed.entered) return;
+    feed.entered = true;
+    if (J.reducedMotion()) return;
+    const rows = Array.from(ui.list.querySelectorAll(".job-row")).slice(0, FIRST_PAINT_ROWS);
+    rows.forEach((n, i) => {
+      if (!n.animate) return;
+      n.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+        { duration: 220, delay: i * 20, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "backwards" });
+    });
+  }
+
+  /** A short dip when a filter changes, so the swap does not look like a glitch. */
+  function dipList() {
+    if (!feed.loaded || J.reducedMotion() || !ui.card.animate) return;
+    ui.card.animate([{ opacity: 1 }, { opacity: 0.5, offset: 0.33 }, { opacity: 1 }], { duration: 180, easing: "linear" });
+  }
+
   function renderList(a) {
     const hasRows = a.matched.length > 0;
     ui.head.hidden = !hasRows;
     ui.list.hidden = !hasRows;
+    ui.card.dataset.zy = zyOn() ? "1" : "0";
+    ui.headSent.hidden = !zyOn();
 
     // remember which control inside the list has focus: its element may be replaced below
     const ae = document.activeElement;
@@ -690,6 +807,7 @@
     }
     for (const [k, n] of nodes) if (k.startsWith("r:") && k !== "r:" + feed.cursor) n.classList.remove("is-cursor");
     syncPicks();
+    enterRows();
 
     if (restore) {
       const n = nodes.get("r:" + restore.key);
@@ -708,7 +826,7 @@
     }
   }
 
-  // ---------------------------------------------------------------------------------------- states
+  // ---------------------------------------------------------------------------------------- page header and states
 
   function intervalText(d) {
     const n = d && Number(d.interval_minutes);
@@ -716,7 +834,36 @@
     return Number.isInteger(n) ? String(n) : n.toFixed(1);
   }
 
-  /** What replaces the list when it is empty (plan 6.5). Returns a plain object; showPanel draws it. */
+  /** The line beside the page title: what is new, and how many open matches there are. */
+  function paintHead() {
+    if (!ui.sub || !feed.loaded) return;
+    let total = 0;
+    for (const r of feed.rows.values()) if (!r.us_person_hidden) total += 1;
+    const n = Math.max(feed.badge, 0);
+    const since = visitLabel();
+    const snap = J.getStatus();
+    const d = snap && snap.data ? snap.data : feed.run;
+    const fl = d && d.first_look;
+    let sig; let nodes_;
+    if (n > 0) {
+      sig = "n" + n + "|" + since + "|" + total;
+      nodes_ = [el("strong", { text: fmtNumber(n) + " new" }), " since " + (since || "your last visit") + " · " + plural(total, "open match", "open matches")];
+    } else if (total > 0) {
+      sig = "z|" + since + "|" + total;
+      nodes_ = ["Nothing new" + (since ? " since " + since : "") + " · " + plural(total, "open match", "open matches")];
+    } else if (fl && fl.total > 0 && fl.done < fl.total) {
+      sig = "f" + fl.done + "/" + fl.total;
+      nodes_ = ["First look: " + fmtNumber(fl.done) + " of " + fmtNumber(fl.total) + " companies read. New jobs appear as they are published."];
+    } else {
+      sig = "e";
+      nodes_ = ["No matching jobs yet. New ones appear within minutes of being published."];
+    }
+    if (sig === feed.headSig) return;
+    feed.headSig = sig;
+    ui.sub.replaceChildren(...nodes_);
+  }
+
+  /** What replaces the list when it is empty. Returns a plain object; showPanel draws it. */
   function describeState(a) {
     if (a.matched.length > 0) return null;
     const snap = J.getStatus();
@@ -729,8 +876,7 @@
         else if (d.next_run_at) next = "The next check is in " + J.untilText(d.next_run_at) + ".";
         return {
           kind: "first_look", title: "Taking a first look at your companies",
-          text: fmtNumber(fl.done) + " of " + fmtNumber(fl.total) + " done. Jobs that already exist are recorded quietly and not shown. " +
-            "New ones will appear here as companies publish them.",
+          text: "Jobs that already exist are recorded quietly and not shown. New ones will appear here as companies publish them.",
           done: fl.done, total: fl.total, next,
         };
       }
@@ -745,7 +891,7 @@
     }
     if (feed.newOnly && a.matchedAll > 0) {
       const since = visitLabel();
-      return { kind: "no_new", title: "No new jobs", text: "Nothing new has appeared since your last visit" + (since ? " at " + since : "") + "." };
+      return { kind: "no_new", title: "Nothing new" + (since ? " since " + since : ""), text: "New jobs appear here as soon as a company publishes them." };
     }
     const hidden = Math.max(a.usOk - a.matchedAll, 0);
     return { kind: "no_match", title: "No jobs match these filters", text: plural(hidden, "job") + (hidden === 1 ? " is" : " are") + " hidden by them." };
@@ -753,15 +899,15 @@
 
   function buildPanel(v) {
     const root = el("div", { class: "empty feed-empty" });
-    root.append(icon(v.kind === "first_look" ? "clock" : (v.kind === "no_match" ? "filter" : "info"), { size: 24 }));
+    root.append(icon(v.kind === "first_look" ? "clock" : (v.kind === "no_match" ? "filter" : "info"), { size: 20 }));
     root.append(el("h2", { class: "empty__title", text: v.title }), el("p", { class: "empty__text", text: v.text }));
     if (v.kind === "first_look") {
-      const wrap = el("div", { class: "feed-empty__progress" }, J.progress({ value: v.done, max: v.total, label: "First look progress" }));
-      root.append(wrap);
-      if (v.next) root.append(el("p", { class: "empty__text muted-2", text: v.next }));
+      root.append(el("div", { class: "feed-empty__progress" }, J.progress({ value: v.done, max: v.total, label: "First look progress" }),
+        el("p", { class: "feed-empty__count", text: fmtNumber(v.done) + " of " + fmtNumber(v.total) })));
+      if (v.next) root.append(el("p", { class: "empty__text", text: v.next }));
     }
     if (v.kind === "no_match") {
-      root.append(el("button", { type: "button", class: "btn", onclick: resetFilters }, icon("undo"), "Reset filters"));
+      root.append(el("button", { type: "button", class: "btn", onclick: resetFilters }, "Clear all filters"));
     }
     if (v.kind === "no_new") {
       root.append(el("button", { type: "button", class: "btn", onclick: () => setNewOnly(false) }, "Show all jobs"));
@@ -786,8 +932,27 @@
     feed.panelShown = true;
   }
 
+  /** Ten placeholder rows with the same columns as a real row, so nothing jumps when the jobs arrive. */
+  function feedSkeleton(n) {
+    const frag = document.createDocumentFragment();
+    const bar = (cls, w) => { const s = el("span", { class: "skeleton skeleton--line" }); s.style.width = w + "%"; return el("div", { class: cls }, s); };
+    for (let i = 0; i < n; i += 1) {
+      const t = el("span", { class: "skeleton skeleton--title" });
+      t.style.width = SKELETON_W[i % SKELETON_W.length] + "%";
+      const m = el("span", { class: "skeleton skeleton--line" });
+      m.style.width = (28 + (i % 4) * 8) + "%";
+      frag.append(el("div", { class: "job-row job-row--skeleton", "aria-hidden": "true" },
+        el("div", { class: "c-check" }), el("div", { class: "c-job" }, t, m),
+        el("div", { class: "c-facts" }, bar("c-role", 60), bar("c-wp", 56), bar("c-type", 60), bar("c-exp", 50), bar("c-elig", 70)),
+        bar("c-seen", 70), el("div", { class: "c-act" })));
+    }
+    return frag;
+  }
+  const SKELETON_W = [62, 48, 70, 55, 42, 66];
+
   function showSkeleton() {
-    clear(ui.state).append(J.skeletonRows(6));
+    ui.card.dataset.zy = "0";
+    clear(ui.state).append(feedSkeleton(10));
     ui.state.setAttribute("aria-busy", "true");
     feed.panelSig = "skeleton";
   }
@@ -799,30 +964,30 @@
     ui.state.removeAttribute("aria-busy");
     const msg = J.errorText(e);
     clear(ui.state).append(el("div", { class: "empty feed-empty" },
-      icon("alert", { size: 24 }),
+      icon("alert", { size: 20 }),
       el("h2", { class: "empty__title", text: "The feed did not load" }),
       el("p", { class: "empty__text", text: msg }),
-      el("button", { type: "button", class: "btn", onclick: () => { showSkeleton(); start(); } }, icon("refresh"), "Try again")));
+      el("button", { type: "button", class: "btn", onclick: () => { showSkeleton(); start(); } }, "Try again")));
     feed.panelSig = "error";
   }
 
   function paintNotice() {
     clear(ui.notice);
     if (!feed.offline) {
-      ui.list.classList.remove("is-stale");
+      ui.card.classList.remove("is-stale");
       return;
     }
     const at = feed.loadedAt ? J.clock(feed.loadedAt) : "";
     ui.notice.append(el("div", { class: "banner banner--problem", role: "status" }, icon("alert"),
       el("span", { text: feed.offline + (at ? " Showing what was loaded at " + at + "." : "") })));
-    ui.list.classList.add("is-stale");
+    ui.card.classList.add("is-stale");
   }
 
   // ---------------------------------------------------------------------------------------- toolbar, pill
 
   function updateBar(a) {
     const shown = a.matched.length;
-    ui.count.textContent = shown === a.usOk ? plural(shown, "job") : fmtNumber(shown) + " of " + plural(a.usOk, "job");
+    J.roll(ui.count, shown === a.usOk ? plural(shown, "job") : fmtNumber(shown) + " of " + plural(a.usOk, "job"));
     ui.viewAll.setAttribute("aria-pressed", feed.newOnly ? "false" : "true");
     ui.viewNew.setAttribute("aria-pressed", feed.newOnly ? "true" : "false");
     ui.newBadge.textContent = fmtNumber(a.newCount);
@@ -836,8 +1001,8 @@
       ui.zyBadge.hidden = !n;
       ui.zyBadge.textContent = fmtNumber(n);
       ui.zyBtn.dataset.state = zc.failed ? "failed" : (zc.waiting ? "waiting" : (Z.state.problem ? "failed" : "ok"));
-      ui.zyBtn.title = zc.failed ? plural(zc.failed, "send") + " to Zytheq failed"
-        : (zc.waiting ? plural(zc.waiting, "send") + " to Zytheq waiting" : (Z.state.problem || "What was sent to Zytheq"));
+      ui.zyBtn.setAttribute("data-tip", zc.failed ? plural(zc.failed, "send") + " to Zytheq failed"
+        : (zc.waiting ? plural(zc.waiting, "send") + " to Zytheq waiting" : (Z.state.problem || "What was sent to Zytheq")));
     }
   }
 
@@ -851,7 +1016,7 @@
       ui.pill = el("button", { type: "button", class: "new-pill", onclick: showHeld }, icon("arrow-up"), el("span", { class: "new-pill__text" }));
       ui.pillHost.append(ui.pill);
     }
-    ui.pill.querySelector(".new-pill__text").textContent = text;
+    J.roll(ui.pill.querySelector(".new-pill__text"), text);
   }
 
   function releaseHeld(animate) {
@@ -876,6 +1041,7 @@
   function setNewOnly(on) {
     feed.newOnly = !!on;
     feed.shown = PAGE_SIZE;
+    dipList();
     render();
   }
 
@@ -940,16 +1106,9 @@
     render();
   }
 
-  function endPicking() {
+  function clearSelection() {
     sel.clear();
-    feed.picking = false;
     feed.lastPick = null;
-    render();
-  }
-
-  function togglePicking() {
-    if (feed.picking || sel.size) { endPicking(); return; }
-    feed.picking = true;
     render();
   }
 
@@ -957,7 +1116,6 @@
     const a = feed.lastA;
     if (!a) return;
     for (const r of a.matched) sel.add(r.group_key);
-    feed.picking = true;
     render();
   }
 
@@ -983,7 +1141,7 @@
     const rows = selectedRows();
     if (!rows.length) return;
     Z.openSend(rows.map((r) => ({ id: postingFor(r), title: r.title, company: r.company_name, entries: Z.entriesFor(r) })),
-      { onSent: endPicking });
+      { onSent: clearSelection });
   }
 
   function exportSelected() {
@@ -992,15 +1150,14 @@
     window.JobsExport.open(rows, exportContext("the jobs you ticked"));
   }
 
-  /** The bar at the bottom of the window while rows are being ticked. */
+  /** The bar at the bottom of the window as soon as one row is ticked. */
   function buildDock() {
     ui.dockCount = el("span", { class: "dock__count", "aria-live": "polite", "aria-atomic": "true" });
     ui.dockAll = el("button", { type: "button", class: "btn btn--sm btn--quiet", onclick: selectAllShown });
-    ui.dockClear = el("button", { type: "button", class: "btn btn--sm btn--quiet", title: "Esc", onclick: endPicking }, "Clear");
+    ui.dockClear = el("button", { type: "button", class: "btn btn--sm btn--quiet", onclick: clearSelection }, "Clear", el("span", { class: "kbd", "aria-hidden": "true", text: "Esc" }));
     ui.dockExport = el("button", { type: "button", class: "btn btn--sm btn--quiet", hidden: !window.JobsExport, onclick: exportSelected },
       icon("download"), "Export");
-    ui.dockSend = el("button", { type: "button", class: "btn btn--sm btn--primary", hidden: !Z, onclick: sendSelected },
-      icon("send"), "Send to Zytheq");
+    ui.dockSend = el("button", { type: "button", class: "btn btn--sm btn--primary", hidden: !Z, onclick: sendSelected }, "Send to Zytheq");
     ui.dock = el("div", { class: "dock", role: "region", "aria-label": "Ticked jobs", hidden: true },
       ui.dockCount, ui.dockAll, ui.dockClear, el("span", { class: "dock__rule", "aria-hidden": "true" }), ui.dockExport, ui.dockSend);
     document.body.append(ui.dock);
@@ -1008,239 +1165,141 @@
 
   function updateDock(a) {
     const n = sel.size;
-    const on = feed.picking || n > 0;
-    ui.dock.hidden = !on;
-    if (on) document.documentElement.dataset.dock = "on"; else delete document.documentElement.dataset.dock;
-    ui.list.classList.toggle("is-picking", on);
-    ui.selectBtn.setAttribute("aria-pressed", on ? "true" : "false");
-    if (!on) return;
     const total = a.matched.length;
-    ui.dockCount.textContent = n ? fmtNumber(n) + " selected" : "Tick the jobs you want";
-    ui.dockAll.hidden = total === 0 || n >= total;
+    ui.dock.hidden = n === 0;
+    if (n > 0) document.documentElement.dataset.dock = "on"; else delete document.documentElement.dataset.dock;
+    ui.card.classList.toggle("has-picks", n > 0);
+    ui.headCheck.checked = n > 0 && n >= total;
+    ui.headCheck.indeterminate = n > 0 && n < total;
+    if (n === 0) return;
+    J.roll(ui.dockCount, fmtNumber(n) + " selected");
+    ui.dockAll.hidden = n >= total;
     ui.dockAll.textContent = "Select all " + fmtNumber(total);
-    ui.dockClear.textContent = n ? "Clear" : "Done";
-    ui.dockExport.disabled = n === 0;
-    ui.dockSend.disabled = n === 0;
   }
 
-  // ================================================================================================ hero
+  // ================================================================================================ filter panel
 
-  const RING_R = 25;
-  const RING_C = 2 * Math.PI * RING_R;
-
-  function svgEl(tag, attrs) {
-    const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const k of Object.keys(attrs)) n.setAttribute(k, attrs[k]);
-    return n;
+  const RAIL_DEFAULT_OPEN = { place: 1, workplace: 1, jobtype: 0, level: 1, exp: 0, posted: 1, company: 0, group: 0, ats: 0, zy: 0 };
+  function readRailState() {
+    try {
+      const v = JSON.parse(window.localStorage.getItem(RAIL_KEY) || "{}");
+      return v && typeof v === "object" ? v : {};
+    } catch (e) { return {}; }
   }
-
-  /** The band above the list: what is new, and a ring counting down to the next check. */
-  function buildHero() {
-    const ring = svgEl("svg", { class: "ring", viewBox: "0 0 60 60", width: "60", height: "60", "aria-hidden": "true", focusable: "false" });
-    const grad = svgEl("linearGradient", { id: "ring-grad", x1: "0", y1: "0", x2: "1", y2: "1" });
-    grad.append(svgEl("stop", { offset: "0", "stop-color": "#FFD9A0" }), svgEl("stop", { offset: "0.5", "stop-color": "#FF8F45" }),
-      svgEl("stop", { offset: "1", "stop-color": "#FF5A6E" }));
-    const defs = svgEl("defs", {});
-    defs.append(grad);
-    ui.ringBar = svgEl("circle", {
-      class: "ring__bar", cx: "30", cy: "30", r: String(RING_R), fill: "none", "stroke-width": "4", "stroke-linecap": "round",
-      stroke: "url(#ring-grad)", "stroke-dasharray": RING_C.toFixed(2), "stroke-dashoffset": RING_C.toFixed(2),
-    });
-    ring.append(defs, svgEl("circle", { class: "ring__track", cx: "30", cy: "30", r: String(RING_R), fill: "none", "stroke-width": "4" }), ui.ringBar);
-
-    ui.heroDate = el("span", { class: "hero__date" });
-    ui.heroTitle = el("h2", { class: "hero__title" });
-    ui.heroSub = el("p", { class: "hero__sub" });
-    ui.nextLabel = el("span", { class: "hero__next-label", text: "Next check in" });
-    ui.nextValue = el("span", { class: "hero__next-value", text: "--:--" });
-    ui.nextSub = el("span", { class: "hero__next-sub" });
-    ui.heroSide = el("a", { class: "hero__side spot", href: "/health.html", title: "Open Health" }, ring,
-      el("span", { class: "hero__next" }, ui.nextLabel, ui.nextValue, ui.nextSub));
-    ui.hero = el("section", { class: "hero", "aria-label": "Summary" },
-      el("div", { class: "hero__main" },
-        el("p", { class: "hero__eyebrow" }, el("span", { class: "live-dot", "aria-hidden": "true" }), ui.heroDate),
-        ui.heroTitle, ui.heroSub),
-      ui.heroSide);
-    document.querySelector(".feed-layout").before(ui.hero);
-    paintHero();
-    tickHero();
-    setInterval(tickHero, 1000);
+  function saveRailState(key, open) {
+    const v = readRailState();
+    v[key] = open ? 1 : 0;
+    try { window.localStorage.setItem(RAIL_KEY, JSON.stringify(v)); } catch (e) { /* storage blocked */ }
   }
-
-  function heroTitle(...parts) {
-    clear(ui.heroTitle);
-    for (const p of parts) ui.heroTitle.append(p);
-  }
-
-  function paintHero() {
-    if (!ui.hero) return;
-    ui.heroDate.textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-    if (!feed.loaded) {
-      heroTitle("Reading the ", el("em", { text: "wire" }));
-      ui.heroSub.textContent = "";
-      return;
-    }
-    let total = 0;
-    for (const r of feed.rows.values()) if (!r.us_person_hidden) total += 1;
-    const n = Math.max(feed.badge, 0);
-    const since = visitLabel();
-    const snap = J.getStatus();
-    const d = snap && snap.data ? snap.data : feed.run;
-    const fl = d && d.first_look;
-    if (n > 0) {
-      heroTitle(el("span", { class: "hero__num", text: fmtNumber(n) }), " ", el("em", { text: "new" }), n === 1 ? " job" : " jobs");
-      ui.heroSub.textContent = "since your last visit" + (since ? " at " + since : "") + " · " + plural(total, "open match", "open matches") + " in all";
-    } else if (total > 0) {
-      heroTitle("All ", el("em", { text: "caught up" }));
-      ui.heroSub.textContent = plural(total, "open match", "open matches") + " · nothing new" + (since ? " since " + since : "");
-    } else if (fl && fl.total > 0 && fl.done < fl.total) {
-      heroTitle("Taking a ", el("em", { text: "first look" }));
-      ui.heroSub.textContent = fmtNumber(fl.done) + " of " + fmtNumber(fl.total) + " companies read so far. New jobs appear here as they are published.";
-    } else {
-      heroTitle("Nothing ", el("em", { text: "yet" }));
-      ui.heroSub.textContent = "New matching jobs appear here within minutes of being published.";
-    }
-  }
-
-  function tickHero() {
-    if (!ui.hero) return;
-    const snap = J.getStatus();
-    const d = snap && snap.data ? snap.data : feed.run;
-    let label = "Next check"; let value = "--:--"; let sub = ""; let progress = 0; let running = false;
-    if (snap && !snap.reachable) {
-      label = "Offline"; sub = "can't reach the app";
-    } else if (d && d.running) {
-      running = true; label = "Checking now"; value = "live"; progress = 0.28;
-      sub = d.first_look && d.first_look.done < d.first_look.total ? "first look: " + fmtNumber(d.first_look.done) + " of " + fmtNumber(d.first_look.total) : "reading company sites";
-    } else if (d && d.next_run_at) {
-      const next = J.parseTime(d.next_run_at);
-      const ms = next ? next - Date.now() : 0;
-      const span = (Number(d.interval_minutes) || 15) * 60000;
-      label = "Next check in";
-      if (ms > 0) {
-        const s = Math.round(ms / 1000);
-        value = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-        progress = Math.min(Math.max(1 - ms / span, 0), 1);
-      } else {
-        value = "due"; progress = 1;
-      }
-      if (d.last_finished_at) sub = "last one " + J.ago(d.last_finished_at) + (d.last_duration_s ? " · took " + J.fmtDuration(d.last_duration_s) : "");
-    }
-    ui.heroSide.classList.toggle("is-running", running);
-    if (ui.nextLabel.textContent !== label) ui.nextLabel.textContent = label;
-    if (ui.nextValue.textContent !== value) ui.nextValue.textContent = value;
-    if (ui.nextSub.textContent !== sub) ui.nextSub.textContent = sub;
-    ui.ringBar.setAttribute("stroke-dashoffset", (RING_C * (1 - progress)).toFixed(2));
-  }
-
-  // ================================================================================================ rail
 
   function tickItem(opts) {
     const input = el("input", { type: "checkbox" });
     input.addEventListener("change", () => opts.onToggle(input.checked));
     const count = el("span", { class: "tick__count", text: "0" });
-    const label = el("label", { class: "tick", dataset: opts.role ? { role: opts.role } : {} }, input,
-      opts.role ? el("span", { class: "role-dot", dataset: { role: opts.role }, "aria-hidden": "true" }) : null,
-      el("span", { class: "tick__name", text: opts.label }), count);
+    const label = el("label", { class: "tick" }, input, el("span", { class: "tick__name", text: opts.label }), count);
     return {
       el: label,
       set(n, checked) {
         count.textContent = fmtNumber(n);
-        label.classList.toggle("is-zero", n === 0);
-        label.classList.toggle("is-on", checked);
+        label.classList.toggle("is-zero", n === 0 && !checked);
         input.checked = checked;
       },
     };
   }
 
-  function section(title, ...kids) {
-    const dot = el("span", { class: "rail-sec__dot", hidden: true, "aria-hidden": "true" });
-    const sr = el("span", { class: "sr-only" });
-    const root = el("section", { class: "rail-sec" },
-      el("h2", { class: "rail-sec__title" }, title, dot, sr),
-      el("div", { role: "group", "aria-label": title }, ...kids));
-    return { el: root, set(on) { dot.hidden = !on; sr.textContent = on ? " (filter on)" : ""; } };
+  /** One-of-many as a radio list with counts. set(value), setCounts(Map value -> count). */
+  function radioList(name, label, options, onChange) {
+    const items = new Map();
+    const root = el("div", { class: "tick-list", role: "radiogroup", "aria-label": label });
+    for (const o of options) {
+      const input = el("input", { type: "radio", name, value: o.value });
+      const count = el("span", { class: "tick__count" });
+      const row = el("label", { class: "tick" }, input, el("span", { class: "tick__name", text: o.label }), count);
+      input.addEventListener("change", () => { if (input.checked) onChange(o.value); });
+      items.set(o.value, { input, count, row });
+      root.append(row);
+    }
+    return {
+      el: root,
+      set(v) { for (const [k, it] of items) it.input.checked = k === v; },
+      get() { for (const [k, it] of items) if (it.input.checked) return k; return ""; },
+      setCounts(map) {
+        for (const [k, it] of items) {
+          const n = map && k !== "" ? (map.get(k) || 0) : undefined;
+          it.count.textContent = n === undefined ? "" : fmtNumber(n);
+          it.row.classList.toggle("is-zero", n === 0 && !it.input.checked);
+        }
+      },
+    };
+  }
+
+  /** A collapsible filter section. Its open state is remembered (jobs.rail). set(on) bolds the title. */
+  function section(key, title, ...kids) {
+    const saved = readRailState();
+    const open = key in saved ? !!saved[key] : !!RAIL_DEFAULT_OPEN[key];
+    const sum = el("span", { class: "rail-sec__sum" });
+    const btn = el("button", { type: "button", class: "rail-sec__head", "aria-expanded": open ? "true" : "false" },
+      icon("chevron-right", { size: 12, class: "rail-sec__chev" }), el("span", { text: title }), sum);
+    const body = el("div", { class: "rail-sec__body", role: "group", "aria-label": title }, ...kids);
+    const root = el("section", { class: ["rail-sec", open && "is-open"] }, btn, el("div", { class: "rail-sec__wrap" }, el("div", { class: "rail-sec__clip" }, body)));
+    function setOpen(o, persist) {
+      root.classList.toggle("is-open", o);
+      btn.setAttribute("aria-expanded", o ? "true" : "false");
+      if (persist) saveRailState(key, o);
+    }
+    btn.addEventListener("click", () => setOpen(!root.classList.contains("is-open"), true));
+    return {
+      el: root, key,
+      set(on) { root.classList.toggle("is-on", on); },
+      setSummary(t) { if (sum.textContent !== (t || "")) sum.textContent = t || ""; },
+      forceOpen() { if (!root.classList.contains("is-open")) setOpen(true, false); },
+    };
   }
 
   function checkLine(id, text, checked, onChange) {
     const input = el("input", { type: "checkbox", id });
     input.checked = checked;
     input.addEventListener("change", () => onChange(input.checked));
-    return { input, el: el("label", { class: "check check--block" }, input, el("span", { text })) };
+    return { input, el: el("label", { class: "tick" }, input, el("span", { class: "tick__name", text })) };
   }
 
-  function buildTypeSeg(extras) {
+  function buildTypeList(extras) {
     const options = [{ value: "", label: "Any" },
       ...TYPE_MAIN.map((v) => ({ value: v, label: J.employmentName(v) })),
       ...extras.map((v) => ({ value: v, label: J.employmentName(v) })),
       { value: "not_stated", label: "Not stated" }];
-    ui.segType = J.segmented({
-      label: "Job type", options, value: F.jobtype, wrap: true, class: "seg--rail",
-      onChange: (v) => { F.jobtype = v; onFiltersChanged(); },
-    });
+    ui.segType = radioList("f-jobtype", "Job type", options, (v) => { F.jobtype = v; onFiltersChanged(); });
+    ui.segType.set(F.jobtype);
     clear(ui.typeHost).append(ui.segType.el);
   }
+
+  function searchField(placeholder, onInput) {
+    const input = el("input", { type: "search", autocomplete: "off", placeholder, "aria-label": placeholder });
+    input.addEventListener("input", () => onInput(input.value));
+    return { input, el: el("label", { class: "search" }, icon("search"), input) };
+  }
+
+  const group = (text) => el("h3", { class: "rail-group", text });
 
   function buildRail() {
     const body = $id("rail-body");
 
-    ui.search = el("input", {
-      id: "f-search", type: "search", autocomplete: "off", placeholder: "Search titles, companies, places",
-      "aria-label": "Search titles, companies, places", "aria-keyshortcuts": "/",
-    });
-    ui.search.addEventListener("input", () => { F.search = ui.search.value; onFiltersChanged(); });
-    const searchBox = el("label", { class: "search cmd-search" }, icon("search"), ui.search,
-      el("span", { class: "kbd", "aria-hidden": "true", text: "/" }));
+    // JOB
+    const placeSearch = searchField("State or city", (v) => { feed.placeQuery = v; feed.placeLimit = PLACE_STEP; scheduleRender(); });
+    ui.placeSearch = placeSearch.input;
+    ui.placeList = el("div", { class: "tick-list" });
+    rail.sections.place = section("place", "Location", placeSearch.el, ui.placeList);
 
-    // role
-    const roleBox = el("div", { class: "tick-list" });
-    for (const role of ROLES) {
-      const item = tickItem({
-        label: J.roleName(role), role,
-        onToggle: (on) => { if (on) F.role.add(role); else F.role.delete(role); onFiltersChanged(); },
-      });
-      rail.roleItems.set(role, item);
-      roleBox.append(item.el);
-    }
-    rail.sections.role = section("Role", roleBox);
-
-    // group
-    ui.groupBox = el("div", { class: "tick-list" });
-    rail.sections.group = section("Group", ui.groupBox);
-
-    // company
-    ui.coSearch = el("input", { type: "search", autocomplete: "off", placeholder: "Find a company", "aria-label": "Find a company" });
-    ui.coSearch.addEventListener("input", () => { feed.coQuery = ui.coSearch.value; feed.coLimit = CO_STEP; scheduleRender(); });
-    ui.coList = el("div", { class: "co-list" });
-    rail.sections.company = section("Company", el("label", { class: "search" }, icon("search"), ui.coSearch), ui.coList);
-
-    // location: states with counts; typing in the box also finds cities
-    ui.placeSearch = el("input", { type: "search", autocomplete: "off", placeholder: "Find a state or city", "aria-label": "Find a state or city" });
-    ui.placeSearch.addEventListener("input", () => { feed.placeQuery = ui.placeSearch.value; feed.placeLimit = PLACE_STEP; scheduleRender(); });
-    ui.placeList = el("div", { class: "co-list" });
-    rail.sections.place = section("Location", el("label", { class: "search" }, icon("search"), ui.placeSearch), ui.placeList);
-
-    // arrangement and job type
-    ui.segWork = J.segmented({
-      label: "Arrangement", wrap: true, class: "seg--rail", value: F.workplace,
-      options: [{ value: "", label: "Any" }, { value: "remote", label: "Remote" }, { value: "hybrid", label: "Hybrid" },
+    ui.segWork = radioList("f-workplace", "Workplace",
+      [{ value: "", label: "Any" }, { value: "remote", label: "Remote" }, { value: "hybrid", label: "Hybrid" },
         { value: "onsite", label: "On-site" }, { value: "not_stated", label: "Not stated" }],
-      onChange: (v) => { F.workplace = v; onFiltersChanged(); },
-    });
-    rail.sections.workplace = section("Arrangement", ui.segWork.el);
-    ui.typeHost = el("div", { class: "rail__seg" });
-    rail.sections.jobtype = section("Job type", ui.typeHost);
-    buildTypeSeg([]);
+      (v) => { F.workplace = v; onFiltersChanged(); });
+    rail.sections.workplace = section("workplace", "Workplace", ui.segWork.el);
 
-    // posted
-    ui.segPosted = J.segmented({
-      label: "Posted within", wrap: true, class: "seg--rail", value: F.posted,
-      options: POSTED.map(([value, label]) => ({ value, label })),
-      onChange: (v) => { F.posted = v; onFiltersChanged(); },
-    });
-    rail.sections.posted = section("Posted within", ui.segPosted.el);
+    ui.typeHost = el("div", {});
+    rail.sections.jobtype = section("jobtype", "Job type", ui.typeHost);
+    buildTypeList([]);
 
-    // level (read from the title)
     const levelBox = el("div", { class: "tick-list" });
     for (const level of LEVELS) {
       const item = tickItem({
@@ -1250,59 +1309,89 @@
       rail.levelItems.set(level, item);
       levelBox.append(item.el);
     }
-    rail.sections.level = section("Level", levelBox, el("p", { class: "rail__hint muted-2", text: "Read from the words of the job title." }));
+    rail.sections.level = section("level", "Level", levelBox, el("p", { class: "rail__hint", text: "Read from the job title." }));
 
-    // source system (the job board a company uses) and what was sent to Zytheq: filled in by updateRail
-    ui.atsBox = el("div", { class: "tick-list" });
-    rail.sections.ats = section("Source system", ui.atsBox,
-      el("p", { class: "rail__hint muted-2", text: "The job board a company uses. It decides how applying works." }));
-    ui.zyHost = el("div", { class: "rail__seg" });
-    rail.sections.zy = section("Zytheq", ui.zyHost);
-    rail.sections.zy.el.hidden = true;
-
-    // experience
     const numInput = (id, label, key) => {
-      const n = el("input", { id, type: "number", min: "0", max: "40", inputmode: "numeric", "aria-label": label });
+      const n = el("input", { id, type: "number", min: "0", max: "40", inputmode: "numeric", placeholder: label.startsWith("Years asked for, from") ? "Min" : "Max", "aria-label": label });
       n.addEventListener("input", () => { F[key] = n.value; onFiltersChanged(); });
       return n;
     };
     ui.expMin = numInput("f-expmin", "Years asked for, from", "expmin");
     ui.expMax = numInput("f-expmax", "Years asked for, to", "expmax");
-    const unstated = checkLine("f-expunstated", "Include jobs that do not state it", true, (on) => { F.expunstated = on; onFiltersChanged(); });
+    const unstated = checkLine("f-expunstated", "Include jobs that don't state it", true, (on) => { F.expunstated = on; onFiltersChanged(); });
     ui.expUnstated = unstated.input;
-    rail.sections.exp = section("Experience",
-      el("div", { class: "exp-row" }, el("span", { text: "From" }), ui.expMin, el("span", { text: "to" }), ui.expMax, el("span", { text: "years" })),
-      unstated.el);
+    rail.sections.exp = section("exp", "Experience",
+      el("div", { class: "exp-row" }, ui.expMin, el("span", { text: "to" }), ui.expMax, el("span", { text: "years" })), unstated.el);
 
-    // visa and flags
-    const noSp = checkLine("f-nosponsor", "Hide jobs that offer no visa sponsorship", false, (on) => { F.nosponsor = on; onFiltersChanged(); });
-    const us = checkLine("f-us", "Show jobs flagged US persons only", false, (on) => { F.us = on; onFiltersChanged(); });
+    ui.segPosted = J.segmented({
+      label: "Posted within", class: "seg--rail", value: F.posted,
+      options: POSTED.map(([value, label]) => ({ value, label })),
+      onChange: (v) => { F.posted = v; onFiltersChanged(); },
+    });
+    rail.sections.posted = section("posted", "Posted within", ui.segPosted.el);
+
+    // ELIGIBILITY (always shown)
+    const noSp = checkLine("f-nosponsor", "Hide jobs with no visa sponsorship", false, (on) => { F.nosponsor = on; onFiltersChanged(); });
+    const us = checkLine("f-us", "Show jobs for US persons only", false, (on) => { F.us = on; onFiltersChanged(); });
     ui.noSponsor = noSp.input;
     ui.showUs = us.input;
-    rail.sections.visa = section("Visa and flags", noSp.el, us.el);
 
-    ui.reset = el("button", { type: "button", class: "btn btn--sm", id: "b-reset", onclick: resetFilters }, icon("undo"), "Reset filters");
-    ui.reset.disabled = true;
+    // COMPANY
+    const coSearch = searchField("Find a company", (v) => { feed.coQuery = v; feed.coLimit = CO_STEP; scheduleRender(); });
+    ui.coSearch = coSearch.input;
+    ui.coList = el("div", { class: "tick-list" });
+    rail.sections.company = section("company", "Company", coSearch.el, ui.coList);
+    ui.groupBox = el("div", { class: "tick-list" });
+    rail.sections.group = section("group", "Company list", ui.groupBox);
+    ui.atsBox = el("div", { class: "tick-list" });
+    rail.sections.ats = section("ats", "Applicant system", ui.atsBox,
+      el("p", { class: "rail__hint", text: "The system a company hires through. It decides how applying works." }));
 
-    const keys = el("p", { class: "rail__keys muted-2" },
-      el("span", { class: "kbd", text: "/" }), " search  ", el("span", { class: "kbd", text: "j" }), el("span", { class: "kbd", text: "k" }), " move  ",
-      el("span", { class: "kbd", text: "Enter" }), " open  ", el("span", { class: "kbd", text: "d" }), " details  ", el("span", { class: "kbd", text: "n" }), " new only  ",
-      el("span", { class: "kbd", text: "x" }), " select");
+    // WORKFLOW (once Zytheq is set up)
+    ui.zyHost = el("div", {});
+    rail.sections.zy = section("zy", "Sent status", ui.zyHost);
+    ui.zyHead = group("Workflow");
+    ui.zyHead.hidden = true;
+    rail.sections.zy.el.hidden = true;
 
-    const bar = $id("results-bar");
-    bar.insertBefore(searchBox, ui.count);
-    ui.roleBar = el("div", { class: "role-bar", role: "group", "aria-label": "Role" }, roleBox);
-    bar.after(ui.roleBar);
-    body.append(rail.sections.place.el, rail.sections.workplace.el, rail.sections.posted.el, rail.sections.level.el,
-      rail.sections.exp.el, rail.sections.group.el, rail.sections.company.el, rail.sections.jobtype.el,
-      rail.sections.ats.el, rail.sections.zy.el, rail.sections.visa.el, el("div", { class: "rail__foot" }, ui.reset), keys);
+    body.append(group("Job"), rail.sections.place.el, rail.sections.workplace.el, rail.sections.jobtype.el, rail.sections.level.el,
+      rail.sections.exp.el, rail.sections.posted.el,
+      group("Eligibility"), el("div", { class: "rail-elig" }, noSp.el, us.el),
+      group("Company"), rail.sections.company.el, rail.sections.group.el, rail.sections.ats.el,
+      ui.zyHead, rail.sections.zy.el);
 
+    ui.railClear = $id("rail-clear");
+    ui.railCount = $id("rail-count");
+    ui.railClear.addEventListener("click", resetFilters);
     $id("rail-done").addEventListener("click", () => setRailOpen(false, true));
+    $id("rail-scrim").addEventListener("click", () => setRailOpen(false, true));
   }
 
-  /** Puts F into every rail control (after restoring saved filters or a reset). */
+  /** The Role chips under the toolbar. None on means every role. */
+  function buildRoleRow() {
+    ui.roleRow = $id("role-row");
+    for (const role of ROLES) {
+      const count = el("span", { class: "role-chip__count", text: "0" });
+      const btn = el("button", { type: "button", class: "role-chip", "aria-pressed": "false", dataset: { role } },
+        el("span", { class: "role-dot", "aria-hidden": "true" }), el("span", { text: J.roleName(role) }), count);
+      btn.addEventListener("click", () => { if (F.role.has(role)) F.role.delete(role); else F.role.add(role); onFiltersChanged(); });
+      rail.roleItems.set(role, {
+        el: btn,
+        set(n, checked) {
+          count.textContent = fmtNumber(n);
+          btn.setAttribute("aria-pressed", checked ? "true" : "false");
+          btn.classList.toggle("is-zero", n === 0);
+        },
+      });
+      ui.roleRow.append(btn);
+    }
+  }
+
+  /** Puts F into every control (after restoring saved filters or a reset). */
   function syncRailFromState() {
     ui.search.value = F.search;
+    ui.searchBox.classList.toggle("has-text", F.search !== "");
+    ui.searchClear.hidden = F.search === "";
     ui.expMin.value = F.expmin;
     ui.expMax.value = F.expmax;
     ui.expUnstated.checked = F.expunstated;
@@ -1337,7 +1426,109 @@
     };
   }
 
-  /** The Source system list: every job board the loaded jobs come from, by name. */
+  /** A section with a filter on is open when the page loads. */
+  function openActiveSections() {
+    const act = activeFacets();
+    for (const k of ["place", "workplace", "jobtype", "level", "exp", "posted", "company", "group", "ats", "zy"]) {
+      if (act[k] && rail.sections[k]) rail.sections[k].forceOpen();
+    }
+  }
+
+  // ---- what is on: summaries in the section heads, and the chips under the toolbar
+
+  function expText() {
+    const lo = F.expmin; const hi = F.expmax;
+    if (lo !== "" && hi !== "") return lo + " to " + hi + " yrs";
+    if (lo !== "") return lo + "+ yrs";
+    if (hi !== "") return "up to " + hi + " yrs";
+    return "";
+  }
+  const POSTED_CHIP = { 1: "Last 24 hours", 3: "Last 3 days", 7: "Last 7 days" };
+  function zyText() {
+    if (F.zy === "unsent") return "Not sent";
+    if (F.zy === "sent") return "Sent";
+    if (F.zy.startsWith("not:")) {
+      const id = F.zy.slice(4);
+      const p = Z ? Z.people().find((x) => x.id === id) : null;
+      return "Not sent to " + (p ? p.name : id);
+    }
+    return "";
+  }
+  const moreText = (first, n) => first + (n > 1 ? ", +" + (n - 1) : "");
+
+  function summaryOf(key) {
+    switch (key) {
+      case "place": return F.place.size ? moreText(P.label([...F.place][0]), F.place.size) : "";
+      case "workplace": return F.workplace ? (F.workplace === "not_stated" ? "Not stated" : J.workplaceName(F.workplace)) : "";
+      case "jobtype": return F.jobtype ? (F.jobtype === "not_stated" ? "Not stated" : J.employmentName(F.jobtype)) : "";
+      case "level": return F.level.size && F.level.size < LEVELS.length ? moreText(LEVEL_NAMES[LEVELS.find((l) => F.level.has(l))], F.level.size) : "";
+      case "exp": return expText();
+      case "posted": return F.posted ? (POSTED.find(([v]) => v === F.posted) || ["", ""])[1] : "";
+      case "company": return F.company ? (feed.companyNames.get(F.company) || "") : "";
+      case "group": return F.group.size ? moreText(J.groupName([...F.group][0]), F.group.size) : "";
+      case "ats": return F.ats.size ? moreText(J.atsName([...F.ats][0]), F.ats.size) : "";
+      case "zy": return zyText();
+      default: return "";
+    }
+  }
+
+  /** One removable chip per value that is on, in panel order. Role and search are not chips: they have their own row. */
+  function activeChips() {
+    const out = [];
+    const add = (id, text, remove) => out.push({ id, text, remove });
+    for (const k of F.place) add("place:" + k, P.label(k), () => F.place.delete(k));
+    if (F.workplace) add("workplace", F.workplace === "not_stated" ? "Workplace not stated" : J.workplaceName(F.workplace), () => { F.workplace = ""; });
+    if (F.jobtype) add("jobtype", F.jobtype === "not_stated" ? "Job type not stated" : J.employmentName(F.jobtype), () => { F.jobtype = ""; });
+    for (const l of LEVELS) if (F.level.has(l) && F.level.size < LEVELS.length) add("level:" + l, LEVEL_NAMES[l], () => F.level.delete(l));
+    if (F.expmin !== "" || F.expmax !== "") add("exp", expText(), () => { F.expmin = ""; F.expmax = ""; });
+    if (!F.expunstated) add("expunstated", "Experience must be stated", () => { F.expunstated = true; });
+    if (F.posted) add("posted", POSTED_CHIP[F.posted] || F.posted, () => { F.posted = ""; });
+    if (F.nosponsor) add("nosponsor", "No-sponsorship jobs hidden", () => { F.nosponsor = false; });
+    if (F.us) add("us", "US-persons-only jobs shown", () => { F.us = false; });
+    if (F.company) add("company", feed.companyNames.get(F.company) || "Company", () => { F.company = ""; });
+    for (const g of F.group) add("group:" + g, J.groupName(g), () => F.group.delete(g));
+    for (const s of F.ats) add("ats:" + s, J.atsName(s), () => F.ats.delete(s));
+    if (F.zy) add("zy", zyText(), () => { F.zy = ""; });
+    return out;
+  }
+
+  function updateActiveRow() {
+    const chipsNow = activeChips();
+    const sig = chipsNow.map((c) => c.id + "=" + c.text).join("|");
+    ui.railBadgeSig = sig;
+    if (sig === feed.activeSig) return;
+    feed.activeSig = sig;
+    const row = ui.activeRow;
+    const have = new Map();
+    for (const n of Array.from(row.querySelectorAll(".chip"))) have.set(n.dataset.id, n);
+    const wanted = new Set(chipsNow.map((c) => c.id));
+    for (const [id, n] of have) if (!wanted.has(id)) n.remove();
+    chipsNow.forEach((c, i) => {
+      let n = have.get(c.id);
+      if (n && n.dataset.text !== c.text) { n.remove(); n = null; }
+      if (!n) {
+        n = el("span", { class: "chip chip--removable is-entering", dataset: { id: c.id, text: c.text } },
+          el("span", { class: "chip__text", text: c.text }),
+          el("button", {
+            type: "button", class: "chip__remove", "aria-label": "Remove filter: " + c.text,
+            onclick: () => { feed.focusChip = i; c.remove(); syncRailFromState(); onFiltersChanged(); },
+          }, icon("x-small", { size: 12 })));
+        n.addEventListener("animationend", () => n.classList.remove("is-entering"), { once: true });
+      }
+      row.insertBefore(n, ui.activeClear);
+    });
+    row.hidden = chipsNow.length === 0;
+    if (feed.focusChip !== null) {
+      const list = Array.from(row.querySelectorAll(".chip__remove"));
+      const t = list[Math.min(feed.focusChip, list.length - 1)];
+      feed.focusChip = null;
+      if (t) t.focus({ preventScroll: true }); else ui.filtersBtn.focus({ preventScroll: true });
+    }
+  }
+
+  // ---- lists inside the sections
+
+  /** The applicant systems: every one the loaded jobs come from, by name. */
   function updateSystemList(a) {
     const present = [...new Set([...a.systems, ...F.ats])].sort((x, y) => J.atsName(x).localeCompare(J.atsName(y)));
     rail.sections.ats.el.hidden = present.length < 2 && F.ats.size === 0;
@@ -1358,14 +1549,15 @@
     for (const [sys, item] of rail.atsItems) item.set(a.counts.ats.get(sys) || 0, F.ats.has(sys));
   }
 
-  /** The Zytheq choice: any / not sent / sent, and with two or more people "not to <name>". Hidden until Zytheq
-   *  is set up or something was sent. */
+  /** Sent status: any / not sent / sent, and with two or more people "not sent to <name>". Hidden until Zytheq is
+   *  set up or something was sent. */
   function updateZyRail() {
     const on = !!Z && (Z.visible() || F.zy !== "");
     rail.sections.zy.el.hidden = !on;
+    ui.zyHead.hidden = !on;
     if (!on) return;
     const people = Z.people();
-    const named = people.length > 1 ? people : [];          // "Not to <name>" only says something with two or more
+    const named = people.length > 1 ? people : [];          // "Not sent to <name>" only says something with two or more
     // a saved "not to" choice for someone who is not offered (one person only, or no longer listed) stays offered
     const extra = F.zy.startsWith("not:") && !named.some((p) => "not:" + p.id === F.zy) ? F.zy : "";
     const sig = people.map((p) => p.id + "=" + p.name).join("|") + "||" + extra;
@@ -1375,18 +1567,16 @@
     }
     feed.zySig = sig;
     const options = [{ value: "", label: "Any" }, { value: "unsent", label: "Not sent" }, { value: "sent", label: "Sent" }];
-    for (const p of named) options.push({ value: "not:" + p.id, label: "Not to " + p.name });
+    for (const p of named) options.push({ value: "not:" + p.id, label: "Not sent to " + p.name });
     if (extra) {
       const known = people.find((p) => "not:" + p.id === extra);
-      options.push({ value: extra, label: "Not to " + (known ? known.name : extra.slice(4)) });
+      options.push({ value: extra, label: "Not sent to " + (known ? known.name : extra.slice(4)) });
     }
     const hadFocus = ui.zyHost.contains(document.activeElement);
-    ui.segZy = J.segmented({
-      label: "Sent to Zytheq", options, value: F.zy, wrap: true, class: "seg--rail",
-      onChange: (v) => { F.zy = v; onFiltersChanged(); },
-    });
+    ui.segZy = radioList("f-zy", "Sent status", options, (v) => { F.zy = v; onFiltersChanged(); });
+    ui.segZy.set(F.zy);
     clear(ui.zyHost).append(ui.segZy.el);
-    const stop = hadFocus ? ui.segZy.el.querySelector('[tabindex="0"]') : null;
+    const stop = hadFocus ? ui.segZy.el.querySelector("input:checked") : null;
     if (stop) stop.focus({ preventScroll: true });
   }
 
@@ -1398,7 +1588,7 @@
       feed.groupSig = sig;
       rail.groupItems.clear();
       clear(ui.groupBox);
-      if (!present.length) ui.groupBox.append(el("p", { class: "rail__none muted-2", text: "No groups yet." }));
+      if (!present.length) ui.groupBox.append(el("p", { class: "rail__none", text: "No company lists yet." }));
       for (const g of present) {
         const item = tickItem({
           label: J.groupName(g),
@@ -1409,6 +1599,22 @@
       }
     }
     for (const [g, item] of rail.groupItems) item.set(a.counts.group.get(g) || 0, F.group.has(g));
+  }
+
+  /** A list row that is rebuilt on every render: a real checkbox or radio inside a label. */
+  function listRow(type, name, id, label, n, on, onClick) {
+    const input = el("input", { type, name: name || null });
+    input.checked = on;
+    input.addEventListener("click", onClick);
+    return el("label", { class: ["tick", n === 0 && !on && "is-zero"], dataset: { id } }, input,
+      el("span", { class: "tick__name", text: label, title: label }), el("span", { class: "tick__count", text: fmtNumber(n) }));
+  }
+
+  function restoreListFocus(list, focusId) {
+    if (!focusId) return;
+    const t = Array.from(list.children).find((n) => n.dataset && n.dataset.id === focusId);
+    const target = t ? (t.querySelector("input") || t) : null;
+    if (target && document.activeElement !== target) target.focus({ preventScroll: true });
   }
 
   function updateCompanyList(a) {
@@ -1422,16 +1628,14 @@
     if (F.company) visible.unshift(entry(F.company));
 
     const ae = document.activeElement;
-    const focusId = ae && ui.coList.contains(ae) && ae.dataset ? ae.dataset.id : null;
+    const focusId = ae && ui.coList.contains(ae) ? (ae.closest("[data-id]") || ae).dataset.id : null;
     const list = clear(ui.coList);
-    if (!visible.length) {
-      list.append(el("p", { class: "rail__none muted-2", text: q ? "No company matches." : "No companies yet." }));
-    }
+    if (!visible.length) list.append(el("p", { class: "rail__none", text: q ? "No company matches." : "No companies yet." }));
     for (const it of visible) {
-      list.append(el("button", {
-        type: "button", class: ["co-item", it.n === 0 && "is-zero"], "aria-pressed": it.id === F.company ? "true" : "false",
-        dataset: { id: it.id }, onclick: () => { F.company = F.company === it.id ? "" : it.id; onFiltersChanged(); },
-      }, el("span", { class: "co-item__name", text: it.name }), el("span", { class: "tick__count", text: fmtNumber(it.n) })));
+      list.append(listRow("radio", "f-company", it.id, it.name, it.n, it.id === F.company, () => {
+        F.company = F.company === it.id ? "" : it.id;       // one company at a time; click it again to clear
+        onFiltersChanged();
+      }));
     }
     if (others.length > feed.coLimit) {
       list.append(el("button", {
@@ -1440,10 +1644,7 @@
         onclick: () => { feed.coLimit += CO_STEP; scheduleRender(); },
       }));
     }
-    if (focusId) {
-      const t = Array.from(list.children).find((n) => n.dataset && n.dataset.id === focusId);
-      if (t && document.activeElement !== t) t.focus({ preventScroll: true });
-    }
+    restoreListFocus(list, focusId);
   }
 
   /** The Location list: the chosen places first, then states by number of jobs. With text in the box it lists the
@@ -1459,18 +1660,14 @@
     const visible = chosen.concat(items.slice(0, feed.placeLimit));
 
     const ae = document.activeElement;
-    const focusId = ae && ui.placeList.contains(ae) && ae.dataset ? ae.dataset.id : null;
+    const focusId = ae && ui.placeList.contains(ae) ? (ae.closest("[data-id]") || ae).dataset.id : null;
     const list = clear(ui.placeList);
-    if (!visible.length) {
-      list.append(el("p", { class: "rail__none muted-2", text: q ? "No state or city matches." : "No places yet." }));
-    }
+    if (!visible.length) list.append(el("p", { class: "rail__none", text: q ? "No state or city matches." : "No places yet." }));
     for (const it of visible) {
-      const on = F.place.has(it.key);
-      list.append(el("button", {
-        type: "button", class: ["co-item", it.n === 0 && "is-zero"], "aria-pressed": on ? "true" : "false",
-        dataset: { id: it.key },
-        onclick: () => { if (F.place.has(it.key)) F.place.delete(it.key); else F.place.add(it.key); onFiltersChanged(); },
-      }, el("span", { class: "co-item__name", text: it.name }), el("span", { class: "tick__count", text: fmtNumber(it.n) })));
+      list.append(listRow("checkbox", null, it.key, it.name, it.n, F.place.has(it.key), () => {
+        if (F.place.has(it.key)) F.place.delete(it.key); else F.place.add(it.key);
+        onFiltersChanged();
+      }));
     }
     if (items.length > feed.placeLimit) {
       list.append(el("button", {
@@ -1479,10 +1676,7 @@
         onclick: () => { feed.placeLimit += PLACE_STEP; scheduleRender(); },
       }));
     }
-    if (focusId) {
-      const t = Array.from(list.children).find((n) => n.dataset && n.dataset.id === focusId);
-      if (t && document.activeElement !== t) t.focus({ preventScroll: true });
-    }
+    restoreListFocus(list, focusId);
   }
 
   function updateRail(a) {
@@ -1493,6 +1687,8 @@
     updatePlaceList(a);
     updateSystemList(a);
     updateZyRail();
+    ui.segWork.setCounts(a.counts.workplace);
+    if (ui.segType) ui.segType.setCounts(a.counts.jobtype);
 
     const extras = [...TYPE_EXTRA.filter((t) => a.types.has(t)),
       ...[...a.types].filter((t) => !TYPE_MAIN.includes(t) && !TYPE_EXTRA.includes(t)).sort()];
@@ -1500,37 +1696,61 @@
     if (sig !== feed.typeSig) {
       feed.typeSig = sig;
       const hadFocus = ui.typeHost.contains(document.activeElement);
-      buildTypeSeg(extras);
-      const stop = hadFocus ? ui.segType.el.querySelector('[tabindex="0"]') : null;
+      buildTypeList(extras);
+      const stop = hadFocus ? ui.segType.el.querySelector("input:checked") : null;
       if (stop) stop.focus({ preventScroll: true });
     }
+    ui.segType.setCounts(a.counts.jobtype);
 
     const act = activeFacets();
-    rail.sections.role.set(act.role);
-    rail.sections.group.set(act.group);
-    rail.sections.company.set(act.company);
-    rail.sections.workplace.set(act.workplace);
-    rail.sections.jobtype.set(act.jobtype);
-    rail.sections.exp.set(act.exp);
-    rail.sections.visa.set(act.visa);
-    rail.sections.place.set(act.place);
-    rail.sections.posted.set(act.posted);
-    rail.sections.level.set(act.level);
-    rail.sections.ats.set(act.ats);
-    rail.sections.zy.set(act.zy);
+    for (const [key, sec] of Object.entries(rail.sections)) {
+      sec.set(!!act[key]);
+      sec.setSummary(summaryOf(key));
+    }
     const n = Object.values(act).filter(Boolean).length;
-    ui.reset.disabled = n === 0;
+    ui.railClear.disabled = n === 0;
+    ui.railCount.textContent = String(n);
+    ui.railCount.hidden = n === 0;
+    feed.facetCount = n;
+    updateActiveRow();
+    paintFiltersBtn();
+  }
+
+  // ---- showing and hiding the panel: collapses on wide windows, a drawer on narrow ones
+
+  const narrowQuery = window.matchMedia ? window.matchMedia("(max-width: 1099px)") : { matches: false };
+  const isNarrow = () => !!narrowQuery.matches;
+
+  function paintFiltersBtn() {
+    if (!ui.filtersBtn) return;
+    const expanded = isNarrow() ? feed.railOpen : !feed.railCollapsed;
+    ui.filtersBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    const n = feed.facetCount || 0;
+    const showCount = n > 0 && (isNarrow() || feed.railCollapsed);
+    ui.filtersCount.hidden = !showCount;
     ui.filtersCount.textContent = String(n);
-    ui.filtersCount.hidden = n === 0;
     ui.filtersSr.textContent = n ? " (" + n + " on)" : "";
+  }
+
+  function setRailCollapsed(c) {
+    feed.railCollapsed = !!c;
+    ui.layout.classList.toggle("is-collapsed", feed.railCollapsed);
+    try { window.localStorage.setItem(COLLAPSE_KEY, feed.railCollapsed ? "1" : ""); } catch (e) { /* storage blocked */ }
+    paintFiltersBtn();
   }
 
   function setRailOpen(open, returnFocus) {
     feed.railOpen = open;
     $id("rail").classList.toggle("is-open", open);
-    ui.filtersBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) ui.search.focus();
+    $id("rail-scrim").hidden = !open;
+    paintFiltersBtn();
+    if (open) { const f = $id("rail-body").querySelector("input, button"); if (f) f.focus({ preventScroll: true }); }
     else if (returnFocus) ui.filtersBtn.focus();
+  }
+
+  function toggleRail() {
+    if (isNarrow()) setRailOpen(!feed.railOpen, true);
+    else setRailCollapsed(!feed.railCollapsed);
   }
 
   // ================================================================================================ toolbar
@@ -1548,34 +1768,62 @@
 
   function buildBar() {
     const bar = $id("results-bar");
-    ui.count = el("span", { class: "results__count", "aria-live": "polite", "aria-atomic": "true", text: "" });
-    ui.newBadge = el("span", { class: "badge", text: "0" });
-    ui.viewAll = el("button", { type: "button", class: "seg__btn", "aria-pressed": "true", onclick: () => setNewOnly(false) }, "All");
-    ui.viewNew = el("button", { type: "button", class: "seg__btn", "aria-pressed": "false", "aria-keyshortcuts": "n", onclick: () => setNewOnly(true) }, "New ", ui.newBadge);
-    const view = el("div", { class: "seg", role: "group", "aria-label": "Show" }, ui.viewAll, ui.viewNew);
-    ui.seen = el("button", { type: "button", class: "btn btn--sm btn--quiet", hidden: true, onclick: markAllSeen }, icon("check"), "Mark all seen");
-    // Export (export.js): the jobs the filters show right now, as a file or on the clipboard.
-    ui.exportBtn = el("button", {
-      type: "button", class: "btn btn--sm btn--quiet results__export", title: "Export the jobs your filters show",
-      hidden: !window.JobsExport, onclick: openExport,
-    }, icon("download"), "Export");
-    // Select: tick boxes on every row, and the bar at the bottom that sends or exports the ticked ones.
-    ui.selectBtn = el("button", {
-      type: "button", class: "btn btn--sm btn--quiet results__select", "aria-pressed": "false",
-      title: "Tick jobs to send to Zytheq or to export (x ticks the highlighted row)", onclick: togglePicking,
-    }, icon("tick-box"), "Select");
-    // Zytheq: what was sent, what is waiting, what failed (the outbox window of zytheq.js).
-    ui.zyBadge = el("span", { class: "badge", hidden: true, text: "0" });
-    ui.zyBtn = el("button", {
-      type: "button", class: "btn btn--sm btn--quiet results__zy", hidden: true, onclick: () => { if (Z) Z.openOutbox(); },
-    }, icon("send"), "Zytheq", ui.zyBadge);
-    ui.filtersCount = el("span", { class: "badge", hidden: true, "aria-hidden": "true", text: "0" });
+    // zone 1: find
+    ui.filtersCount = el("span", { class: "badge bar-badge", hidden: true, "aria-hidden": "true", text: "0" });
     ui.filtersSr = el("span", { class: "sr-only" });
     ui.filtersBtn = el("button", {
-      type: "button", class: "btn btn--sm results__filters", "aria-controls": "rail", "aria-expanded": "false",
-      onclick: () => setRailOpen(!feed.railOpen, false),
-    }, icon("filter"), "Filters", ui.filtersSr, ui.filtersCount);
-    bar.append(ui.filtersBtn, ui.count, view, ui.seen, ui.selectBtn, ui.exportBtn, ui.zyBtn, el("span", { class: "grow" }), J.densitySwitch());
+      type: "button", class: "btn results__filters", "aria-controls": "rail", "aria-expanded": "true", "aria-keyshortcuts": "[",
+      "data-tip": "Filters  [", onclick: toggleRail,
+    }, icon("panel-left"), el("span", { class: "filters-label", text: "Filters" }), ui.filtersSr, ui.filtersCount);
+    ui.search = el("input", {
+      id: "f-search", type: "search", autocomplete: "off", placeholder: "Search titles, companies, places",
+      "aria-label": "Search titles, companies, places", "aria-keyshortcuts": "/",
+    });
+    ui.searchClear = el("button", { type: "button", class: "search__clear", "aria-label": "Clear search", hidden: true,
+      onclick: () => { ui.search.value = ""; F.search = ""; ui.searchBox.classList.remove("has-text"); onFiltersChanged(); ui.search.focus(); } },
+      icon("x-small", { size: 12 }));
+    ui.searchBox = el("label", { class: "search cmd-search" }, icon("search"), ui.search,
+      el("span", { class: "kbd", "aria-hidden": "true", text: "/" }), ui.searchClear);
+    ui.search.addEventListener("input", () => {
+      F.search = ui.search.value;
+      ui.searchBox.classList.toggle("has-text", F.search !== "");
+      ui.searchClear.hidden = F.search === "";
+      onFiltersChanged();
+    });
+
+    // zone 2: view
+    ui.newBadge = el("span", { class: "badge", text: "0" });
+    ui.viewAll = el("button", { type: "button", class: "seg__btn", "aria-pressed": "true", onclick: () => setNewOnly(false) }, "All");
+    ui.viewNew = el("button", { type: "button", class: "seg__btn", "aria-pressed": "false", "aria-keyshortcuts": "n", onclick: () => setNewOnly(true) }, "New", ui.newBadge);
+    const view = el("div", { class: "seg view-seg", role: "group", "aria-label": "Show" }, ui.viewAll, ui.viewNew);
+    J.slide(view);
+    ui.seen = el("button", { type: "button", class: "btn btn--quiet", hidden: true, onclick: markAllSeen }, icon("check"), "Mark all as seen");
+
+    // zone 3: act
+    ui.count = el("span", { class: "results__count", "aria-live": "polite", "aria-atomic": "true", text: "" });
+    ui.exportBtn = el("button", {
+      type: "button", class: "btn btn--quiet results__export", hidden: !window.JobsExport, onclick: openExport,
+    }, icon("download"), "Export");
+    ui.zyBadge = el("span", { class: "badge", hidden: true, text: "0" });
+    ui.zyBtn = el("button", {
+      type: "button", class: "btn btn--quiet results__zy", hidden: true, onclick: () => { if (Z) Z.openOutbox(); },
+    }, icon("inbox"), "Outbox", ui.zyBadge);
+
+    const sentinel = el("div", { class: "stick-sentinel", "aria-hidden": "true" });
+    bar.before(sentinel);
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([e]) => bar.classList.toggle("is-stuck", !e.isIntersecting), { rootMargin: "-53px 0px 0px 0px" }).observe(sentinel);
+    }
+    bar.append(
+      el("div", { class: "bar-zone" }, ui.filtersBtn, ui.searchBox),
+      el("div", { class: "bar-zone" }, view, ui.seen),
+      el("div", { class: "bar-zone bar-zone--act" }, ui.count, ui.exportBtn, ui.zyBtn, J.densitySwitch()));
+  }
+
+  function buildActiveRow() {
+    ui.activeRow = $id("active-row");
+    ui.activeClear = el("button", { type: "button", class: "link-btn active-row__clear", onclick: resetFilters }, "Clear all");
+    ui.activeRow.append(ui.activeClear);
   }
 
   // ================================================================================================ keyboard
@@ -1627,15 +1875,15 @@
     if (ev.key === "Escape") {
       if (t === ui.search) {
         ev.preventDefault();
-        if (ui.search.value) { ui.search.value = ""; F.search = ""; onFiltersChanged(); } else ui.search.blur();
+        if (ui.search.value) { ui.search.value = ""; F.search = ""; ui.searchBox.classList.remove("has-text"); onFiltersChanged(); } else ui.search.blur();
       } else if (!onPick && t && t.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) {
         t.blur();
       } else if (feed.railOpen) {
         setRailOpen(false, true);
-      } else if (feed.picking || sel.size) {
-        endPicking();
+      } else if (sel.size) {
+        clearSelection();
       } else if (F.search) {
-        ui.search.value = ""; F.search = ""; onFiltersChanged();
+        ui.search.value = ""; F.search = ""; ui.searchBox.classList.remove("has-text"); onFiltersChanged();
       }
       return;
     }
@@ -1644,9 +1892,11 @@
     const inList = t === document.body || t === document.documentElement || (t && t.id === "page") || (t && t.closest && t.closest(".job-row"));
     if (k === "/") {
       ev.preventDefault();
-      if (!feed.railOpen && window.matchMedia("(max-width: 860px)").matches) setRailOpen(true, false);
       ui.search.focus();
       ui.search.select();
+    } else if (k === "[") {
+      ev.preventDefault();
+      toggleRail();
     } else if (k === "n") {
       setNewOnly(!feed.newOnly);
     } else if ((k === "j" || k === "ArrowDown") && inList) {
@@ -1660,8 +1910,8 @@
       const r = feed.rows.get(feed.cursor);
       if (r) { ev.preventDefault(); openPosting(r); }
     } else if (k === "d" && inList && feed.cursor) {
-      const r = feed.rows.get(feed.cursor);
-      if (r) { ev.preventDefault(); persistView(); window.location.href = "/job.html?id=" + encodeURIComponent(r.id); }
+      ev.preventDefault();
+      goToJob(feed.cursor);
     } else if (k === "x" && inList && feed.cursor) {
       ev.preventDefault();
       togglePick(feed.cursor);
@@ -1727,6 +1977,7 @@
     }
     feed.loaded = true;
     syncRailFromState();
+    openActiveSections();
     render();
     if (savedView) {
       const v = savedView;
@@ -1743,6 +1994,9 @@
     ui.list = $id("list");
     ui.state = $id("state");
     ui.head = $id("list-head");
+    ui.card = $id("list-card");
+    ui.layout = $id("feed-layout");
+    ui.sub = $id("feed-sub");
     ui.more = $id("more");
     ui.moreBtn = $id("b-more");
     ui.notice = $id("notice");
@@ -1750,11 +2004,18 @@
     ui.pill = null;
     J.setTitle("Jobs");
     buildBar();
+    buildRoleRow();
+    buildActiveRow();
     buildRail();
+    buildHead();
     buildDock();
-    buildHero();
+    try { feed.railCollapsed = window.localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (e) { feed.railCollapsed = false; }
+    ui.layout.classList.toggle("is-collapsed", feed.railCollapsed);
+    paintFiltersBtn();
+    if (narrowQuery.addEventListener) narrowQuery.addEventListener("change", () => { setRailOpen(false, false); paintFiltersBtn(); });
     showSkeleton();
     if (Z) Z.onChange(() => { if (feed.loaded) scheduleRender(); });    // marks on rows, counts, the list of people
+    if (window.JobsTheme) window.JobsTheme.onChange(() => { if (feed.loaded) scheduleRender(); });   // density changes the rows
 
     ui.moreBtn.addEventListener("click", loadMore);
     if ("IntersectionObserver" in window) {
@@ -1765,9 +2026,15 @@
       const row = ev.target.closest && ev.target.closest(".job-row");
       if (row) setCursor(row.dataset.key, {});
     });
+    // a click on the row (not on a control) opens the job's detail page
     ui.list.addEventListener("click", (ev) => {
       const row = ev.target.closest && ev.target.closest(".job-row");
-      if (row) setCursor(row.dataset.key, {});
+      if (!row) return;
+      setCursor(row.dataset.key, {});
+      if (ev.target.closest("a, button, input, label, .job-row__locs, [data-tip]")) return;
+      if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      if (String(window.getSelection && window.getSelection()).length > 0) return;     // the user is selecting text
+      goToJob(row.dataset.key);
     });
     document.addEventListener("keydown", onKeydown);
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -1776,7 +2043,7 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden && feed.loaded) pollFeed(); });
     J.visit.endOnPageHide();       // closing the tab ends the visit: the next visit's NEW mark starts from now
     J.onMinute(scheduleRender);    // keeps "12m" and "Today" honest
-    J.onStatus(() => { tickHero(); if (feed.loaded && feed.panelShown) scheduleRender(); else paintHero(); });
+    J.onStatus(() => { paintHead(); if (feed.loaded && feed.panelShown) scheduleRender(); });
 
     savedView = takeSavedView();
     if (savedView && "scrollRestoration" in history) history.scrollRestoration = "manual";

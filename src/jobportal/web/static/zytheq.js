@@ -196,6 +196,21 @@
     return J.chip("meaning", label, { tone: odd ? "caution" : "good", icon: "send", title, class: "zy-chip" });
   }
 
+  /** The "Sent to" cell of a feed row: a dot and a word. Waiting, Sent or Failed with the first name, or the number of
+   *  people when there are several (the tooltip lists them). null when never sent. */
+  function status(entries) {
+    if (!entries || !entries.length) return null;
+    const failed = entries.some((e) => e.status === "failed");
+    const waiting = !failed && entries.some((e) => e.status === "waiting");
+    const word = failed ? "Failed" : (waiting ? "Waiting" : "Sent");
+    const tone = failed ? "problem" : (waiting ? "" : (entries.some((e) => e.unassigned) ? "caution" : "good"));
+    const who = entries.length > 1 ? String(entries.length) : entries[0].name;
+    return el("span", {
+      class: ["status", tone && "status--" + tone, "zy-status"],
+      title: "Zytheq: " + entries.map((e) => e.name + " (" + describe(e) + ")").join(", "),
+    }, el("span", { class: "truncate", text: word + " · " + who }));
+  }
+
   // ---------------------------------------------------------------------------------------- people
 
   function storedPeople() {
@@ -629,5 +644,5 @@
     loadOutbox();
   }
 
-  window.JobsZytheq = { init, refresh, onChange, state, visible, entriesFor, sig, describe, chip, people, openSend, openOutbox };
+  window.JobsZytheq = { init, refresh, onChange, state, visible, entriesFor, sig, describe, chip, status, people, openSend, openOutbox };
 })();

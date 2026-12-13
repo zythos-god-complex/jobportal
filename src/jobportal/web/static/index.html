@@ -27,36 +27,39 @@
   </div>
 </header>
 <main id="page" class="page page--wide feed-page" tabindex="-1">
-  <h1 class="sr-only">Jobs feed</h1>
   <noscript><p class="page-sub">This page needs JavaScript.</p></noscript>
-  <div class="feed-layout">
+  <div class="page-head">
+    <div class="page-head__text">
+      <h1 class="page-title">Feed</h1>
+      <p class="page-sub" id="feed-sub" aria-live="polite"><span class="skeleton skeleton--line feed-sub-skel"></span></p>
+    </div>
+  </div>
+  <div class="feed-layout" id="feed-layout">
     <aside class="rail" id="rail" aria-label="Filters">
-      <div class="rail__head">
-        <h2 class="rail__title">Filters</h2>
-        <button type="button" class="btn btn--sm btn--primary" id="rail-done">Done</button>
+      <div class="rail__inner">
+        <div class="rail__head">
+          <h2 class="rail__title">Filters <span class="badge" id="rail-count" hidden>0</span></h2>
+          <button type="button" class="link-btn rail__clear" id="rail-clear" disabled>Clear all</button>
+          <button type="button" class="btn btn--sm btn--icon btn--quiet rail__close" id="rail-done" aria-label="Close filters"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-close"></use></svg></button>
+        </div>
+        <div class="rail__body" id="rail-body"></div>
       </div>
-      <div class="rail__body" id="rail-body"></div>
     </aside>
+    <div class="rail-scrim" id="rail-scrim" hidden></div>
     <section class="results" id="results" aria-label="Jobs">
       <div class="results__bar" id="results-bar"></div>
+      <div class="role-row" id="role-row" role="group" aria-label="Role"></div>
+      <div class="active-row" id="active-row" role="group" aria-label="Active filters" hidden></div>
       <div class="results__notice" id="notice"></div>
       <div class="list-card" id="list-card">
-        <div class="list-head" id="list-head" aria-hidden="true" hidden>
-          <span class="lh"></span>
-          <span class="lh lh--main">Role · company · location</span>
-          <span class="lh">Mode</span>
-          <span class="lh">Type</span>
-          <span class="lh">Exp</span>
-          <span class="lh">Visa</span>
-          <span class="lh lh--time">Seen</span>
-          <span class="lh"></span>
-        </div>
+        <div class="list-head" id="list-head" hidden></div>
         <div class="feed-list" id="list" hidden></div>
         <div id="state" aria-busy="true"></div>
         <div class="more" id="more" hidden>
-          <button type="button" class="btn" id="b-more">Show more</button>
+          <button type="button" class="btn btn--quiet" id="b-more">Show more</button>
         </div>
       </div>
+      <p class="feed-keys" id="feed-keys"><span class="kbd">/</span> search <span class="kbd">j</span><span class="kbd">k</span> move <span class="kbd">Enter</span> open posting <span class="kbd">d</span> details <span class="kbd">x</span> select <span class="kbd">n</span> new only <span class="kbd">[</span> filters</p>
     </section>
   </div>
   <div class="new-pill-host" id="new-pill-host" role="status" aria-live="polite"></div>

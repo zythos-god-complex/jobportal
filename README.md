@@ -44,13 +44,13 @@ Besides your own lists (Fortune 500, S&P 500, unicorns, Cloud 100, AI 50, Fast 5
 Open the **Settings** page in the dashboard (roles to include/exclude, experience range, job types, toggles). Changes apply at once to jobs already stored.
 
 ### Narrowing the feed
-The filters on the left of the feed only narrow what you are looking at; they do not change what the app collects, and they are remembered between visits.
+The filters on the left of the feed only narrow what you are looking at; they do not change what the app collects, and they are remembered between visits. They are in four groups (Job, Eligibility, Company, Workflow). Click a section's name to open or close it; when it is closed it shows what is set in it. The button at the left of the search box (or the **[** key) hides the whole panel. Under the toolbar, the role buttons and a row of small chips show what is on; press a chip's cross to remove just that one, or **Clear all**.
 - **Location**: pick one or more states (the number is how many jobs are there). Type in the box to find a city as well ("austin", or "tx" for Texas and its cities). "US, state not given" holds jobs that say only "United States" or "Remote". Places are read from each job's location text, so an unusual spelling can land a job in "state not given".
-- **Arrangement**: remote, hybrid or on-site. **Posted within**: the last 24 hours, 3 or 7 days (by the job's own posted date; when it has none, by when the app first saw it).
-- **Level**: intern, junior, senior, staff, lead and so on, read from the words of the title. A title with no level word ("Software Engineer") is "No level in the title".
-- **Source system**: the job board a company uses (Greenhouse, Ashby, Lever, Workday and so on). Useful before sending jobs to Zytheq, because the system decides how applying works.
-- **Zytheq**: "Not sent" hides jobs you already sent; "Sent" shows only those. With two or more people there is also "Not to" each name. It appears once Zytheq is set up.
-- **Experience**, **Group** (your lists), **Company**, **Job type**, **Visa and flags** work as before. "Reset filters" clears everything.
+- **Workplace**: remote, hybrid or on-site. **Posted within**: the last 24 hours, 3 or 7 days (by the job's own posted date; when it has none, by when the app first saw it).
+- **Level**: intern, junior, senior, staff, lead and so on, read from the words of the title. A title with no level word ("Software Engineer") is "Level not stated".
+- **Applicant system**: the job board a company uses (Greenhouse, Ashby, Lever, Workday and so on). Useful before sending jobs to Zytheq, because the system decides how applying works.
+- **Sent status**: "Not sent" hides jobs you already sent; "Sent" shows only those. With two or more people there is also "Not sent to" each name. It appears once Zytheq is set up.
+- **Experience**, **Company list** (your lists), **Company**, **Job type** and **Eligibility** (visa sponsorship, US persons only) work as before. **Clear all** removes every filter.
 
 ### Exporting what you see
 **Export** (in the bar above the list) takes every job your filters show right now. Set the filters first, then:
@@ -60,10 +60,10 @@ The filters on the left of the feed only narrow what you are looking at; they do
 - Your last choice is remembered. A job posted in several places is one row with all its places. Job descriptions come from this PC; a job whose description has not been read yet is left blank. In Excel, a very long description is cut at 32,000 characters.
 
 ### Ticking jobs
-**Select** (in the bar above the list) puts a tick box on every row and a bar at the bottom of the window. The **x** key ticks the highlighted row; Shift+click takes everything in between.
+Every row has a tick box (it shows when you point at the row). The first tick brings up a bar at the bottom of the window. The **x** key ticks the highlighted row; Shift+click takes everything in between.
 - **Select all** ticks every job your filters show, also the ones further down the list. So: set the filters first, then Select all.
 - Only jobs you can see through the filters stay ticked. Change a filter and the ticks on jobs it hides are dropped.
-- From the bottom bar: **Export** (the ticked jobs only) or **Send to Zytheq**. **Clear** or Esc ends it.
+- From the bottom bar: **Export** (the ticked jobs only) or **Send to Zytheq**. **Clear** or Esc removes the ticks.
 
 ## Sending jobs to Zytheq (optional)
 Zytheq is your own job-application helper. The app can put the jobs you tick into Zytheq's Job inbox, for the people you choose. **Nothing is ever sent by itself**, and nothing is applied to from here: applying starts in Zytheq.
@@ -76,18 +76,18 @@ Zytheq is your own job-application helper. The app can put the jobs you tick int
 That address is a password. Keep it in `.env` only: never in a chat, never in another file. The app hides it in its logs, does not store it in the database and never shows it in the browser.
 
 **Send**
-1. In the feed, filter down to what you want, press **Select**, and tick jobs (or **Select all**).
+1. In the feed, filter down to what you want, tick jobs (or **Select all**).
 2. Press **Send to Zytheq** in the bottom bar. Tick who it is for. The list of people comes from Zytheq; several can be ticked and each gets a copy.
 3. Press Send. Above 200 jobs it asks a second time. One send takes at most 2,000 jobs.
 
 The same button is on every job's own page.
 
 **What happens next**
-- Each sent job gets a small chip with the person's name: grey while it is on its way, green once Zytheq has it, red if it could not be delivered. Hover it for details.
+- Each sent job shows a small status with the person's name in the "Sent to" column: Waiting while it is on its way, Sent once Zytheq has it, Failed if it could not be delivered. Hover it for details.
 - Sending happens in the background, a few jobs a second. If Zytheq cannot be reached, the jobs wait on this PC and go out when it works again.
 - A job sent minutes after it appeared may wait a little (40 minutes at most) until its description has been read, so Zytheq gets the full text.
 - A job already sent to a person is not sent to that person again, unless you tick "Send again the ones already sent".
-- **Zytheq** (in the bar above the list) opens the outbox: what failed and why, what is waiting, and the latest that went through. "Try again" is there.
+- **Outbox** (in the bar above the list) opens the outbox: what failed and why, what is waiting, and the latest that went through. "Try again" is there.
 - A job in several places is sent once. If the Location filter is on, the posting in the place you filtered for is the one sent.
 
 ## Show today's postings once
