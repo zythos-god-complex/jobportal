@@ -346,7 +346,10 @@ function fmtDuration(sec) { return Fmt.fmtDuration(sec); }
 
 function highlightNav(page) {
   const a = document.getElementById("nav-" + page);
-  if (a) a.setAttribute("aria-current", "page");
+  if (a) {
+    a.setAttribute("aria-current", "page");
+    a.append(el("span", { class: "nav-ind", "aria-hidden": "true" }));   // the underline; it slides between pages (view transition)
+  }
 }
 
 // ================================================================================================ JobsApp
@@ -423,17 +426,6 @@ const JobsApp = (function () {
       class: ["mono-tile", "hue-" + (h % 10), o.large && "mono-tile--lg", o.class], "aria-hidden": "true",
       text: (m ? m[0] : "?").toUpperCase(),
     });
-  }
-
-  /** Cursor spotlight: elements with class "spot" get --mx / --my (px inside the element) while the pointer moves. */
-  function wireSpotlight() {
-    document.addEventListener("pointermove", (ev) => {
-      const t = ev.target && ev.target.closest ? ev.target.closest(".spot") : null;
-      if (!t) return;
-      const r = t.getBoundingClientRect();
-      t.style.setProperty("--mx", (ev.clientX - r.left) + "px");
-      t.style.setProperty("--my", (ev.clientY - r.top) + "px");
-    }, { passive: true });
   }
 
   /** A phrase chip with a remove button (Settings). onRemove(text) is called on click. */
@@ -590,7 +582,8 @@ const JobsApp = (function () {
   }
 
   let toastHost = null;
-  /** A short message at the bottom of the window. opts: {kind: "info"|"good"|"problem", ms}. Returns dismiss(). */
+  /** A short message at the bottom right of the window. opts: {kind: "info"|"good"|"problem", ms, action: {label, onClick}}.
+   *  Problems stay until closed. Hovering pauses the timer. Returns dismiss(). */
   function toast(message, opts) {
     const o = opts || {};
     if (!toastHost) {
@@ -598,13 +591,28 @@ const JobsApp = (function () {
       document.body.append(toastHost);
     }
     const kind = o.kind || "info";
+    let gone = false;
+    let timer = null;
+    const dismiss = () => {
+      if (gone) return;
+      gone = true;
+      clearTimeout(timer);
+      node.classList.add("is-leaving");
+      setTimeout(() => node.remove(), reducedMotion() ? 0 : 170);
+    };
+    const close = el("button", { type: "button", class: "btn btn--icon btn--sm btn--quiet toast__close", "aria-label": "Dismiss", onclick: dismiss }, icon("x-small"));
+    const action = o.action ? el("button", { type: "button", class: "link-btn toast__action", text: o.action.label,
+      onclick: () => { try { o.action.onClick(); } finally { dismiss(); } } }) : null;
     const node = el("div", { class: ["toast", kind !== "info" && "toast--" + kind], role: kind === "problem" ? "alert" : null },
-      kind === "good" ? icon("check-circle") : (kind === "problem" ? icon("alert") : null), el("span", { text: message }));
+      kind === "good" ? icon("check-circle") : (kind === "problem" ? icon("alert") : null),
+      el("span", { class: "toast__text", text: message }), action, close);
     toastHost.append(node);
     while (toastHost.children.length > 3) toastHost.firstElementChild.remove();
-    let gone = false;
-    const dismiss = () => { if (!gone) { gone = true; node.remove(); } };
-    setTimeout(dismiss, o.ms || (kind === "problem" ? 7000 : 4000));
+    const ms = o.ms || (o.action ? 8000 : 4000);
+    const arm = () => { if (kind !== "problem" || o.ms) timer = setTimeout(dismiss, ms); };
+    node.addEventListener("pointerenter", () => clearTimeout(timer));
+    node.addEventListener("pointerleave", () => { if (!gone) { clearTimeout(timer); arm(); } });
+    arm();
     return dismiss;
   }
 
@@ -748,6 +756,116 @@ const JobsApp = (function () {
     host.prepend(el("div", { class: "banner banner--problem", role: "alert" }, icon("alert"), el("span", { text: errorText(e) })));
   }
 
+  // ---------------------------------------------------------------------------------------- motion helpers, popover
+
+  const reduceQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  /** True when the user asked the system for less motion. Script effects (animate(), count-up, FLIP) skip then. */
+  function reducedMotion() { return !!(reduceQuery && reduceQuery.matches); }
+
+  /** A sliding thumb (segmented control) or underline (tabs) that glides to the selected option. Call once per
+   *  container; it follows aria-checked / aria-selected / aria-pressed and size changes by itself. */
+  function slide(root) {
+    if (!root || root.classList.contains("has-thumb")) return;
+    const tabs = root.classList.contains("tabs");
+    const thumb = el("span", { class: tabs ? "tabs__ind" : "seg__thumb", "aria-hidden": "true" });
+    root.classList.add("has-thumb");
+    root.append(thumb);
+    const SEL = '.seg__btn[aria-checked="true"], .seg__btn[aria-pressed="true"], .tab[aria-selected="true"]';
+    let placed = false;
+    function place() {
+      const cur = root.querySelector(SEL);
+      if (!cur || !cur.offsetWidth) { thumb.classList.remove("is-ready"); placed = false; return; }
+      if (!placed) thumb.style.transition = "none";
+      thumb.style.width = cur.offsetWidth + "px";
+      thumb.style.transform = "translateX(" + cur.offsetLeft + "px)";
+      if (!placed) {
+        void thumb.offsetWidth;
+        thumb.style.transition = "";
+        thumb.classList.add("is-ready");
+        placed = true;
+      }
+    }
+    new MutationObserver(place).observe(root, { attributes: true, subtree: true, attributeFilter: ["aria-checked", "aria-selected", "aria-pressed", "hidden"] });
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(place);
+      ro.observe(root);
+      for (const c of Array.from(root.children)) if (c !== thumb) ro.observe(c);
+    }
+    place();
+  }
+
+  let openPop = null;
+  function closePop(restoreFocus) {
+    const p = openPop;
+    if (!p) return;
+    openPop = null;
+    document.removeEventListener("keydown", p.onKey, true);
+    document.removeEventListener("pointerdown", p.onDown, true);
+    window.removeEventListener("resize", p.onAway);
+    window.removeEventListener("scroll", p.onAway, true);
+    p.anchor.setAttribute("aria-expanded", "false");
+    if (p.opts.onClose) { try { p.opts.onClose(); } catch (e) { console.error(e); } }
+    p.node.classList.add("is-leaving");
+    setTimeout(() => p.node.remove(), reducedMotion() ? 0 : 130);
+    if (restoreFocus && p.anchor.focus) p.anchor.focus();
+  }
+
+  /** A small panel under an anchor button (theme menu, status details). build(api) returns a node (or an array);
+   *  api = {el, close(), reposition()}. opts: {role: "menu" | "dialog", label, class, onClose}. Closes on Esc, a click
+   *  outside, choosing, a resize or a scroll; focus returns to the anchor. Opening the same anchor again closes it.
+   *  Menus: arrows, Home and End move between [role^="menuitem"] items. Returns api, or null when it closed one. */
+  function popover(anchor, build, opts) {
+    const o = opts || {};
+    if (openPop && openPop.anchor === anchor) { closePop(true); return null; }
+    closePop(false);
+    const role = o.role || "menu";
+    const node = el("div", { class: ["pop", o.class], role, "aria-label": o.label || null, tabindex: "-1" });
+    const api = { el: node, close: () => closePop(true), reposition: () => position() };
+    const content = build(api);
+    for (const c of Array.isArray(content) ? content : [content]) if (c) node.append(c);
+    document.body.append(node);
+    function position() {
+      const r = anchor.getBoundingClientRect();
+      const w = node.offsetWidth;
+      const h = node.offsetHeight;
+      const right = r.left + r.width / 2 > window.innerWidth / 2;
+      let left = right ? r.right - w : r.left;
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      let top = r.bottom + 6;
+      const up = top + h > window.innerHeight - 8 && r.top - 6 - h > 8;
+      if (up) top = r.top - 6 - h;
+      node.style.left = left + "px";
+      node.style.top = top + "px";
+      node.style.setProperty("--pop-ox", (up ? "bottom " : "top ") + (right ? "right" : "left"));
+    }
+    position();
+    const items = () => Array.from(node.querySelectorAll('[role^="menuitem"]'));
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePop(true); return; }
+      if (role !== "menu") return;
+      const list = items();
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement);
+      let next = null;
+      if (ev.key === "ArrowDown") next = list[(i + 1) % list.length];
+      else if (ev.key === "ArrowUp") next = list[(i - 1 + list.length) % list.length];
+      else if (ev.key === "Home") next = list[0];
+      else if (ev.key === "End") next = list[list.length - 1];
+      if (next) { ev.preventDefault(); next.focus(); }
+    };
+    const onDown = (ev) => { if (!node.contains(ev.target) && !anchor.contains(ev.target)) closePop(false); };
+    const onAway = (ev) => { if (ev && ev.type === "scroll" && node.contains(ev.target)) return; closePop(false); };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("resize", onAway);
+    window.addEventListener("scroll", onAway, true);
+    openPop = { anchor, node, opts: o, onKey, onDown, onAway };
+    anchor.setAttribute("aria-expanded", "true");
+    const first = role === "menu" ? (items().find((b) => b.getAttribute("aria-checked") === "true") || items()[0]) : null;
+    (first || node).focus({ preventScroll: true });
+    return api;
+  }
+
   // ---------------------------------------------------------------------------------------- widgets
 
   /** Radio-style button group (arrow keys move and select). opts: {label, options: [{value, label, icon, title}],
@@ -784,6 +902,7 @@ const JobsApp = (function () {
       set(next[0], true);
     });
     paint();
+    slide(root);
     return { el: root, get: () => current, set: (v) => set(v, false) };
   }
 
@@ -791,7 +910,7 @@ const JobsApp = (function () {
   function densitySwitch() {
     const seg = segmented({
       label: "Row density", value: window.JobsTheme.getDensity(),
-      options: [{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }],
+      options: [{ value: "comfortable", label: "Comfortable", icon: "rows", title: "Comfortable" }, { value: "compact", label: "Compact", icon: "rows-dense", title: "Compact" }],
       onChange: (v) => window.JobsTheme.setDensity(v),
     });
     window.JobsTheme.onChange((s) => seg.set(s.density));
@@ -839,6 +958,7 @@ const JobsApp = (function () {
       select(next, true);
     });
     paint();
+    slide(root);
     return {
       el: root,
       get: () => current,
@@ -969,9 +1089,108 @@ const JobsApp = (function () {
     if (badge) {
       badge.hidden = n <= 0;
       const num = document.getElementById("nav-new-n");
-      if (num) num.textContent = n > 99 ? "99+" : String(n);
+      if (num && n > 0 && roll(num, n > 99 ? "99+" : String(n))) {
+        badge.classList.remove("is-pop");
+        void badge.offsetWidth;
+        badge.classList.add("is-pop");
+      }
     }
+    paintRing();
     applyTitle();
+  }
+
+  /** Puts `text` in `node`; when it changed and the page is visible the new digits slide in from below (M13).
+   *  Returns true when it changed after the first paint. */
+  function roll(node, text) {
+    const first = !node.dataset.rolled;
+    node.dataset.rolled = "1";
+    if (node.textContent === text) return false;
+    node.textContent = text;
+    if (first || reducedMotion() || document.hidden || !node.animate) return false;
+    node.animate([{ transform: "translateY(8px)", opacity: 0 }, { transform: "none", opacity: 1 }],
+      { duration: 150, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+    return true;
+  }
+
+  const RING_LEN = 34.56;
+  /** The 14 px ring in the status pill: time left until the next check, or first-look progress. */
+  function paintRing() {
+    const bar = document.getElementById("status-ring-bar");
+    if (!bar) return;
+    const d = state.data;
+    let frac = 0;
+    if (state.reachable && d) {
+      if (firstLookOpen(d)) frac = clamp(d.first_look.done / d.first_look.total, 0, 1);
+      else if (!d.running && d.next_run_at) {
+        const total = (d.interval_minutes || 15) * 60000;
+        frac = clamp((parseTime(d.next_run_at) - Date.now()) / total, 0, 1);
+      }
+    }
+    bar.style.strokeDashoffset = String(RING_LEN * (1 - frac));
+  }
+
+  const secondSubs = new Set();
+  function onSecond(cb) {
+    secondSubs.add(cb);
+    return () => secondSubs.delete(cb);
+  }
+  function mmss(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  /** The panel under the status pill: when the next check comes, how the last one went, first-look progress,
+   *  and the reasons behind an "attention" verdict. */
+  function wireStatusPill() {
+    const pill = document.getElementById("status-pill");
+    if (!pill) return;
+    let unsub = null;
+    function build() {
+      const root = el("div", { class: "pop-rows" });
+      const nextVal = el("span", { class: "mono" });
+      const lastVal = el("span");
+      const flBar = el("div");
+      const reasons = el("div", { class: "stack stack--tight" });
+      const flRow = el("div", { class: "pop-row" }, el("span", { text: "First look" }), el("span", { class: "mono" }));
+      const paint = () => {
+        const d = state.data;
+        if (!state.reachable || !d) {
+          root.replaceChildren(el("span", { text: describePill(state).text }));
+          return;
+        }
+        const fin = parseTime(d.last_finished_at);
+        if (d.running) nextVal.textContent = "Checking now";
+        else if (!d.next_run_at) nextVal.textContent = DASH;
+        else {
+          const left = parseTime(d.next_run_at) - Date.now();
+          nextVal.textContent = left > 0 ? mmss(left) : "due now";
+        }
+        lastVal.textContent = fin ? ago(fin) + (d.last_duration_s != null ? " · took " + fmtDuration(d.last_duration_s) : "") : "none finished yet";
+        const open = firstLookOpen(d);
+        flRow.hidden = !open;
+        flBar.hidden = !open;
+        if (open) {
+          flRow.lastChild.textContent = fmtNumber(d.first_look.done) + " of " + fmtNumber(d.first_look.total);
+          flBar.replaceChildren(progress({ value: d.first_look.done, max: d.first_look.total, label: "First look" }));
+        }
+        const rs = d.level === "attention" ? (d.reasons || []).map((r) => r.text).filter(Boolean).slice(0, 4) : [];
+        reasons.replaceChildren(...rs.map((t) => el("span", { class: "status status--caution", text: t })));
+        reasons.hidden = rs.length === 0;
+      };
+      root.append(
+        el("div", { class: "pop-row" }, el("span", { text: "Next check in" }), nextVal),
+        el("div", { class: "pop-row" }, el("span", { text: "Last check" }), lastVal),
+        flRow, flBar, reasons,
+        el("div", { class: "pop-sep" }),
+        el("a", { class: "btn btn--sm", href: "/health.html" }, el("span", { text: "Open Health" }), icon("arrow-right")));
+      paint();
+      unsub = onSecond(paint);
+      return root;
+    }
+    pill.addEventListener("click", () => {
+      popover(pill, build, { role: "dialog", label: "Check status", class: "pop--pad status-pop",
+        onClose: () => { if (unsub) unsub(); unsub = null; } });
+    });
   }
 
   function snapshot() {
@@ -1124,27 +1343,26 @@ const JobsApp = (function () {
     });
   }
 
-  function wireThemeSwitch() {
-    const group = document.getElementById("theme-switch");
-    if (!group || !window.JobsTheme) return;
-    const buttons = Array.from(group.querySelectorAll("[data-theme-value]"));
+  const THEME_ICON = { system: "monitor", light: "sun", dark: "moon" };
+  /** One icon button in the app bar that opens a menu: System, Light, Dark. */
+  function wireThemeMenu() {
+    const btn = document.getElementById("theme-btn");
+    if (!btn || !window.JobsTheme) return;
     const paint = () => {
-      const cur = window.JobsTheme.getTheme();
-      for (const b of buttons) {
-        const on = b.dataset.themeValue === cur;
-        b.setAttribute("aria-checked", on ? "true" : "false");
-        b.tabIndex = on ? 0 : -1;
-      }
+      const use = btn.querySelector("use");
+      if (use) use.setAttribute("href", ICON_URL + "#i-" + THEME_ICON[window.JobsTheme.getTheme()]);
     };
-    for (const b of buttons) b.addEventListener("click", () => window.JobsTheme.setTheme(b.dataset.themeValue));
-    group.addEventListener("keydown", (ev) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
-      if (!step) return;
-      ev.preventDefault();
-      const i = buttons.findIndex((b) => b.dataset.themeValue === window.JobsTheme.getTheme());
-      const next = buttons[(i + step + buttons.length) % buttons.length];
-      next.focus();
-      window.JobsTheme.setTheme(next.dataset.themeValue);
+    btn.addEventListener("click", () => {
+      popover(btn, (api) => {
+        const menu = el("div", { class: "menu" });
+        for (const [v, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
+          menu.append(el("button", {
+            type: "button", class: "menu__item", role: "menuitemradio", "aria-checked": window.JobsTheme.getTheme() === v ? "true" : "false",
+            onclick: () => { window.JobsTheme.setTheme(v); api.close(); },
+          }, icon(THEME_ICON[v]), el("span", { text: label }), icon("check")));
+        }
+        return menu;
+      }, { role: "menu", label: "Theme" });
     });
     window.JobsTheme.onChange(paint);
     paint();
@@ -1154,8 +1372,8 @@ const JobsApp = (function () {
     const page = document.body.dataset.page;
     highlightNav(page === "job" ? "feed" : page);
     baseTitle = document.title || "Jobs";
-    wireThemeSwitch();
-    wireSpotlight();
+    wireThemeMenu();
+    wireStatusPill();
     renderHeader();
     pollStatus();
     setInterval(() => {
@@ -1163,6 +1381,11 @@ const JobsApp = (function () {
       tickCount += 1;
       if (tickCount % 2 === 0) for (const cb of Array.from(minuteSubs)) { try { cb(); } catch (e) { console.error(e); } }
     }, 30000);
+    setInterval(() => {
+      if (document.hidden) return;
+      paintRing();
+      for (const cb of Array.from(secondSubs)) { try { cb(); } catch (e) { console.error(e); } }
+    }, 1000);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && Date.now() - state.fetchedAt > 10000) pollStatus();
     });
@@ -1184,7 +1407,7 @@ const JobsApp = (function () {
     sourceName, experienceText, dash,
     // components
     chip, chips, removableChip, monogram, progress, splitBar, skeletonRows, skeletonTableRows, skeletonTiles, skeletonBlock,
-    segmented, densitySwitch, tabList, toast, saveBar, warnOnLeave, copyText, debounce, debouncedSaver,
+    segmented, densitySwitch, tabList, popover, slide, roll, reducedMotion, toast, saveBar, warnOnLeave, copyText, debounce, debouncedSaver,
     // run and health helpers
     runNotes, runTone, verdictInfo,
     // status, title, visit

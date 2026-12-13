@@ -2,7 +2,7 @@
 // Loaded in <head> as a plain external script (no defer) so the theme and density are on <html> BEFORE first paint.
 // CSP allows 'self' scripts only, which is why this is a file and not an inline snippet.
 //
-//   window.JobsTheme.getTheme()            -> "dark" (default) | "light" | "system"   (what the owner chose)
+//   window.JobsTheme.getTheme()            -> "system" (default) | "light" | "dark"   (what the owner chose)
 //   window.JobsTheme.setTheme(v)           -> saves to localStorage, sets/removes <html data-theme>
 //   window.JobsTheme.resolvedTheme()       -> "light" | "dark"              (what is actually shown)
 //   window.JobsTheme.getDensity()          -> "comfortable" | "compact"
@@ -23,7 +23,7 @@
       else window.localStorage.removeItem(key);
     } catch (e) { /* storage blocked: the choice just lasts for this page */ }
   }
-  const normTheme = (v) => (v === "light" || v === "system" ? v : "dark");   // dark is the default look
+  const normTheme = (v) => (v === "light" || v === "dark" ? v : "system");   // the default follows the operating system
   const normDensity = (v) => (v === "compact" ? "compact" : "comfortable");
 
   let theme = normTheme(read(KEY_THEME));
@@ -45,10 +45,21 @@
   window.JobsTheme = {
     getTheme: () => theme,
     setTheme(value) {
-      theme = normTheme(value);
-      write(KEY_THEME, theme === "dark" ? "" : theme);
-      apply();
-      emit();
+      const next = normTheme(value);
+      const change = () => {
+        theme = next;
+        write(KEY_THEME, theme === "system" ? "" : theme);
+        apply();
+        emit();
+      };
+      const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (calm) change();
+      else if (document.startViewTransition) document.startViewTransition(change);       // whole page crossfades
+      else {
+        root.classList.add("theme-switching");
+        change();
+        setTimeout(() => root.classList.remove("theme-switching"), 250);
+      }
     },
     resolvedTheme() {
       if (theme !== "system") return theme;
