@@ -1,5 +1,5 @@
 "use strict";
-// Health page (docs/UI_PLAN.md section 9). Needs common.js (el, clear, api, JobsApp) and health.html.
+// Health page (UI/UX plan, Part 11). Needs common.js (el, clear, api, JobsApp) and health.html.
 //
 // One loader (load) fetches /api/health for the selected companies tab, search text and sort, and keeps as many
 // company rows as the owner has asked for ("Show 100 more"). It runs on page start, every 30 s, when the tab
@@ -32,8 +32,8 @@
     { key: "name", label: "Company", first: "asc" },
     { key: "status", label: "Status", first: "asc" },
     { key: "reason", label: "Reason", first: "asc" },
-    { key: "source", label: "Source", first: "asc" },
-    { key: "last_ok", label: "Last ok", first: "desc" },
+    { key: "source", label: "System", first: "asc" },
+    { key: "last_ok", label: "Last OK", first: "desc" },
     { key: "jobs", label: "Jobs", first: "desc", num: true },
     { key: "matches", label: "Matches", first: "desc", num: true },
   ];
@@ -54,6 +54,7 @@
     loadedAt: null,
     error: null,
     runsExpanded: false,
+    entered: { tiles: false, bars: false },   // the first paint counts up and grows once; refreshes never replay it
     retesting: new Set(),
     starting: false,
   };
@@ -94,6 +95,22 @@
     if (rendered[name] === k) return;
     rendered[name] = k;
     keepFocus(fn);
+  }
+
+  /** Counts a number up from 0 once (first load only). Skipped for reduced motion. */
+  function countUp(node, to, fmt) {
+    if (A.reducedMotion() || !(to > 0)) { node.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    const dur = 480;
+    const step = (now) => {
+      const p = Math.min((now - t0) / dur, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      node.textContent = fmt(Math.round(to * eased));
+      if (p < 1 && node.isConnected) requestAnimationFrame(step);
+      else node.textContent = fmt(to);
+    };
+    node.textContent = fmt(0);
+    requestAnimationFrame(step);
   }
 
   function section(host, ...nodes) {
@@ -211,6 +228,8 @@
     return parts.join(" ");
   }
 
+  const LEVEL_TONE = { ok: "good", attention: "caution", down: "problem", first_look: "accent" };
+
   function renderVerdict() {
     const st = S.data && S.data.status;
     if (S.error) {
@@ -220,13 +239,9 @@
       if (S.loadedAt) lines.push("Showing what was loaded at " + A.clock(S.loadedAt) + ".");
       paint("verdict", ["err", headline, lines, S.loadedAt && S.loadedAt.getTime()], () => {
         const retry = el("button", { type: "button", class: "btn btn--sm", "data-focus-key": "retry",
-          onclick: () => load({ skeleton: !S.data }) }, A.icon("refresh"), "Try again");
-        section(R.verdict, el("div", { class: "verdict verdict--down", role: "alert" },
-          A.icon("x-circle", { size: 28, class: "verdict__icon" }),
-          el("div", { class: "stack stack--tight grow" },
-            el("h2", { class: "verdict__headline", text: headline }),
-            el("p", { class: "t-body muted", text: lines.join(" ") }),
-            el("div", {}, retry))));
+          onclick: () => load({ skeleton: !S.data }) }, "Try again");
+        section(R.verdict, el("div", { class: "banner banner--problem", role: "alert" },
+          A.icon("alert"), el("div", { class: "grow" }, el("strong", { text: headline + ". " }), lines.join(" ")), retry));
       });
       return;
     }
@@ -237,14 +252,12 @@
     const sentence = runSentence(st);
     const reasons = (st.reasons || []).map((r) => r.text);
     paint("verdict", [level, headline, sentence, reasons, !!st.running], () => {
-      section(R.verdict, el("div", { class: "verdict verdict--" + level },
-        A.icon(info.icon, { size: 28, class: "verdict__icon" }),
-        el("div", { class: "stack stack--tight grow" },
-          el("div", { class: "cluster" },
-            el("h2", { class: "verdict__headline", text: headline }),
-            st.running ? A.chip("live", "Checking now") : null),
-          el("p", { class: "t-body muted", text: sentence }),
-          reasons.length ? el("ul", { class: "h-reasons" }, ...reasons.map((t) => el("li", { text: t }))) : null)));
+      section(R.verdict, el("div", { class: "card h-status" },
+        el("div", { class: "h-status__row" },
+          el("span", { class: "chip chip--" + LEVEL_TONE[level] + " h-status__chip", text: headline }),
+          st.running ? el("span", { class: "status status--accent", text: "Checking now" }) : null,
+          el("span", { class: "h-status__sentence", text: sentence })),
+        reasons.length ? el("ul", { class: "h-reasons" }, ...reasons.map((t) => el("li", {}, A.icon("alert", { size: 14 }), el("span", { text: t })))) : null));
     });
   }
 
@@ -253,8 +266,12 @@
   function paintRunButton() {
     const running = !!(S.data && S.data.status && S.data.status.running);
     const off = S.starting || running;
-    const label = S.starting ? "Starting…" : running ? "A check is running" : "Run a check now";
-    if (R.runBtn.textContent !== label) R.runBtn.textContent = label;
+    const label = S.starting ? "Starting…" : running ? "Checking…" : "Run check now";
+    const key = label + "|" + off;
+    if (R.runBtn.dataset.key !== key) {
+      R.runBtn.dataset.key = key;
+      R.runBtn.replaceChildren(...(off ? [el("span", { class: "spinner", "aria-hidden": "true" })] : [A.icon("refresh")]), label);
+    }
     R.runBtn.setAttribute("aria-disabled", off ? "true" : "false");
     if (S.starting) R.runBtn.setAttribute("aria-busy", "true"); else R.runBtn.removeAttribute("aria-busy");
   }
@@ -284,11 +301,15 @@
 
   // ---------------------------------------------------------------------------------------- tiles
 
-  function tile(label, value, ...rest) {
-    return el("div", { class: "tile" },
-      el("div", { class: "tile__label", text: label }),
-      el("div", { class: "tile__value", text: value }),
-      ...rest);
+  /** A KPI number; the "of N" part is lighter. `first` counts up the first time the page is drawn. */
+  function kpi(main, rest, first) {
+    const v = el("div", { class: "tile__value" });
+    const n = el("span", { class: "tile__num" });
+    v.append(n);
+    if (rest) v.append(el("span", { class: "tile__of", text: " " + rest }));
+    const to = typeof main === "number" ? main : null;
+    if (to !== null && first) countUp(n, to, A.fmtNumber); else n.textContent = to !== null ? A.fmtNumber(to) : String(main);
+    return v;
   }
   const sub = (text, cls) => el("div", { class: ["tile__sub", cls], text });
 
@@ -302,6 +323,8 @@
       st.last_duration_s, st.last_deadline_hit, st.interval_minutes, sum.matches, d.matches_today, d.ai_enabled, d.ai_queue, d.title_queue,
       chain.map((r) => r.state || (r.healthy === false ? "unhealthy" : "healthy")), counts.problems, minuteBucket()];
     paint("tiles", key, () => {
+      const first = !S.entered.tiles;
+      S.entered.tiles = true;
       const tiles = [];
       // Companies
       const by = sum.by_status || {};
@@ -313,11 +336,11 @@
       if (blocked) notes.push(A.fmtNumber(blocked) + " blocked");
       if (review) notes.push(A.fmtNumber(review) + " need review");
       const seeProblems = counts.problems > 0
-        ? el("button", { type: "button", class: "link-btn", "data-focus-key": "see-problems", onclick: () => goToProblems(), text: "See problems" })
+        ? el("button", { type: "button", class: "link-btn", "data-focus-key": "see-problems", onclick: () => goToProblems(), text: "See problems ›" })
         : null;
       tiles.push(el("div", { class: "tile" },
         el("div", { class: "tile__label", text: "Companies" }),
-        el("div", { class: "tile__value", text: enabled ? A.fmtNumber(working) + " of " + A.fmtNumber(enabled) : "0" }),
+        enabled ? kpi(working, "of " + A.fmtNumber(enabled), first) : kpi(0, "", false),
         sub(enabled ? "working" : "None switched on"),
         A.splitBar([
           { value: working, tone: "good", label: "working" }, { value: review, tone: "caution", label: "need review" },
@@ -331,7 +354,7 @@
       if (fl.total > 0 && fl.done < fl.total) {
         tiles.push(el("div", { class: "tile" },
           el("div", { class: "tile__label", text: "First look" }),
-          el("div", { class: "tile__value", text: A.fmtNumber(fl.done) + " of " + A.fmtNumber(fl.total) }),
+          kpi(fl.done, "of " + A.fmtNumber(fl.total), first),
           sub("done"),
           A.progress({ value: fl.done, max: fl.total, label: "First look progress" }),
           sub(A.fmtNumber(fl.total - fl.done) + " to go")));
@@ -367,9 +390,9 @@
       // In your feed
       tiles.push(el("div", { class: "tile" },
         el("div", { class: "tile__label", text: "In your feed" }),
-        el("div", { class: "tile__value", text: A.plural(num(sum.matches), "job") }),
+        kpi(num(sum.matches), num(sum.matches) === 1 ? "job" : "jobs", first),
         sub(A.fmtNumber(num(d.matches_today)) + " new today"),
-        el("div", { class: "tile__sub" }, el("a", { href: "/", text: "Open the feed" }))));
+        el("div", { class: "tile__sub" }, el("a", { href: "/", text: "Open the feed ›" }))));
 
       // AI reading
       if (!d.ai_enabled) {
@@ -420,7 +443,9 @@
     const runs = (sum.runs_last_day || []).slice();                // oldest first
     const key = [runs, S.runsExpanded, st.interval_minutes, minuteBucket()];
     paint("checks", key, () => {
-      R.checksMeta.textContent = runs.length ? A.plural(runs.length, "check") + " in the last 24 hours" : "";
+      R.checksMeta.textContent = runs.length ? A.plural(runs.length, "check") : "";
+      clear(R.checksLegend);
+      if (runs.length) R.checksLegend.append(...legendItems(runs.some((r) => A.runTone(r) === "running")));
       if (!runs.length) {
         section(R.checks, el("div", { class: "card" }, el("p", { class: "muted", text: "No checks have started in the last 24 hours." })));
         return;
@@ -442,7 +467,7 @@
     for (const r of runs) {
       const tone = A.runTone(r);
       counts[tone] += 1;
-      const bar = el("span", { class: ["strip__bar", "strip__bar--" + tone], title: runSummary(r), "aria-hidden": "true" });
+      const bar = el("span", { class: ["strip__bar", "strip__bar--" + tone], "data-tip": runSummary(r), "data-tip-pos": "up", "aria-hidden": "true" });
       bar.style.height = Math.max(minutesOf(r) / top * 100, 2) + "%";
       plot.append(bar);
     }
@@ -456,14 +481,26 @@
     const yAxis = el("div", { class: "strip__y", "aria-hidden": "true" }, el("span", { text: top + " min" }), el("span", { text: "0" }));
     const xAxis = el("div", { class: "strip__x", "aria-hidden": "true" },
       el("span", { text: at(runs[0].started_at) }), el("span", { text: "now" }));
-    const legend = el("div", { class: "cluster h-legend" },
-      el("span", { class: "h-legend__item" }, el("span", { class: "dot dot--good" }), "Normal"),
-      el("span", { class: "h-legend__item" }, el("span", { class: "dot dot--caution" }), "Hit the time limit"),
-      el("span", { class: "h-legend__item", title: "The check itself failed, or more than 2% of the companies it read did" }, el("span", { class: "dot dot--problem" }), "Many errors"),
-      el("span", { class: "h-legend__item" }, el("span", { class: "h-hollow" }), "Running"));
-    return el("div", { class: "card stack stack--tight" },
-      el("div", { class: "strip" }, yAxis, plot, el("span"), xAxis),
-      legend);
+    const card = el("div", { class: "card stack stack--tight" }, el("div", { class: "strip" }, yAxis, plot, el("span"), xAxis));
+    if (!S.entered.bars) {
+      S.entered.bars = true;
+      if (!A.reducedMotion()) {
+        const bars = Array.from(plot.querySelectorAll(".strip__bar"));
+        const gap = Math.min(8, 400 / Math.max(bars.length, 1));
+        requestAnimationFrame(() => bars.forEach((b, i) => {
+          if (b.animate) b.animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }], { duration: 320, delay: i * gap, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "backwards" });
+        }));
+      }
+    }
+    return card;
+  }
+
+  function legendItems(running) {
+    const item = (cls, text, title) => el("span", { class: "h-legend__item", title: title || null }, el("span", { class: "dot " + cls }), text);
+    const out = [item("dot--muted h-dot-normal", "Normal"), item("dot--caution", "Hit the time limit"),
+      item("dot--problem", "Had errors", "The check itself failed, or more than 2% of the companies it read did")];
+    if (running) out.push(el("span", { class: "h-legend__item" }, el("span", { class: "h-hollow" }), "Running"));
+    return out;
   }
 
   function runsTable(runs) {
@@ -573,7 +610,7 @@
             el("span", { class: "t-meta", text: "No key is set. To turn it on, open the .env file in the app folder in Notepad, write GROQ_API_KEY= followed by your key, save, then run stop.bat and start.bat. (If a key is set and this still says off, config\\ai_chain.yaml could not be read; the log says why.)" }))));
         return;
       }
-      R.aiMeta.textContent = A.plural(num(d.ai_queue), "job") + " waiting";
+      R.aiMeta.textContent = "tried in this order · " + A.plural(num(d.ai_queue), "job") + " waiting";
       if (!chain.length) {
         section(R.ai, el("div", { class: "card" }, el("p", { class: "muted", text: "No AI models are listed in config\\ai_chain.yaml." })));
         return;
@@ -595,7 +632,7 @@
           el("td", { class: "num" }, btn));
       });
       section(R.ai, el("div", { class: "table-wrap" },
-        el("table", { class: "table" },
+        el("table", { class: "table h-aitable" },
           el("caption", { class: "sr-only", text: "AI models, tried in this order" }),
           el("thead", {}, el("tr", {},
             el("th", { scope: "col", text: "Model" }), el("th", { scope: "col", text: "State" }),
@@ -670,7 +707,7 @@
         notes.push(el("div", { class: "banner banner--caution" }, A.icon("alert"),
           el("div", { class: "stack stack--tight" },
             el("span", { text: "The last load of the company file had " + A.plural(reg.row_problems, "row with a problem", "rows with problems") + ". Those rows were skipped." }),
-            errs.length ? el("details", {}, el("summary", { text: "Show the first " + errs.length }), el("ul", { class: "h-errs" }, ...errs)) : null)));
+            errs.length ? el("details", { class: "h-details" }, el("summary", { text: "Show the first " + errs.length }), el("ul", { class: "h-errs" }, ...errs)) : null)));
       }
       clear(R.note);
       R.note.append(...notes);
@@ -742,7 +779,7 @@
     const $ = (id) => document.getElementById(id);
     Object.assign(R, {
       runBtn: $("h-run-btn"), runMsg: $("h-run-msg"), verdict: $("h-verdict"), sections: $("h-sections"),
-      tiles: $("h-tiles"), checks: $("h-checks"), checksMeta: $("h-checks-meta"), sources: $("h-sources"),
+      tiles: $("h-tiles"), checks: $("h-checks"), checksMeta: $("h-checks-meta"), checksLegend: $("h-checks-legend"), sources: $("h-sources"),
       sourcesMeta: $("h-sources-meta"), ai: $("h-ai"), aiMeta: $("h-ai-meta"), companiesHead: $("h-companies-title"),
       q: $("h-q"), tabsHost: $("h-tabs"), panel: $("h-company-panel"), note: $("h-company-note"),
       companyWrap: $("h-company-wrap"), chead: $("h-chead"), cbody: $("h-cbody"), count: $("h-ccount"), more: $("h-more"),
@@ -750,7 +787,7 @@
   }
 
   function showPlaceholders() {
-    R.verdict.append(A.skeletonBlock(72));
+    R.verdict.append(A.skeletonBlock(56));
     R.tiles.append(A.skeletonTiles(5));
     R.checks.append(A.skeletonBlock(220));
     R.sources.append(A.skeletonBlock(120));
