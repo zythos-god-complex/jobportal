@@ -1931,14 +1931,12 @@ for backfilled jobs is therefore not what the page shows.)
   Job (Location, Workplace, Job type, Level, Experience, Posted within), Eligibility, Company (Company, Company list,
   Applicant system), Workflow (Sent status). Narrow windows show it as a drawer.
 - **List**: column heads with a select-all box (`buildHead`), day headings with counts, rows (`makeRow`), and a rule line
-  where the NEW rows end. A row answers three questions: what it is (title links to the Job page, company, place, first
-  company list), can the candidate take it (role, workplace, type, experience, eligibility), has it been handled (sent,
-  seen). Every row has a tick box; the bulk bar (`buildDock`) appears with the first tick. Columns drop by the width of the
-  list card (container queries in `feed.css`).
-- **States** (`describeState`): first look in progress, no matching jobs yet, no new jobs, no jobs match
-  these filters; plus a skeleton while loading and an error panel.
-- **Dock** (`buildDock`, `updateDock`): the bar at the bottom while rows are ticked: the count, "Select all N",
-  Clear (or Done), Export, Send to Zytheq.
+  where the NEW rows end. A row: tick box, company logo (`JobsApp.monogram`), title (links to the Job page) with company and
+  place under it, then Type, Experience, Workplace as an icon (monitor = remote, building = on-site, a hybrid mark), Visa as an
+  ID-card icon (green sponsors, red does not, grey not stated; a small flag for US persons only or clearance), Sent to, Seen.
+  The row is tinted by its role (`data-role`), and the block of NEW rows sits inside one outline (`is-new-first` / `is-new-last`).
+  Every row has a tick box; the bulk bar (`buildDock`) appears with the first tick. Columns drop by the width of the list card
+  (container queries in `feed.css`).
 
 **Keys** (`onKeydown`; ignored while a `<dialog>` is open or while typing): `/` search, `n` new only,
 `j` / `k` or arrows move the highlight, `Enter` opens the posting, `d` opens the Job page, `x` ticks the
