@@ -95,4 +95,5 @@ def build_deps(runtime: AppRuntime, scheduler: Scheduler, loop: asyncio.Abstract
         zytheq_status=zytheq_status,
         zytheq_candidates=zytheq_candidates if zytheq is not None else None,
         zytheq_wake=zytheq_wake if zytheq is not None else None,
+        logos_dir=cfg.db_path.parent / "logos",      # pictures already fetched stay visible when fetching is off
     )

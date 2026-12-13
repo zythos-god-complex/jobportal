@@ -556,6 +556,8 @@
     window.location.href = "/job.html?id=" + encodeURIComponent(r.id);
   }
 
+  const WORKPLACE_ICON = { remote: "monitor", hybrid: "hybrid", onsite: "building" };
+
   function makeRow(r) {
     const key = r.group_key;
     const isN = isNew(r);
@@ -565,52 +567,32 @@
     const roleLabel = r.role ? J.roleName(r.role) : "";
     const entries = Z ? Z.entriesFor(r) : [];
 
-    // line 1: NEW dot, title (leads to the detail page), AI still reading
+    // logo, then the title (leads to the detail page) with company and place under it
+    const logo = J.monogram(r.company_name, { companyId: r.company_id });
     const title = el("a", {
       class: "job-title", href: "/job.html?id=" + encodeURIComponent(r.id), title: r.title, dataset: { act: "title" },
       onclick: (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.button === 0) { title.style.viewTransitionName = "job-title"; persistView(); } },
-    }, isN ? el("span", { class: "sr-only", text: "New: " }) : null, r.title);
-    const line1 = el("div", { class: "job-row__line1" }, isN ? el("span", { class: "new-dot", "aria-hidden": "true" }) : null, title);
+    }, isN ? el("span", { class: "sr-only", text: "New: " }) : null, roleLabel ? el("span", { class: "sr-only", text: roleLabel + ": " }) : null, r.title);
+    const line1 = el("div", { class: "job-row__line1" }, title);
     if (r.ai_state === "pending") {
       line1.append(el("span", { class: "ai-wait", "data-tip": "AI is still reading this posting" },
         el("span", { class: "spinner spinner--ai", "aria-hidden": "true" }), el("span", { class: "sr-only", text: "AI is still reading this posting" })));
+    }
+    if ((r.labels || []).includes("role unsure")) {
+      line1.append(el("span", { class: "role-unsure", "data-tip": "The AI sorted this title and could not be sure from the title alone." }, "?"));
     }
     if (entries.length) {
       line1.append(el("span", { class: ["sent-dot", "dot", "dot--" + sentTone(entries)], title: "Sent to Zytheq" },
         el("span", { class: "sr-only", text: "Sent to Zytheq" })));
     }
-
-    // line 2: company, place, first company list
-    const line2 = el("div", { class: "job-row__line2" });
-    if (r.role) {
-      line2.append(el("span", { class: "role-inline", dataset: { role: r.role } }, el("span", { class: "role-dot", "aria-hidden": "true" }),
-        el("span", { text: ROLE_SHORT[r.role] || roleLabel })), sep());
-    }
-    line2.append(el("span", { class: "job-company", text: r.company_name, title: r.company_name }));
+    const line2 = el("div", { class: "job-row__line2" }, el("span", { class: "job-company", text: r.company_name, title: r.company_name }));
     const where = locationLine(r, locs, expanded, locsId);
     if (where.length) line2.append(sep(), ...where);
-    const groups = r.company_groups || [];
-    if (groups.length) {
-      line2.append(sep(), el("span", { class: "job-list-name", text: J.groupName(groups[0]), title: groups.map(J.groupName).join(", ") }));
-      if (groups.length > 1) line2.append(el("span", { class: "loc-more", title: groups.map(J.groupName).join(", "), text: "+" + (groups.length - 1) }));
-    }
+    const text = el("div", { class: "c-job__text" }, line1, line2);
 
-    // fact columns
-    const wpName = r.workplace ? J.workplaceName(r.workplace) : "";
+    // fact columns: type and experience as words, workplace and visa as icons
     const typeName = r.employment_type ? J.employmentName(r.employment_type) : "";
     const expText = J.experienceText(r.min_years, r.max_years);
-    const role = el("div", { class: "c-role", dataset: r.role ? { role: r.role } : {},
-      title: r.role ? roleLabel + (r.role_keyword ? (r.role_keyword.startsWith("ai: ") ? " · sorted by the AI" : ' · matched "' + r.role_keyword + '"') : "") : "" });
-    if (r.role) {
-      role.append(el("span", { class: "role-dot", "aria-hidden": "true" }), el("span", { class: "truncate", text: ROLE_SHORT[r.role] || roleLabel }));
-      if ((r.labels || []).includes("role unsure")) {
-        role.append(el("span", { class: "role-unsure", title: "The AI sorted this title and could not be sure from the title alone.", text: "?" }));
-      }
-    } else role.append(noneCell("Role not stated"));
-    const wp = el("div", { class: "c-wp" });
-    if (wpName) wp.append(el("span", { class: "sr-only", text: "Workplace: " }), wpName);
-    else wp.append(noneCell("Workplace not stated"));
-    if (typeName) wp.append(el("span", { class: "type-inline", text: " · " + typeName }));
     const type = el("div", { class: "c-type" });
     if (typeName) type.append(el("span", { class: "sr-only", text: "Job type: " }), typeName);
     else type.append(noneCell("Job type not stated"));
@@ -618,16 +600,24 @@
     if (expText) exp.append(el("span", { class: "sr-only", text: "Experience: " }), expText);
     else exp.append(noneCell("Experience not stated"));
 
-    let items = eligibilityItems(r);
-    if (isCompact()) items = items.slice().sort((a, b) => ({ problem: 0, caution: 1, good: 2 }[a.tone] - { problem: 0, caution: 1, good: 2 }[b.tone]));
-    const elig = el("div", { class: "c-elig" });
-    if (items.length) {
-      for (const it of items.slice(0, 2)) elig.append(el("span", { class: "status status--" + it.tone }, el("span", { text: it.text })));
-      if (isCompact() && items.length > 1) elig.append(el("span", { class: "elig-more", title: items.map((i) => i.text).join(", "), text: "+" + (items.length - 1) }));
-      else if (items.length > 2) elig.append(el("span", { class: "elig-more", title: items.map((i) => i.text).join(", "), text: "+" + (items.length - 2) }));
-    } else elig.append(noneCell("Eligibility not stated"));
+    const wpName = r.workplace ? J.workplaceName(r.workplace) : "";
+    const wp = el("div", { class: "c-wp" });
+    if (r.workplace && WORKPLACE_ICON[r.workplace]) {
+      wp.setAttribute("data-tip", wpName);
+      wp.append(icon(WORKPLACE_ICON[r.workplace], { size: 18 }), el("span", { class: "sr-only", text: "Workplace: " + wpName }));
+    } else wp.append(noneCell("Workplace not stated"));
 
-    const facts = el("div", { class: "c-facts" }, role, wp, type, exp, elig);
+    const visaTone = r.sponsorship === "offered" ? "good" : (r.sponsorship === "not_offered" ? "problem" : "muted");
+    const visaWord = r.sponsorship === "offered" ? "Sponsors visas" : (r.sponsorship === "not_offered" ? "No sponsorship" : "Sponsorship not stated");
+    const flags = [];
+    if (r.us_person_hidden) flags.push("US persons only");
+    if ((r.labels || []).includes("clearance preferred")) flags.push("Clearance preferred");
+    const visa = el("div", { class: "c-visa", "data-tip": visaWord + (flags.length ? " · " + flags.join(" · ") : "") },
+      el("span", { class: "visa-ico visa-ico--" + visaTone }, icon("id-card", { size: 18 })),
+      flags.length ? el("span", { class: "visa-flag" }, icon("flag", { size: 12 })) : null,
+      el("span", { class: "sr-only", text: "Visa: " + visaWord + (flags.length ? ". " + flags.join(". ") : "") }));
+
+    const facts = el("div", { class: "c-facts" }, type, exp, wp, visa);
 
     let sent = null;
     if (zyOn()) {
@@ -637,11 +627,11 @@
     }
 
     const seenAt = J.parseTime(r.first_seen_at);
-    const ageMin = seenAt ? (Date.now() - seenAt) / 60000 : Infinity;
-    const seen = el("time", { class: ["c-seen", ageMin < 60 && "is-hot"], datetime: r.first_seen_at, title: gutterTitle(r) },
+    const seen = el("time", { class: "c-seen", datetime: r.first_seen_at, title: gutterTitle(r) },
       el("span", { class: "sr-only", text: "First seen " }),
       r.is_delayed_source ? el("span", { "data-tip": "This source lists jobs late; the posting may be older than it looks here." }, icon("clock", { size: 12 })) : null,
       el("span", { text: J.gutterTime(r.first_seen_at) }));
+    void seenAt;
 
     const go = J.extLink(r.url, "", { class: "btn btn--quiet btn--icon btn--sm job-row__go", children: [icon("arrow-up-right")] });
     go.setAttribute("aria-label", "Open posting: " + r.title);
@@ -659,8 +649,8 @@
 
     const row = el("div", {
       class: ["job-row", isN && "is-new", feed.fresh.has(key) && "is-arriving", sel.has(key) && "is-picked"],
-      tabindex: "-1", dataset: { key },
-    }, el("div", { class: "c-check" }, pick), el("div", { class: "c-job" }, line1, line2), facts, sent, seen, el("div", { class: "c-act" }, go));
+      tabindex: "-1", dataset: r.role ? { key, role: r.role } : { key },
+    }, el("div", { class: "c-check" }, pick), el("div", { class: "c-job" }, logo, text), facts, sent, seen, el("div", { class: "c-act" }, go));
     row._pick = box;
     if (expanded) {
       const ul = el("ul", { class: "job-row__locs", id: locsId });
@@ -695,11 +685,19 @@
         items.push({ key: "d:" + dk, sig: text + "|" + cnt, make: () => makeDay(text, cnt) });
       }
       const n = isNew(r);
+      const prevNew = i > 0 && isNew(shownRows[i - 1]);
+      const nextNew = i + 1 < shownRows.length && isNew(shownRows[i + 1]);
+      const edge = n ? (prevNew ? "" : "f") + (nextNew ? "" : "l") : "";      // first / last row of the outlined block of new jobs
       const expanded = (r.locations || []).length > 1 && feed.expanded.has(r.group_key);
       items.push({
         key: "r:" + r.group_key, row: r,
-        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
-        make: () => makeRow(r),
+        sig: (n ? "n" + edge : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
+        make: () => {
+          const node = makeRow(r);
+          if (edge.includes("f")) node.classList.add("is-new-first");
+          if (edge.includes("l")) node.classList.add("is-new-last");
+          return node;
+        },
       });
       const next = shownRows[i + 1];
       if (n && (next ? !isNew(next) : !moreHidden)) {
@@ -751,9 +749,10 @@
     });
     ui.headSent = el("span", { class: "c-sent", text: "Sent to" });
     ui.head.append(
-      el("span", { class: "c-check" }, ui.headCheck), el("span", { class: "c-job", text: "Job" }), el("span", { class: "c-role", text: "Role" }),
-      el("span", { class: "c-wp", text: "Workplace" }), el("span", { class: "c-type", text: "Type" }), el("span", { class: "c-exp", text: "Experience" }),
-      el("span", { class: "c-elig", text: "Eligibility" }), ui.headSent, el("span", { class: "c-seen", text: "Seen" }), el("span", { class: "c-act" }));
+      el("span", { class: "c-check" }, ui.headCheck), el("span", { class: "c-job", text: "Job" }),
+      el("span", { class: "c-type", text: "Type" }), el("span", { class: "c-exp", text: "Experience" }),
+      el("span", { class: "c-wp", text: "Workplace" }), el("span", { class: "c-visa", text: "Visa" }),
+      ui.headSent, el("span", { class: "c-seen", text: "Seen" }), el("span", { class: "c-act" }));
   }
 
   const FIRST_PAINT_ROWS = 12;
@@ -935,15 +934,16 @@
   /** Ten placeholder rows with the same columns as a real row, so nothing jumps when the jobs arrive. */
   function feedSkeleton(n) {
     const frag = document.createDocumentFragment();
-    const bar = (cls, w) => { const s = el("span", { class: "skeleton skeleton--line" }); s.style.width = w + "%"; return el("div", { class: cls }, s); };
+    const bar = (cls, w) => { const x = el("span", { class: "skeleton skeleton--line" }); x.style.width = w + "%"; return el("div", { class: cls }, x); };
     for (let i = 0; i < n; i += 1) {
       const t = el("span", { class: "skeleton skeleton--title" });
       t.style.width = SKELETON_W[i % SKELETON_W.length] + "%";
       const m = el("span", { class: "skeleton skeleton--line" });
       m.style.width = (28 + (i % 4) * 8) + "%";
+      const logo = el("span", { class: "skeleton skeleton--logo" });
       frag.append(el("div", { class: "job-row job-row--skeleton", "aria-hidden": "true" },
-        el("div", { class: "c-check" }), el("div", { class: "c-job" }, t, m),
-        el("div", { class: "c-facts" }, bar("c-role", 60), bar("c-wp", 56), bar("c-type", 60), bar("c-exp", 50), bar("c-elig", 70)),
+        el("div", { class: "c-check" }), el("div", { class: "c-job" }, logo, el("div", { class: "c-job__text" }, t, m)),
+        el("div", { class: "c-facts" }, bar("c-type", 60), bar("c-exp", 50), bar("c-wp", 40), bar("c-visa", 40)),
         bar("c-seen", 70), el("div", { class: "c-act" })));
     }
     return frag;
@@ -1965,7 +1965,7 @@
     try {
       const st = await J.visit.init();
       feed.visitSince = st.visitSince;
-      await Promise.all([loadFeed(), Z ? Z.init() : null]);     // Z.init never rejects
+      await Promise.all([loadFeed(), Z ? Z.init() : null, J.logos.load()]);     // Z.init and logos.load never reject
       restoreFilters(st.lastFilters);
     } catch (e) {
       showBootError(e);

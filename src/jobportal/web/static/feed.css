@@ -1,7 +1,8 @@
 /* feed.css: the feed page. Tokens and shared components come from style.css.
    No inline styles from HTML or JS attributes (CSP); element.style.x = ... from JS is fine. */
 
-.feed-page { padding-top: var(--sp-5); }
+.feed-page { padding-top: var(--sp-4); max-width: none; padding-left: var(--sp-5); padding-right: var(--sp-5); }
+.feed-page .page-head { min-height: 44px; margin-bottom: var(--sp-2); }
 :root:has(.feed-page) { scroll-padding-top: 150px; }
 .feed-sub-skel { display: inline-block; width: 240px; vertical-align: middle; }
 
@@ -122,26 +123,26 @@
 .feed-list { display: block; }
 
 .job-row, .list-head {
-  --c-wp: 104px; --c-role: 116px; --c-type: 108px; --c-exp: 100px; --c-elig: 164px; --c-sent: 132px; --c-seen: 68px; --c-act: 44px;
+  --c-type: 120px; --c-exp: 116px; --c-wp: 84px; --c-visa: 64px; --c-sent: 140px; --c-seen: 68px; --c-act: 44px;
   display: grid; align-items: center; padding: 0 12px;
-  grid-template-columns: 28px minmax(280px, 1fr) var(--c-role) var(--c-wp) var(--c-type) var(--c-exp) var(--c-elig) var(--c-sent) var(--c-seen) var(--c-act);
+  grid-template-columns: 28px minmax(320px, 1fr) var(--c-type) var(--c-exp) var(--c-wp) var(--c-visa) var(--c-sent) var(--c-seen) var(--c-act);
 }
 .list-card[data-zy="0"] .job-row, .list-card[data-zy="0"] .list-head { --c-sent: 0px; }
 .job-row > *, .list-head > * { min-width: 0; }
 .c-check { grid-column: 1; }
-.c-job { grid-column: 2; padding-left: 8px; }
-.c-role { grid-column: 3; }
-.c-wp { grid-column: 4; }
-.c-type { grid-column: 5; }
-.c-exp { grid-column: 6; }
-.c-elig { grid-column: 7; }
-.c-sent { grid-column: 8; }
-.c-seen { grid-column: 9; }
-.c-act { grid-column: 10; }
+.c-job { grid-column: 2; }
+.c-type { grid-column: 3; }
+.c-exp { grid-column: 4; }
+.c-wp { grid-column: 5; }
+.c-visa { grid-column: 6; }
+.c-sent { grid-column: 7; }
+.c-seen { grid-column: 8; }
+.c-act { grid-column: 9; }
 .c-facts { display: contents; }
-.c-role, .c-wp, .c-type, .c-exp, .c-elig, .c-sent, .c-seen, .c-act { padding-left: 12px; }
+.c-type, .c-exp, .c-wp, .c-visa, .c-sent, .c-seen, .c-act { padding-left: 12px; }
 .c-seen { text-align: right; }
 .c-act { display: flex; justify-content: flex-end; }
+.c-wp, .c-visa { display: flex; align-items: center; justify-content: center; }
 
 .list-head {
   position: sticky; top: calc(var(--appbar-h) + var(--toolbar-h)); z-index: 6; height: 32px; background: var(--surface-2);
@@ -149,27 +150,31 @@
 }
 .list-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-head .c-check { display: flex; align-items: center; }
-.list-head .c-seen { text-align: right; }
+.list-head .c-job { padding-left: 44px; }
+.list-head .c-seen { text-align: right; justify-content: flex-end; }
+.list-head .c-wp, .list-head .c-visa { justify-content: center; }
 
 .day-head {
   position: sticky; top: calc(var(--appbar-h) + var(--toolbar-h) + 32px); z-index: 5; display: flex; align-items: center; height: 28px; margin: 0; padding: 0 12px;
   background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3);
 }
-.day-head + .job-row { border-top: 0; }
 
+/* a row is tinted by its role; the role colour lives on the row itself ([data-role] in style.css) */
 .job-row {
-  position: relative; min-height: 56px; padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); cursor: pointer;
+  position: relative; min-height: 60px; padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); cursor: pointer;
+  background: color-mix(in srgb, var(--role-color, transparent) 7%, transparent);
   transition: background var(--dur-1) linear; outline-offset: -2px;
 }
-.job-row:hover { background: var(--surface-3); }
-.job-row.is-new { background: color-mix(in srgb, var(--accent-soft) 50%, transparent); }
-.job-row.is-new:hover { background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-3)); }
-.job-row.is-new::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); transition: opacity var(--dur-3) var(--ease-in); }
-.job-row.is-picked { background: var(--surface-3); }
-.job-row.is-cursor { background: var(--surface-3); }
+.job-row:hover { background: color-mix(in srgb, var(--role-color, var(--text)) 13%, transparent); }
+.job-row.is-picked, .job-row.is-cursor { background: color-mix(in srgb, var(--role-color, var(--text)) 16%, transparent); }
 .job-row.is-cursor::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--text); }
-.job-row.is-new.is-cursor::after { left: 2px; }
 .job-row:focus-visible { outline: 2px solid var(--accent); }
+
+/* the block of new jobs sits inside one outline */
+.job-row.is-new { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
+.job-row.is-new-first { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 2px 0 var(--accent); border-radius: 8px 8px 0 0; }
+.job-row.is-new-last { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 -2px 0 var(--accent); border-radius: 0 0 8px 8px; border-bottom-color: transparent; }
+.job-row.is-new-first.is-new-last { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 8px; }
 .job-row.is-arriving { animation: row-arrive 2400ms linear; }
 @keyframes row-arrive { 0% { background: var(--accent-soft); opacity: 0; } 5% { opacity: 1; } 100% { opacity: 1; } }
 
@@ -177,9 +182,10 @@
 .job-row:hover .row-pick, .job-row:focus-within .row-pick, .job-row.is-picked .row-pick, .list-card.has-picks .row-pick, .job-row.is-cursor .row-pick { opacity: 1; }
 @media (hover: none) { .row-pick { opacity: 1; } }
 
-.c-job { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.c-job { display: flex; align-items: center; gap: 12px; }
+.c-job .mono-tile { width: 36px; height: 36px; flex: none; font-size: 15px; }
+.c-job__text { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .job-row__line1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.new-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; transition: opacity var(--dur-3) var(--ease-in), transform var(--dur-3) var(--ease-in); }
 .job-title {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text);
   text-decoration: none;
@@ -187,77 +193,68 @@
 .job-title:hover { text-decoration: underline; text-decoration-color: var(--text-3); }
 .job-title:visited { color: var(--text); }
 .job-row__line2 { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; line-height: 18px; color: var(--text-3); white-space: nowrap; }
-.job-company { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-weight: 500; }
+.job-company { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-weight: 500; }
 .job-loc { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.job-list-name { flex: none; max-width: 22%; overflow: hidden; text-overflow: ellipsis; }
 .sep { color: var(--text-4); flex: none; }
 .loc-more { flex: none; padding: 0; border: 0; background: none; color: var(--text-3); font: inherit; font-size: 13px; cursor: pointer; }
 .loc-more:hover { color: var(--text); text-decoration: underline; }
-.role-inline, .type-inline, .sent-dot { display: none; }
-.job-row__locs { grid-column: 2 / -1; margin: 4px 0 4px 8px; padding: 0 0 0 16px; font-size: 13px; color: var(--text-2); list-style: none; }
+.sent-dot { display: none; }
+.job-row__locs { grid-column: 2 / -1; margin: 4px 0 4px 48px; padding: 0 0 0 16px; font-size: 13px; color: var(--text-2); list-style: none; }
 .job-row__locs li { padding: 1px 0; }
-
-.c-role { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
 .role-unsure { color: var(--caution); font-weight: 600; cursor: help; }
-.c-wp, .c-type, .c-exp { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.c-type, .c-exp { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-exp { font-variant-numeric: tabular-nums; }
-.fact-none { display: inline-block; width: 100%; color: var(--text-4); }
-.c-elig { display: flex; flex-direction: column; gap: 1px; }
-.c-elig .status { overflow: hidden; font-size: 13px; }
-.c-elig .status span { overflow: hidden; text-overflow: ellipsis; }
-.c-elig .status:nth-child(2) { font-size: 12px; line-height: 16px; }
-.elig-more { display: none; font-size: 12px; color: var(--text-3); }
+.fact-none { display: inline-block; width: 100%; color: var(--text-4); text-align: left; }
+.c-wp .fact-none, .c-visa .fact-none { text-align: center; }
+.c-wp { color: var(--text-2); }
+.c-wp, .c-visa { position: relative; }
+.visa-ico { display: inline-flex; }
+.visa-ico--good { color: var(--good); }
+.visa-ico--problem { color: var(--problem); }
+.visa-ico--muted { color: var(--text-4); }
+.visa-flag { position: absolute; top: 50%; right: 2px; margin-top: -14px; color: var(--caution); display: inline-flex; }
 .c-sent { display: flex; align-items: center; overflow: hidden; }
 .c-seen { font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.c-seen.is-hot { color: var(--accent); }
 .c-seen .icon { color: var(--text-3); }
 .job-row__go { opacity: 0; transition: opacity 120ms linear 40ms; }
 .job-row:hover .job-row__go, .job-row:focus-within .job-row__go, .job-row.is-cursor .job-row__go { opacity: 1; }
 @media (hover: none) { .job-row__go { opacity: 1; } }
-.job-row--skeleton { cursor: default; pointer-events: none; }
+.job-row--skeleton { cursor: default; pointer-events: none; background: none; }
 .job-row--skeleton .skeleton { height: 12px; }
+.skeleton--logo { width: 36px; height: 36px !important; border-radius: var(--r-md); flex: none; }
 
 /* compact density: one line */
-:root[data-density="compact"] .job-row { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
-:root[data-density="compact"] .c-job { flex-direction: row; align-items: center; gap: 8px; }
+:root[data-density="compact"] .job-row { min-height: 40px; padding-top: 2px; padding-bottom: 2px; }
+:root[data-density="compact"] .c-job .mono-tile { width: 24px; height: 24px; font-size: 11px; }
+:root[data-density="compact"] .c-job__text { flex-direction: row; align-items: center; gap: 10px; }
 :root[data-density="compact"] .job-row__line1 { flex: 0 1 auto; }
 :root[data-density="compact"] .job-row__line2 { flex: 1 1 0; }
 :root[data-density="compact"] .job-row__line2 .job-loc, :root[data-density="compact"] .job-row__line2 .loc-more,
-:root[data-density="compact"] .job-row__line2 .job-list-name, :root[data-density="compact"] .job-row__line2 .sep:not(:first-child) { display: none; }
-:root[data-density="compact"] .c-elig .status:nth-child(n+2) { display: none; }
-:root[data-density="compact"] .c-elig .elig-more { display: inline; }
+:root[data-density="compact"] .job-row__line2 .sep { display: none; }
 :root[data-density="compact"] .job-row__locs { display: none; }
 
 /* columns drop by the width of the list card itself, because the filter panel can be open or closed */
-@container feedcard (max-width: 1180px) {
-  .job-row, .list-head { --c-role: 0px; }
-  .c-role { display: none; }
-  .role-inline { display: inline-flex; align-items: center; gap: 5px; }
-}
-@container feedcard (max-width: 1020px) {
-  .job-row, .list-head { --c-type: 0px; }
-  .c-type { display: none; }
-  .type-inline { display: inline; color: var(--text-2); }
-}
-@container feedcard (max-width: 900px) {
+@container feedcard (max-width: 1100px) {
   .job-row, .list-head { --c-sent: 0px; }
   .c-sent { display: none; }
   .sent-dot { display: inline-block; }
 }
-@container feedcard (max-width: 760px) {
+@container feedcard (max-width: 900px) {
+  .job-row, .list-head { --c-type: 0px; }
+  .c-type { display: none; }
+}
+@container feedcard (max-width: 720px) {
   .job-row, .list-head { grid-template-columns: 28px minmax(0, 1fr) auto; }
   .list-head { display: none; }
   .job-row { grid-template-areas: "check job seen" "check facts facts"; row-gap: 4px; padding-top: 10px; padding-bottom: 10px; }
   .c-check { grid-area: check; align-self: start; }
   .c-job { grid-area: job; }
   .c-seen { grid-area: seen; align-self: start; }
-  .c-facts { display: flex; grid-area: facts; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: 8px; }
+  .c-facts { display: flex; grid-area: facts; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-left: 48px; }
   .c-facts > * { padding-left: 0; grid-column: auto; }
-  .c-elig { flex-direction: row; gap: 10px; }
-  .c-act, .c-sent { display: none; }
   .c-type { display: block; }
-  .type-inline { display: none; }
-  .c-role { display: none; }
+  .c-act, .c-sent { display: none; }
   .day-head { top: calc(var(--appbar-h) + var(--toolbar-h)); }
 }
 
@@ -332,3 +329,6 @@
   .feed-layout, .rail, .rail-sec__wrap { transition: none; }
   .job-row.is-arriving { animation: none; }
 }
+
+/* the Feed uses the whole window: the app bar lines up with it */
+:root:has(.feed-page) .app-header__inner { max-width: none; padding: 0 var(--sp-5); }

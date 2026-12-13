@@ -274,7 +274,7 @@
   function headBlock(j) {
     const head = el("header", { class: "card job-head", dataset: j.role ? { role: j.role } : {} });
     const top = el("div", { class: "job-head__top" },
-      A.monogram(j.company_name),
+      A.monogram(j.company_name, { companyId: j.company_id }),
       el("span", { class: "job-company__name", text: j.company_name }),
       ...(j.company_groups || []).map((g) => chips.group(g)),
       j.company_is_delayed ? chips.delayed() : null);
@@ -733,6 +733,7 @@
         api("/api/job/" + encodeURIComponent(id)),
         api("/api/settings").then((s) => (s && s.settings) || null).catch(() => null),
         Z ? Z.init({ job: Number(id) }) : null,          // never rejects
+        A.logos.load(),                                  // never rejects
       ]);
       job = jobRes;
       st = settingsRes;
