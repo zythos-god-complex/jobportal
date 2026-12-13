@@ -209,7 +209,7 @@ function fmtSpan(seconds) {
   return Math.floor(h / 24) + " d";
 }
 
-/** "caught 1 h 27 min later" (when the app first saw a job after the board's own posted time); "" if unknown. */
+/** "seen 1 h 27 min later" (when the app first saw a job after the board's own posted time); "" if unknown. */
 function lagText(postedAt, firstSeenAt) {
   if (!postedAt || /T00:00:00(\.0+)?(Z|\+00:00)?$/.test(String(postedAt))) return "";
   const p = parseTime(postedAt);
@@ -217,8 +217,8 @@ function lagText(postedAt, firstSeenAt) {
   if (!p || !f) return "";
   const lag = (f - p) / 1000;
   if (lag < 0) return "";
-  if (lag < 60) return "caught within a minute";
-  return "caught " + fmtSpan(lag) + " later";
+  if (lag < 60) return "seen within a minute";
+  return "seen " + fmtSpan(lag) + " later";
 }
 
 /** "11 min", "under a minute" or "due now" until a future time. */
@@ -273,7 +273,7 @@ const AI_STATE_NAMES = {
 };
 const FACT_NAMES = {
   min_years: "Minimum years", max_years: "Maximum years", sponsorship: "Visa sponsorship", citizen_only: "US citizens only",
-  us_person_only: "US persons only", clearance: "Security clearance", job_type: "Job type", workplace: "Arrangement",
+  us_person_only: "US persons only", clearance: "Security clearance", job_type: "Job type", workplace: "Workplace",
 };
 const SPONSORSHIP_NAMES = { offered: "Sponsors visas", not_offered: "No sponsorship", not_mentioned: "Not mentioned" };
 const CLEARANCE_NAMES = { none: "Not required", preferred: "Preferred", required: "Required" };

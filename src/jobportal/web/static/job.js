@@ -1,5 +1,5 @@
 "use strict";
-// Job detail page (docs/UI_PLAN.md section 7). Loaded after common.js. Plain ES2020, no build step.
+// Job detail page (UI/UX plan, Part 9). Loaded after common.js. Plain ES2020, no build step.
 //
 // What it reads:   GET /api/job/<id>  (job_detail_json)   GET /api/settings (best effort: only used to word the
 //                  "why you are seeing this" lines; the page works without it)
@@ -120,14 +120,6 @@
 
   const plain = (text, cls) => el("span", { class: cls, text });
 
-  /** "from rules", "from AI (model)", "from job board"; "" when the source is unknown. */
-  function sourceText(source, model) {
-    if (source === "rules") return "from rules";
-    if (source === "ats") return "from job board";
-    if (source === "ai") return model ? "from AI (" + model + ")" : "from AI";
-    return "";
-  }
-
   function factIndex(j) {
     const m = {};
     for (const f of j.fact_rows || []) m[f.field] = f;
@@ -140,141 +132,192 @@
     return !!(since && seen && seen > since);
   }
 
+  // ------------------------------------------------------------------------------------------ small parts (more)
+
+  /** "rules", "job board" or "AI" for a fact's source; "" when unknown. */
+  function srcWord(kind) {
+    if (kind === "rules") return "rules";
+    if (kind === "ats") return "job board";
+    if (kind === "ai") return "AI";
+    return "";
+  }
+
+  /** A button that opens and closes a block of content with the accordion motion (grid rows). */
+  function disclosure(label, content, opts) {
+    const o = opts || {};
+    const open = !!o.open;
+    const btn = el("button", { type: "button", class: "acc__btn", "aria-expanded": open ? "true" : "false" },
+      icon("chevron-right", { size: 12, class: "acc__chev" }), el("span", { text: label }));
+    const root = el("div", { class: ["acc", open && "is-open", o.class] }, btn,
+      el("div", { class: "acc__wrap" }, el("div", { class: "acc__clip" }, content)));
+    btn.addEventListener("click", () => {
+      const on = !root.classList.contains("is-open");
+      root.classList.toggle("is-open", on);
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+    });
+    return root;
+  }
+
   function skeletonPage() {
     const line = (w, cls) => {
       const s = el("span", { class: "skeleton " + (cls || "skeleton--line") });
       if (w) s.style.width = w + "%";
       return s;
     };
-    const cards = el("div", { class: "job-facts" });
-    for (let i = 0; i < 4; i += 1) cards.append(A.skeletonBlock(96));
-    return el("div", { class: "stack stack--loose", "aria-hidden": "true" },
-      line(18), line(70, "skeleton--title"), line(46), line(30),
-      el("div", { class: "cluster" }, line(0, "skeleton--chip"), line(0, "skeleton--chip")),
-      cards, A.skeletonBlock(220), A.skeletonBlock(120));
+    const strip = el("div", { class: "sum-strip" });
+    for (let i = 0; i < 4; i += 1) strip.append(el("div", { class: "sum-cell" }, line(40), line(60, "skeleton--title"), line(30)));
+    return el("div", { class: "stack", "aria-hidden": "true" },
+      el("div", { class: "card job-head" }, line(30), line(70, "skeleton--title"), line(46), el("div", { class: "cluster" }, line(0, "skeleton--chip"), line(0, "skeleton--chip"))),
+      el("div", { class: "job-grid" },
+        el("div", { class: "stack" }, el("div", { class: "card card--flush" }, strip), A.skeletonBlock(120), A.skeletonBlock(96), A.skeletonBlock(96)),
+        el("div", { class: "stack" }, A.skeletonBlock(80), A.skeletonBlock(140))));
   }
 
-  // ------------------------------------------------------------------------------------------ top bar
+  // ------------------------------------------------------------------------------------------ top row
 
-  function navBar() {
+  function topRow() {
     const back = el("a", {
-      class: "btn btn--quiet job-back", href: "/", title: "Back to feed (Esc)",
+      class: "btn btn--quiet job-back", href: "/", "data-tip": "Back to the feed  Esc", "data-tip-pos": "up",
       onclick: (ev) => { if (plainClick(ev)) { ev.preventDefault(); goBack(); } },
-    }, icon("arrow-left"), "Back to feed");
+    }, icon("arrow-left"), "Feed");
     const bar = el("div", { class: "job-bar" }, back);
     if (orderIdx < 0) return bar;
-    const step = (id, label, ic, first) => {
-      if (!id) {
-        return el("button", { type: "button", class: "btn btn--sm", disabled: true },
-          first ? icon(ic) : null, label, first ? null : icon(ic));
-      }
+    const step = (id, label, ic) => {
+      if (!id) return el("button", { type: "button", class: "btn btn--icon btn--sm", disabled: true, "aria-label": label }, icon(ic));
       return el("a", {
-        class: "btn btn--sm", href: "/job.html?id=" + encodeURIComponent(String(id)),
-        title: first ? "Previous job (left arrow)" : "Next job (right arrow)",
+        class: "btn btn--icon btn--sm", href: "/job.html?id=" + encodeURIComponent(String(id)), "aria-label": label,
+        "data-tip": label + (ic === "chevron-left" ? "  ←" : "  →"), "data-tip-pos": "up",
         onclick: (ev) => { if (plainClick(ev)) { ev.preventDefault(); goToJob(id); } },
-      }, first ? icon(ic) : null, label, first ? null : icon(ic));
+      }, icon(ic));
     };
-    bar.append(el("div", { class: "cluster", role: "group", "aria-label": "Step through the feed" },
-      el("span", { class: "t-meta muted-2 num", text: (orderIdx + 1) + " of " + orderIds.length }),
-      step(prevId, "Previous", "chevron-left", true),
-      step(nextId, "Next", "chevron-right", false)));
+    bar.append(el("div", { class: "cluster job-pager", role: "group", "aria-label": "Step through the feed" },
+      step(prevId, "Previous job", "chevron-left"),
+      el("span", { class: "job-pager__pos num", text: (orderIdx + 1) + " of " + orderIds.length }),
+      step(nextId, "Next job", "chevron-right")));
     return bar;
   }
 
   // ------------------------------------------------------------------------------------------ zytheq
 
-  /** Who this job was sent for, and how far that got (empty when it never was). */
+  const sendLabels = [];            // the labels of every "Send to Zytheq" button on screen (header and compact bar)
+  let sentFlashTimer = null;
+
+  function sendLabelText(j) {
+    return Z && Z.entriesFor(j).length ? "Send again" : "Send to Zytheq";
+  }
+
+  /** The "Sent to" card in the side column: one status line per person, or "Not sent yet". */
   function paintZy(j) {
-    if (!zyLine || !Z) return;
-    clear(zyLine);
+    for (const l of sendLabels) if (!sentFlashTimer) l.textContent = sendLabelText(j);
+    if (!zyLine) return;
+    const show = !!Z && Z.visible();
+    zyLine.hidden = !show;
+    if (!show) return;
+    const list = zyLine.querySelector(".side-list");
+    clear(list);
     const entries = Z.entriesFor(j);
-    if (!entries.length) return;
-    zyLine.append(el("span", { text: "Zytheq" }));
+    if (!entries.length) { list.append(el("p", { class: "side-none", text: "Not sent yet" })); return; }
     for (const e of entries) {
-      const text = e.name + " · " + Z.describe(e);
-      if (e.status === "waiting") zyLine.append(chip("quiet", text, { icon: "clock" }));
-      else zyLine.append(chip("meaning", text, { tone: e.status === "failed" ? "problem" : (e.unassigned ? "caution" : "good"), icon: "send" }));
+      const tone = e.status === "failed" ? "problem" : (e.status === "waiting" ? "" : (e.unassigned ? "caution" : "good"));
+      const word = e.status === "failed" ? "Failed" : (e.status === "waiting" ? "Waiting" : "Sent");
+      list.append(el("div", { class: ["status", tone && "status--" + tone, "side-status"], title: Z.describe(e) },
+        el("span", { text: word + " · " + e.name + (e.status === "sent" && e.sentAt ? " · " + when(e.sentAt) : "") })));
     }
+  }
+
+  function flashSent(j) {
+    clearTimeout(sentFlashTimer);
+    for (const l of sendLabels) l.textContent = "Sent";
+    sentFlashTimer = setTimeout(() => { sentFlashTimer = null; paintZy(j); }, 1500);
   }
 
   function sendToZytheq(j) {
     if (!Z) return;
-    Z.openSend([{ id: j.id, title: j.title, company: j.company_name, entries: Z.entriesFor(j) }], {});
+    Z.openSend([{ id: j.id, title: j.title, company: j.company_name, entries: Z.entriesFor(j) }], { onSent: () => flashSent(j) });
+  }
+
+  /** The three actions of the header (and, smaller, of the sticky bar). Fresh nodes every call. */
+  function actionNodes(j, small) {
+    const sm = small ? " btn--sm" : "";
+    const out = [];
+    if (postingHref) {
+      out.push(extLink(j.url, "Open posting", { class: "btn btn--primary" + sm, children: [icon("arrow-up-right")] }));
+      if (Z && j.state === "open") {
+        const label = el("span", { text: sendLabelText(j) });
+        sendLabels.push(label);
+        out.push(el("button", { type: "button", class: "btn" + sm, onclick: () => sendToZytheq(j) }, icon("send"), label));
+      }
+      const ico = el("span", { class: "copy-ico" }, icon("copy"));
+      const copy = el("button", { type: "button", class: "btn btn--icon" + sm, "aria-label": "Copy link", "data-tip": "Copy link", "data-tip-pos": "up" }, ico);
+      copy.addEventListener("click", async () => {
+        const ok = await A.copyText(postingHref, { silent: true });
+        if (!ok) { A.toast("Could not copy.", { kind: "problem" }); return; }
+        ico.replaceChildren(icon("check"));
+        ico.classList.add("is-done");
+        copy.setAttribute("aria-label", "Link copied");
+        setTimeout(() => { ico.replaceChildren(icon("copy")); ico.classList.remove("is-done"); copy.setAttribute("aria-label", "Copy link"); }, 1200);
+      });
+      out.push(copy);
+    } else {
+      out.push(el("span", { class: "t-meta muted-2", text: "This job has no usable posting address." }));
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------------------------------ head
 
-  function headBlock(j, f) {
-    const head = el("header", { class: "job-head", dataset: j.role ? { role: j.role } : {} });
-    const idText = el("div", { class: "job-id__text" });
-    if (j.role) {
-      idText.append(el("div", { class: "job-role role-tag", dataset: { role: j.role } },
-        el("span", { class: "role-dot", "aria-hidden": "true" }), roleName(j.role)));
-    }
+  function scrollToLocations() {
+    const sec = document.getElementById("job-locations");
+    if (sec) { sec.scrollIntoView({ block: "start" }); sec.focus({ preventScroll: true }); }
+  }
 
-    const locs = (j.all_locations && j.all_locations.length ? j.all_locations : j.locations) || [];
-    const company = el("div", { class: "job-company" },
+  function headBlock(j) {
+    const head = el("header", { class: "card job-head", dataset: j.role ? { role: j.role } : {} });
+    const top = el("div", { class: "job-head__top" },
+      A.monogram(j.company_name),
       el("span", { class: "job-company__name", text: j.company_name }),
       ...(j.company_groups || []).map((g) => chips.group(g)),
       j.company_is_delayed ? chips.delayed() : null);
-    company.append(el("span", { class: "job-sep", "aria-hidden": "true", text: "·" }));
-    const where = el("span", { class: "job-where" }, icon("pin", { size: 14 }));
-    if (locs.length) {
-      where.append(el("span", { text: locs[0] }));
-      if (locs.length > 1) {
-        where.append(el("button", {
-          type: "button", class: "link-btn t-meta", text: "+" + (locs.length - 1) + " more",
-          onclick: () => {
-            const sec = document.getElementById("job-locations");
-            if (sec) { sec.scrollIntoView({ block: "start" }); sec.focus({ preventScroll: true }); }
-          },
-        }));
-      }
-    } else {
-      where.append(dash("No location listed"));
-    }
-    company.append(where);
-    idText.append(company);
-    head.append(el("div", { class: "job-id" }, A.monogram(j.company_name, { large: true }), idText));
+    if (isNewJob(j)) top.append(el("span", { class: "status status--accent job-new", text: "New" }));
+    head.append(top);
     head.append(el("h1", { class: "job-title", id: "job-title", text: j.title }));
 
-    const flagChips = chips.flags({
-      us_person_hidden: !!(f && f.us_person_only), labels: j.labels || [], is_delayed_source: false,
-    });
+    const locs = (j.all_locations && j.all_locations.length ? j.all_locations : j.locations) || [];
     const meta = el("div", { class: "job-meta" });
-    if (isNewJob(j)) meta.append(chips.newMark(), " ");
+    const part = (...kids) => { if (meta.childNodes.length) meta.append(el("span", { class: "job-sep", "aria-hidden": "true", text: "·" })); meta.append(...kids); };
+    if (j.role) part(el("span", { class: "role-tag", dataset: { role: j.role } }, el("span", { class: "role-dot", "aria-hidden": "true" }), roleName(j.role)));
+    if (locs.length) {
+      const where = el("span", { class: "job-where", text: locs[0] });
+      part(where);
+      if (locs.length > 1) meta.append(" ", el("button", { type: "button", class: "link-btn", text: "+" + (locs.length - 1), onclick: scrollToLocations }));
+    } else part(dash("No location listed"), el("span", { class: "sr-only", text: "No location listed" }));
+    part(el("span", { text: j.posted_at ? "Posted " + fmtPosted(j.posted_at) : "Posting date not stated" }));
     const lag = lagText(j.posted_at, j.first_seen_at);
-    meta.append(el("span", { text: j.posted_at ? "Posted " + fmtPosted(j.posted_at) : "Posting date not stated" }),
-      el("span", { class: "job-sep", "aria-hidden": "true", text: "·" }),
-      el("span", { class: lag ? "job-lag" : "", text: lag || "first seen " + when(j.first_seen_at) }));
-    if (j.ai_state === "pending") meta.append(" ", chips.aiChecking());
-    head.append(meta);
-    if (flagChips.length) head.append(el("div", { class: "cluster cluster--tight" }, ...flagChips));
-
-    const actions = el("div", { class: "job-actions" });
-    if (postingHref) {
-      actions.append(
-        extLink(j.url, "Open the posting", { class: "btn btn--primary", children: [icon("external")] }),
-        el("button", {
-          type: "button", class: "btn", onclick: () => A.copyText(postingHref, { message: "Posting link copied." }),
-        }, icon("copy"), "Copy link"));
-      if (Z && j.state === "open") {
-        actions.append(el("button", { type: "button", class: "btn", onclick: () => sendToZytheq(j) }, icon("send"), "Send to Zytheq"));
-      }
-    } else {
-      actions.append(el("span", { class: "t-meta muted-2", text: "This job has no usable posting address." }));
+    part(el("span", { class: isNewJob(j) ? "job-lag" : "", text: lag || "first seen " + when(j.first_seen_at) }));
+    if (j.ai_state === "pending") {
+      meta.append(" ", el("span", { class: "status status--ai", text: "AI is still reading this posting" }));
     }
-    head.append(actions);
-    zyLine = el("p", { class: "job-zy", role: "status" });
-    head.append(zyLine);
-    paintZy(j);
+    head.append(meta);
+
+    sendLabels.length = 0;
+    head.append(el("div", { class: "job-actions" }, ...actionNodes(j, false)));
     return head;
+  }
+
+  /** The slim bar that takes over when the header scrolls away (J-M3). */
+  function compactBar(j) {
+    const bar = el("div", { class: "job-compact", "aria-hidden": "true", inert: true },
+      el("div", { class: "job-compact__inner" },
+        el("div", { class: "job-compact__text" },
+          el("span", { class: "job-compact__title", text: j.title }), el("span", { class: "job-compact__company", text: j.company_name })),
+        el("div", { class: "job-compact__actions" }, ...actionNodes(j, true))));
+    return bar;
   }
 
   function banners(j, f, hiddenOnlyUsPersons) {
     const out = [];
     if (j.state && j.state !== "open") {
-      out.push(el("div", { class: "banner banner--caution", role: "status" }, icon("clock"),
+      out.push(el("div", { class: "banner banner--problem", role: "status" }, icon("clock"),
         el("span", { text: "This posting has closed" + (j.closed_at ? " (" + when(j.closed_at) + ")" : "") +
           ". The company no longer lists it." })));
     }
@@ -291,46 +334,44 @@
     return out;
   }
 
-  // ------------------------------------------------------------------------------------------ fact cards
+  // ------------------------------------------------------------------------------------------ summary strip
 
-  function factCard(label, value, opts) {
+  function sumCell(label, value, opts) {
     const o = opts || {};
-    const aiBusy = o.aiBusy && (o.empty || o.unsure);
-    const valueNode = o.empty
-      ? el("div", { class: "fact-card__value fact-card__value--empty", text: value })
-      : el("div", { class: ["fact-card__value", o.tone && "fact-card__value--" + o.tone], text: value });
-    const sub = el("div", { class: "fact-card__sub" });
-    if (o.source) sub.append(el("span", { text: o.source }));
-    if (o.unsure && !(o.sourceKind === "ai")) {
-      sub.append(chip("meaning", "Unsure", { tone: "caution", icon: "alert", title: "The rules could not settle this one." }));
-    }
-    if (aiBusy) sub.append(chips.aiChecking());
+    let valueNode;
+    if (o.empty && o.aiBusy) valueNode = el("div", { class: "sum-cell__value sum-cell__value--empty" }, el("span", { class: "spinner spinner--ai", "aria-hidden": "true" }), "Reading…");
+    else if (o.empty) valueNode = el("div", { class: "sum-cell__value sum-cell__value--empty", text: value });
+    else if (o.tone) valueNode = el("div", { class: "sum-cell__value" }, el("span", { class: "status status--" + o.tone }, el("span", { text: value })));
+    else valueNode = el("div", { class: "sum-cell__value", text: value });
+    const sub = el("div", { class: "sum-cell__sub" });
+    if (o.sourceKind === "ai") sub.append(el("span", { class: "status status--ai", text: "AI", title: o.model ? "Read by " + o.model : "" }));
+    else if (o.sourceKind) sub.append(el("span", { text: srcWord(o.sourceKind) }));
+    else if (o.source) sub.append(el("span", { text: o.source }));
+    if (o.unsure && o.sourceKind !== "ai") sub.append(el("span", { class: "status status--caution", text: "Unsure", title: "The rules could not settle this one." }));
     if (!sub.childNodes.length) sub.append(el("span", { class: "sr-only", text: "No source" }));
-    return el("div", { class: "fact-card" }, el("div", { class: "fact-card__label", text: label }), valueNode, sub);
+    return el("div", { class: "sum-cell" }, el("div", { class: "sum-cell__label", text: label }), valueNode, sub);
   }
 
-  function factCards(j, fr, hasFacts) {
+  function summaryStrip(j, fr, hasFacts) {
     const busy = j.ai_state === "pending";
     const unsureSet = new Set((j.facts && j.facts.unsure) || []);
     const notRead = "Not read yet";
     const notStated = "Not stated";
 
-    // Arrangement and job type: the stored row value (from the job board) backs up the extracted fact.
+    // Workplace and job type: the stored row value (from the job board) backs up the extracted fact.
     const simple = (label, field, rowValue, nameFn) => {
       const f = fr[field];
       const v = (f && f.value) || rowValue || null;
       if (!v) {
-        return factCard(label, hasFacts ? notStated : notRead, {
+        return sumCell(label, hasFacts ? notStated : notRead, {
           empty: true, aiBusy: busy, unsure: unsureSet.has(field), source: hasFacts ? "" : "read on the next check",
         });
       }
       const fromFact = !!(f && f.value);
       const kind = fromFact ? f.source : "ats";
-      return factCard(label, nameFn(v), {
-        source: sourceText(kind, fromFact ? f.model : null), sourceKind: kind, unsure: unsureSet.has(field), aiBusy: busy,
-      });
+      return sumCell(label, nameFn(v), { sourceKind: kind, model: fromFact ? f.model : null, unsure: unsureSet.has(field) });
     };
-    const arrangement = simple("Arrangement", "workplace", j.workplace, workplaceName);
+    const workplace = simple("Workplace", "workplace", j.workplace, workplaceName);
     const jobType = simple("Job type", "job_type", j.employment_type, employmentName);
 
     // Experience: the minimum and maximum are two facts, shown as one value.
@@ -341,35 +382,30 @@
     const maxV = fMax && fMax.value !== null && fMax.value !== undefined ? fMax.value : null;
     const expUnsure = unsureSet.has("min_years") || unsureSet.has("max_years");
     if (minV === null && maxV === null) {
-      experience = factCard("Experience", hasFacts ? notStated : notRead, {
+      experience = sumCell("Experience", hasFacts ? notStated : notRead, {
         empty: true, aiBusy: busy, unsure: expUnsure, source: hasFacts ? "" : "read on the next check",
       });
     } else {
       const src = minV !== null ? fMin : fMax;
-      experience = factCard("Experience", experienceText(minV, maxV, true), {
-        source: sourceText(src.source, src.model), sourceKind: src.source, unsure: expUnsure, aiBusy: busy,
-      });
+      experience = sumCell("Experience", experienceText(minV, maxV, true), { sourceKind: src.source, model: src.model, unsure: expUnsure });
     }
 
     // Visa
     let visa;
     const fs = fr.sponsorship;
     if (!hasFacts || !fs) {
-      visa = factCard("Visa", notRead, { empty: true, aiBusy: busy, source: "read on the next check" });
+      visa = sumCell("Visa sponsorship", notRead, { empty: true, aiBusy: busy, source: "read on the next check" });
     } else if (fs.value === "offered" || fs.value === "not_offered") {
-      visa = factCard("Visa", sponsorshipName(fs.value), {
-        tone: fs.value === "offered" ? "good" : "problem", source: sourceText(fs.source, fs.model),
-        sourceKind: fs.source, unsure: unsureSet.has("sponsorship"), aiBusy: busy,
+      visa = sumCell("Visa sponsorship", sponsorshipName(fs.value), {
+        tone: fs.value === "offered" ? "good" : "problem", sourceKind: fs.source, model: fs.model, unsure: unsureSet.has("sponsorship"),
       });
     } else {
-      visa = factCard("Visa", "Not mentioned", {
-        empty: true, aiBusy: busy, unsure: unsureSet.has("sponsorship"), source: "the posting says nothing about it",
-      });
+      visa = sumCell("Visa sponsorship", "Not mentioned", { empty: true, unsure: unsureSet.has("sponsorship"), source: "the posting says nothing about it" });
     }
-    return el("section", { class: "job-facts", "aria-label": "Key facts" }, arrangement, jobType, experience, visa);
+    return el("section", { class: "card card--flush", "aria-label": "Summary" }, el("div", { class: "sum-strip" }, workplace, jobType, experience, visa));
   }
 
-  // ------------------------------------------------------------------------------------------ why you are seeing this
+  // ------------------------------------------------------------------------------------------ screening
 
   const TONE_ICON = { good: "check-circle", caution: "alert", problem: "block", neutral: "info", pending: "clock" };
   const TONE_WORD = { good: "Passed: ", caution: "Note: ", problem: "Failed: ", neutral: "Note: ", pending: "Waiting: " };
@@ -464,16 +500,27 @@
     return ul;
   }
 
-  function whySection(j, st, hiddenOnlyUsPersons) {
+  /** Screening: what stopped it or needs a look first; the checks that passed fold into one line. */
+  function screeningSection(j, st, hiddenOnlyUsPersons) {
     const sec = el("section", { class: "job-section", "aria-labelledby": "h-why" });
     const reasons = j.hidden_reasons || [];
-    if (!j.shown && reasons.length && !hiddenOnlyUsPersons) {
-      sec.append(el("h2", { class: "t-h2", id: "h-why", text: "Why this is not in your feed" }));
-      sec.append(whyList(reasons.map((r) => ({ tone: "problem", text: A.pretty(r), detail: "" }))));
-      return sec;
+    const notInFeed = !j.shown && reasons.length && !hiddenOnlyUsPersons;
+    const outcome = notInFeed ? el("span", { class: "status status--problem", text: "Not in your feed" })
+      : (j.shown ? el("span", { class: "status status--good", text: "Shown in your feed" }) : el("span", { class: "status status--caution", text: "Hidden from your feed" }));
+    sec.append(el("div", { class: "sec-head" }, el("h2", { class: "sec-head__title", id: "h-why", text: "Screening" }), outcome));
+    const card = el("div", { class: "card card--flush" });
+    if (notInFeed) {
+      card.append(whyList(reasons.map((r) => ({ tone: "problem", text: A.pretty(r), detail: "" }))));
+    } else {
+      const items = whyItems(j, st);
+      const rank = { problem: 0, pending: 1, caution: 2, neutral: 2 };
+      const loud = items.filter((i) => i.tone !== "good").sort((a, b) => rank[a.tone] - rank[b.tone]);
+      const passed = items.filter((i) => i.tone === "good");
+      if (loud.length) card.append(whyList(loud));
+      if (passed.length) {
+        card.append(disclosure(passed.length === 1 ? "1 check passed" : passed.length + " checks passed", whyList(passed), { class: "acc--flush" }));
+      }
     }
-    sec.append(el("h2", { class: "t-h2", id: "h-why", text: "Why you are seeing this" }));
-    const card = el("div", { class: "card card--flush" }, whyList(whyItems(j, st)));
     sec.append(card);
     const labels = (j.labels || []).filter((l) => !COVERED_LABELS.has(l));
     if (labels.length) {
@@ -481,34 +528,36 @@
         el("span", { class: "t-meta muted-2", text: "Labels" }), ...labels.map((l) => chip("quiet", A.pretty(l)))));
     }
     if (j.ai_state === "pending") {
-      sec.append(el("p", { class: "t-meta muted" }, chips.aiChecking(), " An AI model is still reading this posting, so some of the above can change."));
+      sec.append(el("p", { class: "t-meta muted job-note" }, el("span", { class: "status status--ai", text: "An AI model is still reading this posting, so some of the above can change." })));
     }
     return sec;
   }
 
-  // ------------------------------------------------------------------------------------------ what the posting says
+  // ------------------------------------------------------------------------------------------ evidence
 
-  function sayingsSection(j, fr, hasFacts) {
+  function evidenceSection(j, fr, hasFacts) {
     const items = [];
-    const addItem = (label, value, src, evidences) => {
+    const addItem = (label, value, src, model, evidences, unsure, tone) => {
       const quotes = Array.from(new Set(evidences.filter((e) => typeof e === "string" && e.trim())));
-      if (quotes.length) items.push({ label, value, src, quotes });
+      if (quotes.length) items.push({ label, value, src, model, quotes, unsure, tone });
     };
+    const unsureSet = new Set((j.facts && j.facts.unsure) || []);
     const fMin = fr.min_years;
     const fMax = fr.max_years;
     const minV = fMin && fMin.value !== null && fMin.value !== undefined ? fMin.value : null;
     const maxV = fMax && fMax.value !== null && fMax.value !== undefined ? fMax.value : null;
     const expSrc = minV !== null ? fMin : (maxV !== null ? fMax : (fMin || fMax));
-    addItem("Experience", experienceText(minV, maxV, true) || "Not stated", expSrc ? A.sourceName(expSrc.source, expSrc.model) : "",
-      [fMin && fMin.evidence, fMax && fMax.evidence]);
+    addItem("Experience", experienceText(minV, maxV, true) || "Not stated", expSrc ? expSrc.source : "", expSrc ? expSrc.model : null,
+      [fMin && fMin.evidence, fMax && fMax.evidence], unsureSet.has("min_years") || unsureSet.has("max_years"), "");
     for (const field of ["sponsorship", "citizen_only", "us_person_only", "clearance", "job_type", "workplace"]) {
       const f = fr[field];
       if (!f) continue;
-      const label = field === "workplace" ? "Arrangement" : A.factName(field);
-      addItem(label, factValue(field, f.value), A.sourceName(f.source, f.model), [f.evidence]);
+      const label = field === "workplace" ? "Workplace" : A.factName(field);
+      const tone = field === "sponsorship" ? (f.value === "offered" ? "good" : (f.value === "not_offered" ? "problem" : "")) : "";
+      addItem(label, factValue(field, f.value), f.source, f.model, [f.evidence], unsureSet.has(field), tone);
     }
     const sec = el("section", { class: "job-section", "aria-labelledby": "h-says" },
-      el("h2", { class: "t-h2", id: "h-says", text: "What the posting says" }));
+      el("div", { class: "sec-head" }, el("h2", { class: "sec-head__title", id: "h-says", text: "Evidence" })));
     if (!hasFacts) {
       sec.append(el("p", { class: "muted", text: j.details_fetched
         ? "Nothing was recorded from the posting text."
@@ -516,67 +565,78 @@
       return j.state === "open" || j.details_fetched ? sec : null;   // a closed job that was never read has nothing to say
     }
     if (!items.length) return null;
-    const list = el("div", { class: "stack" });
+    const card = el("div", { class: "card card--flush" });
     for (const it of items) {
-      list.append(el("figure", { class: "says-item" },
-        el("figcaption", { class: "says-item__head" },
-          el("span", { class: "says-item__label", text: it.label }),
-          el("span", { class: "says-item__value", text: it.value }),
-          it.src ? el("span", { class: "says-item__src", text: it.src }) : null),
+      const srcTag = it.src === "ai"
+        ? el("span", { class: "status status--ai", text: "AI" + (it.model ? " · " + it.model : "") })
+        : el("span", { class: "ev__src", text: A.sourceName(it.src, null) });
+      card.append(el("figure", { class: "ev" },
+        el("figcaption", { class: "ev__head" },
+          el("span", { class: "ev__label", text: it.label }),
+          it.tone ? el("span", { class: "status status--" + it.tone, text: it.value }) : el("span", { class: "chip chip--quiet", text: it.value }),
+          it.unsure ? el("span", { class: "status status--caution", text: "Unsure" }) : null,
+          srcTag),
         ...it.quotes.map((q) => el("blockquote", { class: "quote", text: "“" + q + "”" }))));
     }
-    sec.append(list);
+    sec.append(card);
     return sec;
   }
 
-  // ------------------------------------------------------------------------------------------ locations
+  // ------------------------------------------------------------------------------------------ side column
 
-  function locationsSection(j) {
+  const LOC_SHOWN = 6;
+
+  function locationsCard(j) {
     const all = (j.all_locations && j.all_locations.length ? j.all_locations : j.locations) || [];
     const members = j.members || [];
-    const sec = el("section", { class: "job-section", id: "job-locations", tabindex: "-1", "aria-labelledby": "h-locs" },
-      el("h2", { class: "t-h2", id: "h-locs", text: "Locations" + (all.length ? " (" + all.length + ")" : "") }));
-    if (j.location_status) {
-      sec.append(el("p", { class: "t-meta muted", text: "Judged as: " + locationStatusName(j.location_status) }));
-    }
-    const ul = el("ul", { class: "loc-list" });
+    const sec = el("section", { class: "card side-card", id: "job-locations", tabindex: "-1", "aria-labelledby": "h-locs" },
+      el("h2", { class: "side-card__title", id: "h-locs", text: "Locations" + (all.length ? " (" + all.length + ")" : "") }));
+    if (j.location_status) sec.append(el("p", { class: "side-note", text: "Judged as: " + locationStatusName(j.location_status) }));
+    const rows = [];
     const perPosting = members.length > 1 && members.some((m) => m.locations && m.locations.length);
     if (perPosting) {
       for (const m of members) {
         const text = (m.locations && m.locations.length) ? m.locations.join("; ") : "No location listed";
-        ul.append(el("li", { class: "loc-item" },
+        rows.push(el("li", { class: "loc-item" },
           el("span", { class: "loc-item__text", text }),
-          m.id === j.id ? chip("quiet", "This posting") : null,
-          extLink(m.url, "Open this posting", { class: "loc-item__link", children: [icon("external", { size: 14 })] })));
+          m.id === j.id ? el("span", { class: "chip chip--quiet", text: "This posting" }) : null,
+          extLink(m.url, "", { class: "loc-item__link btn btn--quiet btn--icon btn--sm", children: [icon("arrow-up-right"), el("span", { class: "sr-only", text: "Open this posting" })] })));
       }
     } else if (all.length) {
-      for (const l of all) ul.append(el("li", { class: "loc-item" }, el("span", { class: "loc-item__text", text: l })));
+      for (const l of all) rows.push(el("li", { class: "loc-item" }, el("span", { class: "loc-item__text", text: l })));
     } else {
-      ul.append(el("li", { class: "loc-item" }, dash("No location listed"), el("span", { class: "muted-2", text: " No location listed" })));
+      rows.push(el("li", { class: "loc-item" }, el("span", { class: "muted-2", text: "No location listed" })));
     }
-    sec.append(el("div", { class: "card card--flush" }, ul));
+    const ul = el("ul", { class: "loc-list" }, ...rows.slice(0, LOC_SHOWN));
+    sec.append(ul);
+    if (rows.length > LOC_SHOWN) {
+      sec.append(disclosure("Show all " + rows.length, el("ul", { class: "loc-list" }, ...rows.slice(LOC_SHOWN)), { class: "acc--plain" }));
+    }
     if (members.length > 1) {
-      sec.append(el("p", { class: "t-meta muted", text: "The company posted this job " + members.length + " times, once for each place. They are shown as one job." }));
+      sec.append(el("p", { class: "side-note", text: "The company posted this job " + members.length + " times, once for each place. They are shown as one job." }));
     }
     return sec;
   }
 
-  // ------------------------------------------------------------------------------------------ record
-
-  function recordSection(j) {
+  function recordCard(j) {
     const kv = el("dl", { class: "kv job-record__kv" });
     const row = (k, v) => {
       if (v === null || v === undefined || v === "") return;
       kv.append(el("dt", { text: k }), el("dd", {}, v));
     };
+    const idButton = (value) => el("button", {
+      type: "button", class: "link-btn mono id-copy", text: String(value), "data-tip": "Copy", "data-tip-pos": "left",
+      onclick: () => A.copyText(String(value), { message: "Copied." }),
+    });
     const source = atsName(j.company_ats_type) + (j.source_family && j.source_family !== j.company_ats_type ? " (" + j.source_family + ")" : "");
-    row("Source system", source);
-    row("Posting id at the source", el("span", { class: "mono", text: j.job_id }));
+    row("First seen", when(j.first_seen_at));
+    row("Posted", j.posted_at ? fmtPosted(j.posted_at) : "Not stated");
+    row("Applicant system", source);
+    row("Source job id", j.job_id ? idButton(j.job_id) : null);
+    row("Internal id", j.id ? idButton(j.id) : null);
     row("Department", j.department || null);
     row("Role and phrase", j.role ? roleName(j.role) + (j.role_keyword ? " · “" + j.role_keyword + "”" : "") : null);
     row("Location judgement", j.location_status ? locationStatusName(j.location_status) : null);
-    row("Posted", j.posted_at ? fmtPosted(j.posted_at) : "Not stated");
-    row("First seen", when(j.first_seen_at));
     row("Last seen", when(j.last_seen_at));
     row("Page last re-checked", j.last_checked_at ? when(j.last_checked_at) : null);
     row("Closed", j.closed_at ? when(j.closed_at) : null);
@@ -584,21 +644,17 @@
     row("AI reading", aiStateName(j.ai_state) + (j.ai_model ? " (" + j.ai_model + ")" : ""));
     row("Shown in the feed", j.shown ? "Yes" : "No" + ((j.hidden_reasons || []).length ? ": " + j.hidden_reasons.join("; ") : ""));
     row("Delayed source", j.company_is_delayed ? "Yes: this source lists jobs late" : null);
-    row("Company groups", (j.company_groups || []).length ? j.company_groups.map(groupName).join(", ") : null);
-    return el("details", { class: "job-record card" },
-      el("summary", { class: "job-record__summary" },
-        icon("chevron-down", { class: "job-record__chev" }),
-        el("span", { class: "t-h2", text: "Record" }),
-        el("span", { class: "muted-2 t-meta", text: "source, dates, AI reading" })),
-      kv);
+    row("Company lists", (j.company_groups || []).length ? j.company_groups.map(groupName).join(", ") : null);
+    return el("section", { class: "card side-card", "aria-labelledby": "h-rec" },
+      el("h2", { class: "side-card__title", id: "h-rec", text: "Record" }), kv);
   }
 
   function keyHint() {
-    const hint = el("p", { class: "job-keys t-small muted-2" });
+    const hint = el("p", { class: "job-keys" });
     const k = (t) => el("kbd", { class: "kbd", text: t });
     hint.append(k("Esc"), " back");
-    if (prevId || nextId) hint.append(" · ", k("←"), " ", k("→"), " previous and next");
-    if (postingHref) hint.append(" · ", k("Enter"), " opens the posting");
+    if (prevId || nextId) hint.append(k("←"), k("→"), " previous / next");
+    if (postingHref) hint.append(k("Enter"), " open posting");
     return hint;
   }
 
@@ -606,22 +662,25 @@
 
   function notFound(message) {
     clear(page);
-    page.append(navBar(), el("div", { class: "empty card" },
-      icon("search", { size: 24 }),
-      el("div", { class: "empty__title", text: "Job not found" }),
-      el("p", { class: "empty__text", text: message || "This job is no longer open or no longer matches your filters." }),
-      el("a", { class: "btn btn--primary", href: "/",
-        onclick: (ev) => { if (plainClick(ev)) { ev.preventDefault(); goBack(); } } }, icon("arrow-left"), "Back to feed")));
+    page.append(topRow(), el("div", { class: "empty card" },
+      icon("search", { size: 20 }),
+      el("div", { class: "empty__title", text: "This job is not in the app" }),
+      el("p", { class: "empty__text", text: message || "It may have closed, or it no longer matches your settings." }),
+      el("a", { class: "btn", href: "/", onclick: (ev) => { if (plainClick(ev)) { ev.preventDefault(); goBack(); } } }, "Back to the feed")));
   }
 
   function loadError(err, retry) {
     clear(page);
-    page.append(navBar(), el("div", { class: "banner banner--problem", role: "alert" }, icon("alert"),
-      el("span", { class: "grow", text: "Could not load this job. " + A.errorText(err) }),
-      el("button", { type: "button", class: "btn btn--sm", onclick: retry }, icon("refresh"), "Try again")));
+    page.append(topRow(), el("div", { class: "empty card" },
+      icon("alert", { size: 20 }),
+      el("div", { class: "empty__title", text: "Could not load this job" }),
+      el("p", { class: "empty__text", text: A.errorText(err) }),
+      el("button", { type: "button", class: "btn", onclick: retry }, "Try again")));
   }
 
   // ------------------------------------------------------------------------------------------ render
+
+  let stuckObserver = null;
 
   function render(j, st) {
     const fr = factIndex(j);
@@ -633,19 +692,40 @@
 
     A.setTitle(j.title + " · Jobs");
     shownJob = j;
+    if (stuckObserver) { stuckObserver.disconnect(); stuckObserver = null; }
+    for (const old of document.querySelectorAll(".job-compact")) old.remove();
     clear(page);
-    const article = el("article", { class: "stack stack--loose job-article", "aria-labelledby": "job-title" });
-    article.append(headBlock(j, f), ...banners(j, f, hiddenOnlyUsPersons), factCards(j, fr, hasFacts), whySection(j, st, hiddenOnlyUsPersons));
-    const says = sayingsSection(j, fr, hasFacts);
-    if (says) article.append(says);
-    article.append(locationsSection(j), recordSection(j), keyHint());
-    page.append(navBar(), article);
+
+    const head = headBlock(j);
+    const compact = compactBar(j);
+    const main = el("div", { class: "job-main stack stack--loose" }, summaryStrip(j, fr, hasFacts), screeningSection(j, st, hiddenOnlyUsPersons));
+    const ev = evidenceSection(j, fr, hasFacts);
+    if (ev) main.append(ev);
+
+    zyLine = el("section", { class: "card side-card", "aria-labelledby": "h-sent", hidden: true },
+      el("h2", { class: "side-card__title", id: "h-sent", text: "Sent to" }), el("div", { class: "side-list", role: "status" }));
+    const side = el("aside", { class: "job-side", "aria-label": "Locations and record" }, zyLine, locationsCard(j), recordCard(j));
+
+    page.append(topRow(), head, ...banners(j, f, hiddenOnlyUsPersons).map((b) => el("div", { class: "job-banner" }, b)),
+      el("div", { class: "job-grid" }, main, side), keyHint());
+    document.body.append(compact);
+    paintZy(j);
+
+    if ("IntersectionObserver" in window) {
+      stuckObserver = new IntersectionObserver(([e]) => {
+        const stuck = !e.isIntersecting && e.boundingClientRect.top < 0;
+        compact.classList.toggle("is-shown", stuck);
+        if (stuck) compact.removeAttribute("inert"); else compact.setAttribute("inert", "");
+        compact.setAttribute("aria-hidden", stuck ? "false" : "true");
+      }, { rootMargin: "-52px 0px 0px 0px" });
+      stuckObserver.observe(head);
+    }
   }
 
   async function load(id) {
     clear(page);
     page.setAttribute("aria-busy", "true");
-    page.append(navBar(), skeletonPage());
+    page.append(topRow(), skeletonPage());
     let job = null;
     let st = null;
     try {
@@ -664,7 +744,7 @@
     }
     page.removeAttribute("aria-busy");
     if (!job) { notFound(); return; }
-    try { await A.visit.init(); } catch (e) { /* the NEW chip is optional */ }
+    try { await A.visit.init(); } catch (e) { /* the NEW mark is optional */ }
     render(job, st);
   }
 
