@@ -585,12 +585,29 @@
       line1.append(el("span", { class: ["sent-dot", "dot", "dot--" + sentTone(entries)], title: "Sent to Zytheq" },
         el("span", { class: "sr-only", text: "Sent to Zytheq" })));
     }
-    const line2 = el("div", { class: "job-row__line2" }, el("span", { class: "job-company", text: r.company_name, title: r.company_name }));
-    const where = locationLine(r, locs, expanded, locsId);
-    if (where.length) line2.append(sep(), ...where);
+    // fact icons: workplace (monitor, building, hybrid) and visa sponsorship (ID card), left of the place
+    const wpName = r.workplace ? J.workplaceName(r.workplace) : "";
+    const icons = el("span", { class: "row-icons" });
+    if (r.workplace && WORKPLACE_ICON[r.workplace]) {
+      icons.append(el("span", { class: "fact-ico fact-ico--wp", "data-tip": wpName, "data-tip-pos": "up" },
+        icon(WORKPLACE_ICON[r.workplace], { size: 16 }), el("span", { class: "sr-only", text: "Workplace: " + wpName })));
+    }
+    const visaTone = r.sponsorship === "offered" ? "good" : (r.sponsorship === "not_offered" ? "problem" : "muted");
+    const visaWord = r.sponsorship === "offered" ? "Sponsors visas" : (r.sponsorship === "not_offered" ? "No sponsorship" : "Sponsorship not stated");
+    icons.append(el("span", { class: "fact-ico fact-ico--" + visaTone, "data-tip": visaWord, "data-tip-pos": "up" },
+      icon("id-card", { size: 16 }), el("span", { class: "sr-only", text: "Visa: " + visaWord })));
+    const flags = [];
+    if (r.us_person_hidden) flags.push("US persons only");
+    if ((r.labels || []).includes("clearance preferred")) flags.push("Clearance preferred");
+    if (flags.length) {
+      icons.append(el("span", { class: "fact-ico fact-ico--caution", "data-tip": flags.join(" · "), "data-tip-pos": "up" },
+        icon("flag", { size: 14 }), el("span", { class: "sr-only", text: flags.join(". ") })));
+    }
+    const line2 = el("div", { class: "job-row__line2" }, el("span", { class: "job-company", text: r.company_name, title: r.company_name }), sep(), icons);
+    for (const n of locationLine(r, locs, expanded, locsId)) line2.append(n);
     const text = el("div", { class: "c-job__text" }, line1, line2);
 
-    // fact columns: type and experience as words, workplace and visa as icons
+    // fact columns: type and experience as words
     const typeName = r.employment_type ? J.employmentName(r.employment_type) : "";
     const expText = J.experienceText(r.min_years, r.max_years);
     const type = el("div", { class: "c-type" });
@@ -599,25 +616,7 @@
     const exp = el("div", { class: "c-exp" });
     if (expText) exp.append(el("span", { class: "sr-only", text: "Experience: " }), expText);
     else exp.append(noneCell("Experience not stated"));
-
-    const wpName = r.workplace ? J.workplaceName(r.workplace) : "";
-    const wp = el("div", { class: "c-wp" });
-    if (r.workplace && WORKPLACE_ICON[r.workplace]) {
-      wp.setAttribute("data-tip", wpName);
-      wp.append(icon(WORKPLACE_ICON[r.workplace], { size: 18 }), el("span", { class: "sr-only", text: "Workplace: " + wpName }));
-    } else wp.append(noneCell("Workplace not stated"));
-
-    const visaTone = r.sponsorship === "offered" ? "good" : (r.sponsorship === "not_offered" ? "problem" : "muted");
-    const visaWord = r.sponsorship === "offered" ? "Sponsors visas" : (r.sponsorship === "not_offered" ? "No sponsorship" : "Sponsorship not stated");
-    const flags = [];
-    if (r.us_person_hidden) flags.push("US persons only");
-    if ((r.labels || []).includes("clearance preferred")) flags.push("Clearance preferred");
-    const visa = el("div", { class: "c-visa", "data-tip": visaWord + (flags.length ? " · " + flags.join(" · ") : "") },
-      el("span", { class: "visa-ico visa-ico--" + visaTone }, icon("id-card", { size: 18 })),
-      flags.length ? el("span", { class: "visa-flag" }, icon("flag", { size: 12 })) : null,
-      el("span", { class: "sr-only", text: "Visa: " + visaWord + (flags.length ? ". " + flags.join(". ") : "") }));
-
-    const facts = el("div", { class: "c-facts" }, type, exp, wp, visa);
+    const facts = el("div", { class: "c-facts" }, type, exp);
 
     let sent = null;
     if (zyOn()) {
@@ -685,19 +684,11 @@
         items.push({ key: "d:" + dk, sig: text + "|" + cnt, make: () => makeDay(text, cnt) });
       }
       const n = isNew(r);
-      const prevNew = i > 0 && isNew(shownRows[i - 1]);
-      const nextNew = i + 1 < shownRows.length && isNew(shownRows[i + 1]);
-      const edge = n ? (prevNew ? "" : "f") + (nextNew ? "" : "l") : "";      // first / last row of the outlined block of new jobs
       const expanded = (r.locations || []).length > 1 && feed.expanded.has(r.group_key);
       items.push({
         key: "r:" + r.group_key, row: r,
-        sig: (n ? "n" + edge : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
-        make: () => {
-          const node = makeRow(r);
-          if (edge.includes("f")) node.classList.add("is-new-first");
-          if (edge.includes("l")) node.classList.add("is-new-last");
-          return node;
-        },
+        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
+        make: () => makeRow(r),
       });
       const next = shownRows[i + 1];
       if (n && (next ? !isNew(next) : !moreHidden)) {
@@ -751,7 +742,6 @@
     ui.head.append(
       el("span", { class: "c-check" }, ui.headCheck), el("span", { class: "c-job", text: "Job" }),
       el("span", { class: "c-type", text: "Type" }), el("span", { class: "c-exp", text: "Experience" }),
-      el("span", { class: "c-wp", text: "Workplace" }), el("span", { class: "c-visa", text: "Visa" }),
       ui.headSent, el("span", { class: "c-seen", text: "Seen" }), el("span", { class: "c-act" }));
   }
 
@@ -943,7 +933,7 @@
       const logo = el("span", { class: "skeleton skeleton--logo" });
       frag.append(el("div", { class: "job-row job-row--skeleton", "aria-hidden": "true" },
         el("div", { class: "c-check" }), el("div", { class: "c-job" }, logo, el("div", { class: "c-job__text" }, t, m)),
-        el("div", { class: "c-facts" }, bar("c-type", 60), bar("c-exp", 50), bar("c-wp", 40), bar("c-visa", 40)),
+        el("div", { class: "c-facts" }, bar("c-type", 60), bar("c-exp", 50)),
         bar("c-seen", 70), el("div", { class: "c-act" })));
     }
     return frag;
@@ -1718,7 +1708,7 @@
 
   // ---- showing and hiding the panel: collapses on wide windows, a drawer on narrow ones
 
-  const narrowQuery = window.matchMedia ? window.matchMedia("(max-width: 1099px)") : { matches: false };
+  const narrowQuery = window.matchMedia ? window.matchMedia("(max-width: 1231px)") : { matches: false };
   const isNarrow = () => !!narrowQuery.matches;
 
   function paintFiltersBtn() {
@@ -1812,7 +1802,7 @@
     const sentinel = el("div", { class: "stick-sentinel", "aria-hidden": "true" });
     bar.before(sentinel);
     if ("IntersectionObserver" in window) {
-      new IntersectionObserver(([e]) => bar.classList.toggle("is-stuck", !e.isIntersecting), { rootMargin: "-53px 0px 0px 0px" }).observe(sentinel);
+      new IntersectionObserver(([e]) => bar.classList.toggle("is-stuck", !e.isIntersecting), { rootMargin: "-" + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--appbar-h")) + 1) + "px 0px 0px 0px" }).observe(sentinel);
     }
     bar.append(
       el("div", { class: "bar-zone" }, ui.filtersBtn, ui.searchBox),

@@ -1932,9 +1932,9 @@ for backfilled jobs is therefore not what the page shows.)
   Applicant system), Workflow (Sent status). Narrow windows show it as a drawer.
 - **List**: column heads with a select-all box (`buildHead`), day headings with counts, rows (`makeRow`), and a rule line
   where the NEW rows end. A row: tick box, company logo (`JobsApp.monogram`), title (links to the Job page) with company and
-  place under it, then Type, Experience, Workplace as an icon (monitor = remote, building = on-site, a hybrid mark), Visa as an
-  ID-card icon (green sponsors, red does not, grey not stated; a small flag for US persons only or clearance), Sent to, Seen.
-  The row is tinted by its role (`data-role`), and the block of NEW rows sits inside one outline (`is-new-first` / `is-new-last`).
+  place under it, then Type, Experience, Sent to, Seen. Workplace (monitor = remote, building = on-site, a hybrid mark) and Visa
+  (ID card: green sponsors, red does not, grey not stated; a small flag for US persons only or clearance) are icons under the
+  title, left of the place. The row is tinted by its role (`data-role`); NEW rows have a bar on the left edge.
   Every row has a tick box; the bulk bar (`buildDock`) appears with the first tick. Columns drop by the width of the list card
   (container queries in `feed.css`).
 
@@ -2041,6 +2041,12 @@ was removed on purpose: the product is meant to be shown to buyers and has to re
   switch, `.seg` (sliding thumb, made by `JobsApp.slide`), `.tabs` (sliding underline), `.chip`, `.status` (dot and word),
   `.badge`, `.pop` / `.menu` (`JobsApp.popover`), `[data-tip]` tooltips, `.table`, `.card`, `.sec-head`, `.banner`, `.empty`,
   `.progress`, `.skeleton`, `.toast`, `.savebar` (also the feed's bulk bar `.dock`), `<dialog class="dlg">`.
+- **Scale**: every px size in the style sheets is 1.12 times the value in `docs/UI-UX-HANDOFF.md` (done once, 2026-12-13; marked at the top
+  of `style.css`; do not scale again). Icons made by `JobsApp.icon` and the icons in the HTML files are scaled by `UI_SCALE` in `common.js`.
+- **Width**: pages use the whole window (`--page-max` and `--content-max` are `none`). Job, Settings and Health arrange their parts in
+  columns on wide windows.
+- **Row colour**: a feed row is tinted by its role with solid colours per theme (`--tint-<role>`, `--tint-<role>-h` in `style.css`),
+  not by blending, so light and dark both read true. New jobs have a bar on the left edge.
 - Page stylesheets hold only layout that belongs to one page.
 
 ---

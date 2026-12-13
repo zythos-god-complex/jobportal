@@ -698,9 +698,9 @@
 
     const head = headBlock(j);
     const compact = compactBar(j);
-    const main = el("div", { class: "job-main stack stack--loose" }, summaryStrip(j, fr, hasFacts), screeningSection(j, st, hiddenOnlyUsPersons));
     const ev = evidenceSection(j, fr, hasFacts);
-    if (ev) main.append(ev);
+    const main = el("div", { class: "job-main stack stack--loose" }, summaryStrip(j, fr, hasFacts),
+      el("div", { class: ["job-duo", !ev && "job-duo--one"] }, screeningSection(j, st, hiddenOnlyUsPersons), ev));
 
     zyLine = el("section", { class: "card side-card", "aria-labelledby": "h-sent", hidden: true },
       el("h2", { class: "side-card__title", id: "h-sent", text: "Sent to" }), el("div", { class: "side-list", role: "status" }));
@@ -717,7 +717,7 @@
         compact.classList.toggle("is-shown", stuck);
         if (stuck) compact.removeAttribute("inert"); else compact.setAttribute("inert", "");
         compact.setAttribute("aria-hidden", stuck ? "false" : "true");
-      }, { rootMargin: "-52px 0px 0px 0px" });
+      }, { rootMargin: "-" + parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--appbar-h")) + "px 0px 0px 0px" });
       stuckObserver.observe(head);
     }
   }

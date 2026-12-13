@@ -362,6 +362,7 @@ const JobsApp = (function () {
     ROLE_NAMES, GROUP_NAMES, ATS_NAMES, WORKPLACE_NAMES, EMPLOYMENT_NAMES, LOCATION_STATUS_NAMES, AI_STATE_NAMES,
     FACT_NAMES, SPONSORSHIP_NAMES, CLEARANCE_NAMES, FACT_SOURCE_NAMES, COMPANY_STATUS_NAMES, CHAIN_STATE_NAMES,
   } = Fmt;
+  const UI_SCALE = 1.12;                 // the whole interface is 1.12 times the plan (see style.css)
   const ICON_URL = "/static/icons.svg";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const STATUS_MS = 20000;
@@ -378,8 +379,9 @@ const JobsApp = (function () {
    *  label the icon is hidden from screen readers (it always sits next to words). */
   function icon(name, opts) {
     const o = opts || {};
-    const size = o.size || 16;
+    const size = Math.round((o.size || 16) * UI_SCALE);
     const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("data-s", "1");
     svg.setAttribute("class", "icon" + (o.class ? " " + o.class : ""));
     svg.setAttribute("width", String(size));
     svg.setAttribute("height", String(size));
@@ -1398,7 +1400,18 @@ const JobsApp = (function () {
     paint();
   }
 
+  /** Icons written into the HTML files (not made by icon()) get the same scale as everything else. */
+  function scaleStaticIcons() {
+    for (const svg of $$("svg.icon:not([data-s])")) {
+      const w = Number(svg.getAttribute("width")) || 16;
+      svg.setAttribute("width", String(Math.round(w * UI_SCALE)));
+      svg.setAttribute("height", String(Math.round((Number(svg.getAttribute("height")) || w) * UI_SCALE)));
+      svg.setAttribute("data-s", "1");
+    }
+  }
+
   function init() {
+    scaleStaticIcons();
     const page = document.body.dataset.page;
     highlightNav(page === "job" ? "feed" : page);
     baseTitle = document.title || "Jobs";
