@@ -6,9 +6,14 @@ in data/logos/<company id>.<ext>. The dashboard loads the pictures from this app
 the browser never contacts an outside site. A company without a usable picture gets a marker file
 (<company id>.none) and keeps its letter tile; it is asked again after RETRY_DAYS.
 
-Services, both free and without a key (they are told the company's domain, nothing else):
-  1. Google's favicon service   https://www.google.com/s2/favicons?domain=<domain>&sz=128
-  2. DuckDuckGo's icon service  https://icons.duckduckgo.com/ip3/<domain>.ico     (when 1 has nothing usable)
+Services (they are told the company's domain, nothing else):
+  0. Logo.dev                   https://img.logo.dev/<domain>?token=<key>   only when LOGO_DEV_KEY is in .env;
+                                real logos rather than browser-tab icons. The key is never logged.
+  1. Google's favicon service   https://www.google.com/s2/favicons?domain=<domain>&sz=128        (no key)
+  2. DuckDuckGo's icon service  https://icons.duckduckgo.com/ip3/<domain>.ico                    (no key)
+Each is asked only when the one before it has nothing usable. The first time a Logo.dev key is present the
+pictures fetched without it are thrown away once (the file data/logos/logodev.flag remembers that), so every
+company gets the better picture.
 
 This is not job-site fetching: like the AI and Zytheq clients it has an HTTP client of its own, at one request a
 second. Runs as its own asyncio task, so it never delays a fetch cycle.
@@ -29,6 +34,9 @@ from jobportal.store import CompanyRow, Repository
 
 log = logging.getLogger(__name__)
 
+ENV_NAME = "LOGO_DEV_KEY"
+LOGODEV_URL = "https://img.logo.dev/{domain}"
+LOGODEV_FLAG = "logodev.flag"
 GOOGLE_URL = "https://www.google.com/s2/favicons"
 DUCK_URL = "https://icons.duckduckgo.com/ip3/{domain}.ico"
 GAP_S = 1.0                  # between two requests
@@ -49,6 +57,10 @@ _ICO_MAGIC = bytes([0, 0, 1, 0])
 
 class _ServiceDown(Exception):
     """The logo service could not be reached or refused: nothing is recorded for the company."""
+
+    def __init__(self, reason: str, status: int | None = None) -> None:
+        super().__init__(reason)
+        self.status = status
 
 
 def logo_files(logos_dir: Path) -> dict[int, tuple[str, float]]:
@@ -84,9 +96,10 @@ def picture_width(data: bytes, ext: str) -> int | None:
 
 
 class LogoWorker:
-    def __init__(self, repo: Repository, logos_dir: Path, *, user_agent: str,
+    def __init__(self, repo: Repository, logos_dir: Path, *, user_agent: str, logo_dev_key: str = "",
                  client: httpx.AsyncClient | None = None) -> None:
         self.repo, self.dir = repo, Path(logos_dir)
+        self._key = (logo_dev_key or "").strip()      # a secret: only ever sent to img.logo.dev, never logged
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(connect=10.0, read=20.0, write=10.0, pool=10.0),
@@ -121,7 +134,20 @@ class LogoWorker:
             except asyncio.TimeoutError:
                 pass
 
+    def _start_over_for_logodev(self) -> None:
+        """Once, when a Logo.dev key first appears: forget the pictures and markers fetched without it."""
+        flag = self.dir / LOGODEV_FLAG
+        if not self._key or flag.exists():
+            return
+        self.dir.mkdir(parents=True, exist_ok=True)
+        for company_id, (ext, _mtime) in logo_files(self.dir).items():
+            with contextlib.suppress(OSError):
+                (self.dir / f"{company_id}.{ext}").unlink()
+        flag.write_text("pictures from here on were asked from Logo.dev first\n", encoding="utf-8")
+        log.info("logos: a Logo.dev key is set; fetching every company's logo again")
+
     def _todo(self) -> list[CompanyRow]:
+        self._start_over_for_logodev()
         have = logo_files(self.dir)
         retry_before = time.time() - RETRY_DAYS * 86400
         out = []
@@ -158,11 +184,11 @@ class LogoWorker:
         try:
             resp = await self._client.get(url, params=params)
         except httpx.HTTPError as exc:
-            raise _ServiceDown(type(exc).__name__) from None
+            raise _ServiceDown(type(exc).__name__) from None     # never str(exc): it can carry the address and key
         if resp.status_code in (400, 404):
             return None
         if resp.status_code != 200:
-            raise _ServiceDown(f"HTTP {resp.status_code}")
+            raise _ServiceDown(f"HTTP {resp.status_code}", resp.status_code)
         ext = _EXT_OF.get(resp.headers.get("content-type", "").split(";")[0].strip().lower())
         data = resp.content
         if ext is None or not MIN_BYTES <= len(data) <= MAX_BYTES:
@@ -172,11 +198,30 @@ class LogoWorker:
             return None
         return data, ext
 
+    async def _from_logodev(self, domain: str) -> tuple[bytes, str] | None:
+        if not self._key:
+            return None
+        try:
+            return await self._fetch(LOGODEV_URL.format(domain=domain),
+                                     {"token": self._key, "size": "128", "format": "png", "fallback": "404"})
+        except _ServiceDown as exc:
+            if exc.status in (401, 403):
+                # A wrong key must not stop logos altogether: carry on with the free services until a restart.
+                log.warning("logos: Logo.dev refused the key (HTTP %s). Check the %s line in the .env file, then "
+                            "stop and start the app. Using the free icon services meanwhile.", exc.status, ENV_NAME)
+                self._key = ""
+                return None
+            raise
+
     async def _one(self, company: CompanyRow) -> bool:
         domain = host_of(company.website)
         found: tuple[bytes, str] | None = None
         if domain and "." in domain:
-            found = await self._fetch(GOOGLE_URL, {"domain": domain, "sz": "128"})
+            found = await self._from_logodev(domain)
+            if found is None and self._key:
+                await asyncio.sleep(GAP_S)
+            if found is None:
+                found = await self._fetch(GOOGLE_URL, {"domain": domain, "sz": "128"})
             if found is None:
                 await asyncio.sleep(GAP_S)
                 found = await self._fetch(DUCK_URL.format(domain=domain))

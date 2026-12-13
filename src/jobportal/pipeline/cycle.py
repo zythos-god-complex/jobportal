@@ -139,7 +139,8 @@ class AppRuntime:
         zytheq = ZytheqWorker(repo, inbox, user_agent=config.user_agent) if inbox is not None else None
         logos = None
         if getattr(config, "company_logos", False):
-            logos = LogoWorker(repo, config.db_path.parent / "logos", user_agent=config.user_agent)
+            logos = LogoWorker(repo, config.db_path.parent / "logos", user_agent=config.user_agent,
+                               logo_dev_key=str(config.env.get("LOGO_DEV_KEY") or ""))
         return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker, title_worker,
                    zytheq=zytheq, zytheq_problem=zytheq_problem, logos=logos)
 

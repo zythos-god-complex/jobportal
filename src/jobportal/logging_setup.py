@@ -21,7 +21,7 @@ MAX_BYTES = 5 * 1024 * 1024
 BACKUP_COUNT = 4                 # jobportal.log + 4 backups = 5 files, 25 MB in total
 REDACTED = "[redacted]"
 MIN_SECRET_LEN = 6               # shorter values are not treated as secrets (they would mangle ordinary text)
-DEFAULT_KEY_ENVS = ("GROQ_API_KEY", "ZYTHEQ_INBOX_URL")
+DEFAULT_KEY_ENVS = ("GROQ_API_KEY", "ZYTHEQ_INBOX_URL", "LOGO_DEV_KEY")
 _SECRET_PARAMS = ("key", "apikey", "api_key", "token", "secret")   # query parameters of an address that are secrets
 
 _GROQ_KEY = re.compile(r"gsk_[A-Za-z0-9_\-]{6,}")

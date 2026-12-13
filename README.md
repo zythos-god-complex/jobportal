@@ -96,6 +96,7 @@ The feed and the job page show a company's logo where one can be found, and the 
 - Those two services are told the company's website name, nothing else. No account or key is needed.
 - Only companies with a `website` in `config\companies.csv` can get one. Most "Board directory" companies have none, so they keep the letter tile; fill in `website` for the ones you care about.
 - A company with no usable picture is asked again after 30 days. Logos appear after a page reload.
+- **Better logos with Logo.dev (optional):** open `.env` in Notepad and add a line `LOGO_DEV_KEY=` followed by your Logo.dev **publishable** key (it starts with `pk_`), no spaces or quotes. Save, then **stop.bat** and **start.bat**. The app then asks Logo.dev first, and fetches every company's logo again once so all of them get the better picture. Logo.dev's free plan asks for a "Logos provided by Logo.dev" link; the dashboard does not show one.
 - **Turn it off:** add the line `company_logos: false` to `config\app.yaml`, then **stop.bat** and **start.bat**. Pictures already saved stay; delete the `data\logos` folder to remove them.
 
 ## Show today's postings once
