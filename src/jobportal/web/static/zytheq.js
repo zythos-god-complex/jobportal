@@ -360,8 +360,11 @@
     if (tooMany) u.sendLabel.textContent = "Too many at once";
     else if (who === 0) u.sendLabel.textContent = "Choose who it is for";
     else if (sends === 0) u.sendLabel.textContent = "Nothing new to send";
-    else if (big && send.armed) u.sendLabel.textContent = "Yes, send " + J.plural(n, "job");
+    else if (big && send.armed) u.sendLabel.textContent = "Press again to send all " + J.fmtNumber(n);
     else u.sendLabel.textContent = n === 1 ? "Send" : "Send " + J.plural(n, "job");
+    const danger = big && send.armed && !tooMany;
+    u.send.classList.toggle("btn--danger", danger);
+    u.send.classList.toggle("btn--primary", !danger);
 
     const parts = ["Nothing is applied to from here: the jobs land in Zytheq's Job inbox for the people you tick."];
     if (who > 1 && sends > 0) parts.push("Each person gets their own copy.");
@@ -422,6 +425,8 @@
       send.armed = true;
       setSendStatus("Press again to send all " + J.fmtNumber(n) + ".");
       paintSend();
+      clearTimeout(send.armTimer);
+      send.armTimer = setTimeout(() => { send.armed = false; setSendStatus(""); paintSend(); }, 5000);   // the second press must come soon
       return;
     }
     send.busy = true;
@@ -487,7 +492,7 @@
     u.status = el("span", { class: "dlg__status", role: "status", "aria-live": "polite" });
     u.cancel = el("button", { type: "button", class: "btn", onclick: close }, "Cancel");
     u.sendLabel = el("span", { text: "Send" });
-    u.send = el("button", { type: "button", class: "btn btn--primary", onclick: doSend }, J.icon("send"), u.sendLabel);
+    u.send = el("button", { type: "button", class: "btn btn--primary", onclick: doSend }, u.sendLabel);
 
     send.dlg = el("dialog", { class: "dlg dlg--zy", "aria-labelledby": "zy-send-title" },
       windowHead("zy-send-title", "Send to Zytheq", close),
@@ -505,6 +510,8 @@
     send.jobs = (Array.isArray(jobs) ? jobs : []).filter((j) => j && Number.isInteger(j.id));
     if (!send.jobs.length) return;
     send.opts = opts || {};
+    const title = send.dlg.querySelector("#zy-send-title");
+    if (title) title.textContent = send.jobs.length === 1 ? "Send 1 job to Zytheq" : "Send " + J.fmtNumber(send.jobs.length) + " jobs to Zytheq";
     send.force = false;
     send.armed = false;
     send.error = "";
@@ -627,9 +634,9 @@
     u.status = el("span", { class: "dlg__status", role: "status", "aria-live": "polite" });
     u.retryLabel = el("span", { text: "Try again now" });
     u.retry = el("button", { type: "button", class: "btn", onclick: retryOutbox }, J.icon("refresh"), u.retryLabel);
-    u.close = el("button", { type: "button", class: "btn btn--primary", onclick: close }, "Done");
+    u.close = el("button", { type: "button", class: "btn", onclick: close }, "Close");
     box.dlg = el("dialog", { class: "dlg dlg--zy", "aria-labelledby": "zy-outbox-title" },
-      windowHead("zy-outbox-title", "Zytheq outbox", close),
+      windowHead("zy-outbox-title", "Outbox", close),
       el("div", { class: "dlg__body" }, u.lead, u.problem.el, u.lists),
       el("div", { class: "dlg__foot" }, u.status, u.retry, u.close));
     box.dlg.addEventListener("click", (ev) => { if (ev.target === box.dlg) close(); });

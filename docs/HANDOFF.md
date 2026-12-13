@@ -88,7 +88,8 @@ These are his words where they are quoted.
    yourself in one chat. If the session shows a reminder that multi-agent mode ("ultracode", workflows) is on,
    his instruction still stands: he never took it back.
 8. **The dashboard must look designed.** He rejected the first version as "AI slop". The current look is the
-   "night desk" theme (Part 19). New screens must use its tokens and components, not invent a look.
+   look. It was replaced on 2026-12-13 by a calmer work-surface design (Part 19.11, plan in `docs/UI-UX-HANDOFF.md`). New screens
+   must use its tokens and components, not invent a look.
 9. **Privacy.** His email address is private and must not be sent to any outside service. The folder path of
    the app on his PC contains his user name and is left out of every document. His Zytheq screenshots showed a
    real candidate's name, email, phone, city and visa status: none of that may be copied into a document, a
@@ -229,7 +230,8 @@ CLAUDE.md               read by Claude Code at the start of a session: his rules
 README.md               what the owner reads: install, start, settings, what each page means
 PLAN.md                 the original plan; section 0 is the real build status and the first-day findings
 docs/HANDOFF.md         this file
-docs/UI_PLAN.md         the dashboard's UI and UX plan (layout and behaviour still apply; colours were replaced)
+docs/UI-UX-HANDOFF.md  the plan the dashboard's current design was built from (tokens, components, motion, every page)
+docs/UI_PLAN.md         the older plan (superseded by the one above)
 docs/ZYTHEQ-REPLY.md    the portal's side of the conversation with the chat that builds Zytheq
 docs/zytheq-ui/         a UI plan, stylesheet and reference screens made FOR Zytheq (not used by this app)
 config/app.yaml         port, cycle length, show_posted_since, first_look_days, AI title token cap
@@ -1920,16 +1922,19 @@ function called from `updateRail`.
 for backfilled jobs is therefore not what the page shows.)
 
 **The page, top to bottom.**
-- **Hero**: the date, a headline with the number of new jobs, and a countdown ring to the next check (built
-  in script; `paintHero`, `tickHero` every second).
-- **Bar** (`buildBar`): Filters button (narrow windows), the count, All / New switch (`n`), Mark all seen,
-  **Select**, **Export**, **Zytheq** (outbox, shown once Zytheq is set up), density switch.
-- **Rail** (`buildRail`), in this order: search, Role, Location, Arrangement, Posted within, Level,
-  Experience, Group, Company, Job type, Source system, Zytheq, Visa and flags, Reset filters, a key list.
-- **List**: day headings, rows (`makeRow`), and a rule line where the NEW rows end. A row has the time
-  gutter, the company's monogram tile (or the tick box while selecting), title (a link to the posting in a new
-  tab), NEW and "AI checking" marks, role tag, company, locations ("+N more" expands), group chips, flag
-  chips, the Zytheq chip, four fact cells (arrangement, type, experience, visa), and a chevron to the Job page.
+- **Page header**: "Feed" and one sentence (`paintHead`): "6 new since 3:45 am · 23 open matches". The countdown lives in the
+  app bar's status pill.
+- **Toolbar** (`buildBar`, sticky): the filter-panel toggle (`[`), search, All / New, Mark all as seen, the count,
+  **Export**, **Outbox** (once Zytheq is set up), density switch.
+- **Role row** (`buildRoleRow`) and **active-filter chips** (`buildActiveRow`, `activeChips`): what is on, one chip each, Clear all.
+- **Filter panel** (`buildRail`): four groups with collapsible sections (`section`, open state in `localStorage` `jobs.rail`):
+  Job (Location, Workplace, Job type, Level, Experience, Posted within), Eligibility, Company (Company, Company list,
+  Applicant system), Workflow (Sent status). Narrow windows show it as a drawer.
+- **List**: column heads with a select-all box (`buildHead`), day headings with counts, rows (`makeRow`), and a rule line
+  where the NEW rows end. A row answers three questions: what it is (title links to the Job page, company, place, first
+  company list), can the candidate take it (role, workplace, type, experience, eligibility), has it been handled (sent,
+  seen). Every row has a tick box; the bulk bar (`buildDock`) appears with the first tick. Columns drop by the width of the
+  list card (container queries in `feed.css`).
 - **States** (`describeState`): first look in progress, no matching jobs yet, no new jobs, no jobs match
   these filters; plus a skeleton while loading and an error panel.
 - **Dock** (`buildDock`, `updateDock`): the bar at the bottom while rows are ticked: the count, "Select all N",
@@ -1939,10 +1944,10 @@ for backfilled jobs is therefore not what the page shows.)
 `j` / `k` or arrows move the highlight, `Enter` opens the posting, `d` opens the Job page, `x` ticks the
 highlighted row, `Esc` clears search / closes the rail / ends selecting.
 
-**Selecting.** `togglePicking`, `onPickClick` (Shift+click takes the range), `togglePick`, `selectAllShown`
+**Selecting.** `onPickClick` (Shift+click takes the range), `togglePick`, `selectAllShown`
 (every row the filters show, not only the drawn ones), `pruneSelection` (a row the filters hide loses its
 tick), `selectedRows`, `postingFor(row)` (when the Location filter is on and the row stands for several
-postings, the posting in a filtered place is the one sent), `sendSelected`, `exportSelected`, `endPicking`.
+postings, the posting in a filtered place is the one sent), `sendSelected`, `exportSelected`, `clearSelection`.
 
 **Session storage** (this tab only): `jobs.feedOrder` (the ids of the filtered list, at most 2,000, for the
 Job page's Previous / Next), `jobs.feedView` (`{scrollY, shown, cursor, newOnly}`, written when the feed is
@@ -2015,31 +2020,30 @@ chart of the last 24 hours coloured by `runTone`, and a table of recent runs wit
 button), and **Companies** (tabs Problems / Working / Not set up / All, search, sortable columns, 100 rows at
 a time).
 
-## 19.11 Styles: the "night desk" system (`style.css`)
+## 19.11 Styles: the design system (`style.css`)
 
-The first dashboard was rejected as generic. The current look was designed on purpose and every new screen
-must use it:
+Built from `docs/UI-UX-HANDOFF.md`. The earlier "night desk" look (glow, dot grid, glass panels, gradients, serif italics)
+was removed on purpose: the product is meant to be shown to buyers and has to read as a calm, dense work surface.
 
-- **Canvas**: near-black (`--page #08080A`) with a warm glow at the top; cards are glass panels with a hairline
-  border (`--line`).
-- **One accent**, ember (`--accent #FF8F45`, gradient `--grad` from `#FFD9A0` through `#FF8F45` to `#FF5A6E`),
-  which means **new or live**. Green, amber and red (`--good`, `--caution`, `--problem`) only ever mean good,
-  caution and problem. Violet (`--ai`) marks AI.
-- **Type**: Geist for the interface, Geist Mono for numbers and small labels, Instrument Serif italic for the
-  few large moments (the hero headline). All bundled; nothing is loaded from outside.
-- **Roles** have fixed colours (`--role-product_manager` and so on).
-- **Themes**: dark is the default; `<html data-theme="light">` and `data-theme="system"` are complete token
-  sets. `<html data-density="compact">` tightens rows.
-
-`style.css` sections: tokens (dark, light, system), type and space, reset, text utilities, layout helpers,
-page frame (floating header, pill, nav), dots and badges and monogram tiles, chips, buttons (`.btn`,
-`--primary`, `--quiet`, `--sm`, `--icon`), forms (`.seg` segmented control, `.switch`, inputs, `.search`),
-tabs, tables, progress, skeletons, feedback (banners, empty states, tiles, verdict, toasts, save bar),
-windows (`<dialog class="dlg">`, used by Export and Zytheq), reduced motion.
-
-Component classes are reused across pages; page files (`feed.css`, `job.css`, `settings.css`, `health.css`)
-hold only layout that belongs to one page. `docs/UI_PLAN.md` describes the layout and behaviour decisions in
-full (its colour section is out of date).
+- **Surfaces**: flat. `--bg`, `--surface`, `--surface-2`, `--surface-3`, hairline `--border` / `--border-strong`, one shadow
+  scale (`--e1` to `--e3`). No gradients, no `backdrop-filter`.
+- **Ink is the primary colour.** Primary buttons, checked boxes, the active tab and the bulk bar are `--text` on `--on-ink`.
+- **Ember (`--accent`) means new or live and nothing else**: the NEW dot and row edge, the new count, a check that is
+  running, a seen-time under an hour, the focus ring. Green, amber and red only mean good, caution and problem. Violet marks AI.
+  Role colours are a 6 px dot only.
+- **Type**: Geist for the interface, Geist Mono for timestamps and ids. Sentence case; no uppercase except the four filter
+  group names. The serif files stay in `static/fonts/` but are not loaded.
+- **Shape and space**: radii 4 / 6 / 8 / 10 / 12; a 4 px spacing scale; `--appbar-h` 52, `--toolbar-h` 48, `--rail-w` 264.
+- **Themes**: the default follows Windows (`data-theme="system"`); `light` and `dark` are complete token sets.
+  `<html data-density="compact">` tightens rows. Changing the theme crossfades the page.
+- **Motion tokens** (`--dur-1..5`, `--ease-out/in/in-out/pop`) and the reduced-motion block are in `style.css`. Only
+  `transform`, `opacity` and `grid-template-rows` animate. Cross-document view transitions (`@view-transition`) make the page
+  change a crossfade and slide the nav underline; the job title glides from the feed row to the Job page header.
+- **Components** in `style.css`: `.btn` (`--primary`, `--quiet`, `--danger`, `--sm`, `--icon`), inputs, checkbox / radio /
+  switch, `.seg` (sliding thumb, made by `JobsApp.slide`), `.tabs` (sliding underline), `.chip`, `.status` (dot and word),
+  `.badge`, `.pop` / `.menu` (`JobsApp.popover`), `[data-tip]` tooltips, `.table`, `.card`, `.sec-head`, `.banner`, `.empty`,
+  `.progress`, `.skeleton`, `.toast`, `.savebar` (also the feed's bulk bar `.dock`), `<dialog class="dlg">`.
+- Page stylesheets hold only layout that belongs to one page.
 
 ---
 

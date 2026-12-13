@@ -40,6 +40,11 @@ Besides your own lists (Fortune 500, S&P 500, unicorns, Cloud 100, AI 50, Fast 5
 - **Too many jobs from them?** In the feed, tick the lists you want to see (every list except "Board directory", for example). To stop watching one company, set its `enabled` to `no`.
 - **A company name looks odd** ("Lyrahealth"). Ashby and Lever do not publish the company name, so it is built from the board id. Rename it in the `name` column if you like.
 
+## The dashboard's look
+- **Theme**: it follows Windows by default. The round button at the top right changes it (System, Light, Dark).
+- **The status pill** at the top right shows when the app last checked and when it will next. Click it for the details (next check as a countdown, how long the last one took, first-look progress).
+- **Click a job** to read its detail page. The **Open posting** button there (and the arrow at the end of a row, or **Enter**) opens the company's own page. **Esc** goes back to the feed.
+
 ## Edit filters
 Open the **Settings** page in the dashboard (roles to include/exclude, experience range, job types, toggles). Changes apply at once to jobs already stored.
 

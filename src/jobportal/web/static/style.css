@@ -113,24 +113,9 @@
 }
 :root[data-density="compact"] { --card-pad: 16px; }
 
-/* ---------- aliases for the rollout (removed in the last phase) ---------- */
-:root {
-  --page: var(--bg); --raised: var(--surface); --card: var(--surface); --card-shadow: none;
-  --sunken: var(--surface-3); --hover: var(--surface-3); --line: var(--border); --line-strong: var(--border-strong);
-  --ink: var(--text); --ink-2: var(--text-2); --ink-3: var(--text-3); --ink-4: var(--text-4);
-  --on-accent: var(--on-ink); --grad: var(--text); --accent-glow: transparent;
-  --r-ctl: var(--r-md); --r-card: var(--r-lg); --r-pill: var(--r-full);
-  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
-  --t-fast: var(--dur-2); --t-med: var(--dur-3); --ease: var(--ease-out);
-  --header-h: var(--appbar-h);
-  --fs-h1: 20px; --lh-h1: 28px; --fs-h2: 15px; --lh-h2: 22px; --fs-body: 14px; --lh-body: 20px;
-  --fs-meta: 13px; --lh-meta: 18px; --fs-small: 12px; --lh-small: 16px; --fs-title: 14px; --lh-title: 20px;
-  --w-wide: var(--page-max); --w-medium: var(--content-max); --w-narrow: 960px;
-  --skeleton-a: var(--surface-3); --skeleton-b: var(--border); --visited: var(--text-3);
-  --shadow-float: var(--e2); --glass: var(--surface);
-}
+/* density: rows and table rows */
+:root { --row-pad-y: 12px; }
 :root[data-density="compact"] { --row-pad-y: 6px; }
-:root { --row-pad-y: 12px; --ctl-h-legacy: 32px; }
 
 /* ---------- reset and base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
@@ -709,6 +694,19 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
   .dlg { width: 100vw; max-width: 100vw; max-height: 92vh; margin: auto 0 0; border-radius: var(--r-xl) var(--r-xl) 0 0; }
 }
 
+/* export window: field tiles in three columns, a full-width format control, a progress line above the foot */
+.export-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.type-tile { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); cursor: pointer; font-size: 14px; transition: background var(--dur-1) linear; }
+.type-tile:hover { background: var(--surface-3); }
+.type-tile:has(input:checked) { background: var(--surface-3); }
+.export-tile { flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; }
+.export-tile__hint { flex: 1 0 100%; padding-left: 26px; margin-top: -6px; font-size: 12px; color: var(--text-3); }
+.seg--full { display: flex; width: 100%; }
+.seg--full .seg__btn { flex: 1 1 0; }
+.dlg__progress { height: 4px; background: var(--surface-3); }
+.dlg__progress-bar { display: block; height: 100%; width: 0; background: var(--text); transition: width var(--dur-4) var(--ease-in-out); }
+@media (max-width: 559px) { .export-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* ---------- Zytheq windows (zytheq.js) ---------- */
 .zy-lead { font-size: 14px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
 .zy-pick { display: flex; flex-direction: column; gap: 8px; }
@@ -733,6 +731,8 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .zy-setup__steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 18px; color: var(--text-2); }
 .zy-counts { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .zy-lists { display: flex; flex-direction: column; gap: 20px; }
+.zy-lists .dlg__label { position: sticky; top: -20px; z-index: 1; margin: 0; padding: 8px 0; background: var(--surface); }
+.zy-line { min-height: 40px; justify-content: center; }
 .zy-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
 .zy-line { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .zy-line:last-child { border-bottom: 0; }
