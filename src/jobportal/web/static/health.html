@@ -14,19 +14,15 @@
 <header class="app-header">
   <div class="app-header__inner">
     <a class="brand" href="/" aria-label="Jobs, home"><span class="brand__mark" aria-hidden="true"></span><span>Jobs</span></a>
-    <nav class="app-nav" aria-label="Main">
+    <nav class="app-nav" id="app-nav" aria-label="Main">
       <a class="nav-link" id="nav-feed" href="/">Feed <span class="nav-badge" id="nav-new" hidden><span id="nav-new-n">0</span><span class="sr-only"> new jobs</span></span></a>
       <a class="nav-link" id="nav-settings" href="/settings.html">Settings</a>
-      <a class="nav-link" id="nav-health" href="/health.html">Health <span class="nav-dot" id="nav-health-dot" data-level="" title="Health"></span><span class="sr-only" id="nav-health-dot-text"></span></a>
+      <a class="nav-link" id="nav-health" href="/health.html">Health <span class="nav-dot" id="nav-health-dot" data-level=""></span><span class="sr-only" id="nav-health-dot-text"></span></a>
     </nav>
     <div class="header-tools">
-      <a class="pill" id="status-pill" href="/health.html" data-state="loading"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text" id="status-text">Checking status&hellip;</span></a>
+      <button type="button" class="pill" id="status-pill" data-state="loading" aria-haspopup="dialog" aria-expanded="false"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text" id="status-text">Checking status&hellip;</span><svg class="pill__ring" id="status-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.5"></circle><circle id="status-ring-bar" cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="34.56" stroke-dashoffset="34.56"></circle></svg></button>
       <span class="sr-only" id="status-live" role="status" aria-live="polite"></span>
-      <div class="seg theme-switch" id="theme-switch" role="radiogroup" aria-label="Theme">
-        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="system" title="Match Windows"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"></use></svg><span class="sr-only">System</span></button>
-        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="light" title="Light"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"></use></svg><span class="sr-only">Light</span></button>
-        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="dark" title="Dark"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"></use></svg><span class="sr-only">Dark</span></button>
-      </div>
+      <button type="button" class="btn btn--icon btn--quiet" id="theme-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Theme" data-tip="Theme" data-tip-pos="left"><svg class="icon" id="theme-btn-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"></use></svg></button>
     </div>
   </div>
 </header>
@@ -36,7 +32,7 @@
   <h1 class="page-title">Health</h1>
   <div class="cluster h-actions">
     <span class="page-sub" id="h-run-msg" role="status" aria-live="polite"></span>
-    <button type="button" class="btn btn--primary" id="h-run-btn">Run a check now</button>
+    <button type="button" class="btn" id="h-run-btn">Run check now</button>
   </div>
 </div>
 
@@ -45,33 +41,35 @@
 <div class="h-sections stack stack--loose" id="h-sections">
   <div class="tiles" id="h-tiles" role="group" aria-label="Key numbers" aria-busy="true"></div>
 
-  <section class="stack" aria-labelledby="h-checks-title">
-    <div class="spread">
-      <h2 id="h-checks-title">Checks, last 24 hours</h2>
-      <span class="t-meta muted" id="h-checks-meta"></span>
+  <section class="stack stack--tight" aria-labelledby="h-checks-title">
+    <div class="sec-head">
+      <h2 class="sec-head__title" id="h-checks-title">Checks, last 24 hours</h2>
+      <div class="sec-head__meta"><span class="h-legend" id="h-checks-legend"></span><span id="h-checks-meta"></span></div>
     </div>
     <div id="h-checks" aria-busy="true"></div>
   </section>
 
-  <section class="stack" aria-labelledby="h-sources-title">
-    <div class="spread">
-      <h2 id="h-sources-title">Sources</h2>
-      <span class="t-meta muted" id="h-sources-meta"></span>
-    </div>
-    <div class="card" id="h-sources" aria-busy="true"></div>
-  </section>
+  <div class="h-pair">
+    <section class="stack stack--tight" aria-labelledby="h-sources-title">
+      <div class="sec-head">
+        <h2 class="sec-head__title" id="h-sources-title">Sources</h2>
+        <span class="sec-head__meta" id="h-sources-meta"></span>
+      </div>
+      <div class="card" id="h-sources" aria-busy="true"></div>
+    </section>
 
-  <section class="stack" aria-labelledby="h-ai-title">
-    <div class="spread">
-      <h2 id="h-ai-title">AI models</h2>
-      <span class="t-meta muted" id="h-ai-meta"></span>
-    </div>
-    <div id="h-ai" aria-busy="true"></div>
-  </section>
+    <section class="stack stack--tight" aria-labelledby="h-ai-title">
+      <div class="sec-head">
+        <h2 class="sec-head__title" id="h-ai-title">AI models</h2>
+        <span class="sec-head__meta" id="h-ai-meta"></span>
+      </div>
+      <div id="h-ai" aria-busy="true"></div>
+    </section>
+  </div>
 
-  <section class="stack" aria-labelledby="h-companies-title">
-    <div class="spread">
-      <h2 id="h-companies-title">Companies</h2>
+  <section class="stack stack--tight" aria-labelledby="h-companies-title">
+    <div class="sec-head">
+      <h2 class="sec-head__title" id="h-companies-title">Companies</h2>
       <label class="search h-search">
         <span class="sr-only">Find a company</span>
         <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-search"></use></svg>
@@ -79,10 +77,10 @@
       </label>
     </div>
     <div id="h-tabs"></div>
-    <div id="h-company-panel" role="tabpanel" class="stack" aria-live="off">
+    <div id="h-company-panel" role="tabpanel" class="stack stack--tight" aria-live="off">
       <div id="h-company-note"></div>
       <div class="table-wrap" id="h-company-wrap">
-        <table class="table table--dense h-ctable">
+        <table class="table table--dense table--sticky h-ctable">
           <caption class="sr-only">Companies in the selected list</caption>
           <thead id="h-chead"></thead>
           <tbody id="h-cbody"></tbody>

@@ -18,7 +18,7 @@
     { key: "link", label: "Link" },
     { key: "role", label: "Role" },
     { key: "level", label: "Level" },
-    { key: "arrangement", label: "Arrangement" },
+    { key: "arrangement", label: "Workplace" },
     { key: "job_type", label: "Job type" },
     { key: "experience", label: "Experience" },
     { key: "visa", label: "Visa sponsorship" },
@@ -29,7 +29,7 @@
     { key: "description", label: "Job description" },
   ];
   const FORMATS = [
-    { value: "csv", label: "Excel (CSV)" },
+    { value: "csv", label: "CSV for Excel" },
     { value: "text", label: "Text" },
     { value: "json", label: "JSON" },
   ];
@@ -202,7 +202,12 @@
       let descriptions = new Map();
       if (state.fields.has("description")) {
         setStatus("Reading descriptions…");
-        descriptions = await fetchDescriptions(rows, (done, total) => setStatus("Reading descriptions: " + J.fmtNumber(done) + " of " + J.fmtNumber(total)));
+        ui.progress.hidden = false;
+        ui.progress.firstChild.style.width = "0%";
+        descriptions = await fetchDescriptions(rows, (done, total) => {
+          setStatus("Fetching descriptions, " + J.fmtNumber(done) + " of " + J.fmtNumber(total) + "…");
+          ui.progress.firstChild.style.width = (total ? done / total * 100 : 100) + "%";
+        });
       }
       const ctx = { level: current.ctx.level, descriptions };
       const table = rows.map((r) => fields.map((f) => valueOf(f.key, r, ctx)));
@@ -228,6 +233,7 @@
       J.toast("The export did not work: " + J.errorText(e), { kind: "problem" });
     } finally {
       busy = false;
+      if (ui.progress) ui.progress.hidden = true;
       paint();
     }
   }
@@ -254,6 +260,7 @@
   function paint() {
     if (!dlg) return;
     const n = current.rows.length;
+    ui.title.textContent = n ? "Export " + J.plural(n, "job") : "Export";
     ui.count.textContent = n
       ? J.plural(n, "job") + ": " + (current.ctx.what || "everything your filters show right now") + ". A job posted in several places counts once."
       : "No job matches your filters, so there is nothing to export.";
@@ -303,21 +310,24 @@
         paint();
       });
       ui.boxes.set(f.key, box);
-      grid.append(el("label", { class: "check" }, box, el("span", { text: f.label })));
+      grid.append(el("label", { class: "type-tile export-tile" }, box, el("span", { text: f.label }),
+        f.key === "description" ? el("span", { class: "export-tile__hint", text: "Fetched when you export" }) : null));
     }
 
     ui.format = J.segmented({
-      label: "Format", options: FORMATS, value: state.format, wrap: true,
+      label: "Format", options: FORMATS, value: state.format, class: "seg--full",
       onChange: (v) => { state.format = v; saveChoices(); setStatus(""); paint(); },
     });
     ui.hint = el("p", { class: "dlg__hint" });
     ui.status = el("span", { class: "dlg__status", role: "status", "aria-live": "polite" });
+    ui.progress = el("div", { class: "dlg__progress", hidden: true }, el("span", { class: "dlg__progress-bar" }));
+    ui.title = el("h2", { class: "dlg__title", id: "export-title", text: "Export" });
     ui.copy = el("button", { type: "button", class: "btn", onclick: () => run("copy") }, J.icon("copy"), "Copy");
     ui.save = el("button", { type: "button", class: "btn btn--primary", onclick: () => run("save") }, J.icon("download"), "Download");
 
     dlg = el("dialog", { class: "dlg", "aria-labelledby": "export-title" },
       el("div", { class: "dlg__head" },
-        el("h2", { class: "dlg__title", id: "export-title", text: "Export" }),
+        ui.title,
         el("button", { type: "button", class: "btn btn--sm btn--quiet dlg__close", "aria-label": "Close", onclick: close }, J.icon("close"))),
       el("div", { class: "dlg__body" },
         ui.count,
@@ -325,6 +335,7 @@
         el("div", {}, el("p", { class: "dlg__label", text: "What to include" }), grid),
         el("div", {}, el("p", { class: "dlg__label", text: "Format" }), ui.format.el),
         ui.hint),
+      ui.progress,
       el("div", { class: "dlg__foot" }, ui.status, ui.copy, ui.save));
     // a click on the dimmed area around the window closes it
     dlg.addEventListener("click", (ev) => { if (ev.target === dlg && !busy) close(); });

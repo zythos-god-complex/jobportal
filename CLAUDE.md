@@ -20,7 +20,7 @@ He has had to repeat these. They stand until he says otherwise in the chat.
    Indeed, job boards or staffing sites. Honest User-Agent, robots.txt, a pace per site. No logins, no CAPTCHA
    solving, no proxies, no way around a block.
 5. **$0, local, one user.** No hosting and no paid service.
-6. **The dashboard must look designed.** Use the existing "night desk" tokens and components.
+6. **The dashboard must look designed.** Use the design system in `style.css` (tokens and components). The plan behind it is `docs/UI-UX-HANDOFF.md`.
 7. **This repository is public.** Nothing personal about him or anyone else in any file or commit message.
 
 ## Delivery

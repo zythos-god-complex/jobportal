@@ -14,53 +14,52 @@
 <header class="app-header">
   <div class="app-header__inner">
     <a class="brand" href="/" aria-label="Jobs, home"><span class="brand__mark" aria-hidden="true"></span><span>Jobs</span></a>
-    <nav class="app-nav" aria-label="Main">
+    <nav class="app-nav" id="app-nav" aria-label="Main">
       <a class="nav-link" id="nav-feed" href="/">Feed <span class="nav-badge" id="nav-new" hidden><span id="nav-new-n">0</span><span class="sr-only"> new jobs</span></span></a>
       <a class="nav-link" id="nav-settings" href="/settings.html">Settings</a>
-      <a class="nav-link" id="nav-health" href="/health.html">Health <span class="nav-dot" id="nav-health-dot" data-level="" title="Health"></span><span class="sr-only" id="nav-health-dot-text"></span></a>
+      <a class="nav-link" id="nav-health" href="/health.html">Health <span class="nav-dot" id="nav-health-dot" data-level=""></span><span class="sr-only" id="nav-health-dot-text"></span></a>
     </nav>
     <div class="header-tools">
-      <a class="pill" id="status-pill" href="/health.html" data-state="loading"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text" id="status-text">Checking status&hellip;</span></a>
+      <button type="button" class="pill" id="status-pill" data-state="loading" aria-haspopup="dialog" aria-expanded="false"><span class="pill__dot" aria-hidden="true"></span><span class="pill__text" id="status-text">Checking status&hellip;</span><svg class="pill__ring" id="status-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.5"></circle><circle id="status-ring-bar" cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="34.56" stroke-dashoffset="34.56"></circle></svg></button>
       <span class="sr-only" id="status-live" role="status" aria-live="polite"></span>
-      <div class="seg theme-switch" id="theme-switch" role="radiogroup" aria-label="Theme">
-        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="system" title="Match Windows"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"></use></svg><span class="sr-only">System</span></button>
-        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="light" title="Light"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"></use></svg><span class="sr-only">Light</span></button>
-        <button type="button" class="seg__btn" role="radio" aria-checked="false" data-theme-value="dark" title="Dark"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"></use></svg><span class="sr-only">Dark</span></button>
-      </div>
+      <button type="button" class="btn btn--icon btn--quiet" id="theme-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Theme" data-tip="Theme" data-tip-pos="left"><svg class="icon" id="theme-btn-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"></use></svg></button>
     </div>
   </div>
 </header>
 <main id="page" class="page page--wide feed-page" tabindex="-1">
-  <h1 class="sr-only">Jobs feed</h1>
   <noscript><p class="page-sub">This page needs JavaScript.</p></noscript>
-  <div class="feed-layout">
+  <div class="page-head">
+    <div class="page-head__text">
+      <h1 class="page-title">Feed</h1>
+      <p class="page-sub" id="feed-sub" aria-live="polite"><span class="skeleton skeleton--line feed-sub-skel"></span></p>
+    </div>
+  </div>
+  <div class="feed-layout" id="feed-layout">
     <aside class="rail" id="rail" aria-label="Filters">
-      <div class="rail__head">
-        <h2 class="rail__title">Filters</h2>
-        <button type="button" class="btn btn--sm btn--primary" id="rail-done">Done</button>
+      <div class="rail__inner">
+        <div class="rail__head">
+          <h2 class="rail__title">Filters <span class="badge" id="rail-count" hidden>0</span></h2>
+          <button type="button" class="link-btn rail__clear" id="rail-clear" disabled>Clear all</button>
+          <button type="button" class="btn btn--sm btn--icon btn--quiet rail__close" id="rail-done" aria-label="Close filters"><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-close"></use></svg></button>
+        </div>
+        <div class="rail__body" id="rail-body"></div>
       </div>
-      <div class="rail__body" id="rail-body"></div>
     </aside>
+    <div class="rail-scrim" id="rail-scrim" hidden></div>
     <section class="results" id="results" aria-label="Jobs">
       <div class="results__bar" id="results-bar"></div>
+      <div class="role-row" id="role-row" role="group" aria-label="Role"></div>
+      <div class="active-row" id="active-row" role="group" aria-label="Active filters" hidden></div>
       <div class="results__notice" id="notice"></div>
       <div class="list-card" id="list-card">
-        <div class="list-head" id="list-head" aria-hidden="true" hidden>
-          <span class="lh"></span>
-          <span class="lh lh--main">Role · company · location</span>
-          <span class="lh">Mode</span>
-          <span class="lh">Type</span>
-          <span class="lh">Exp</span>
-          <span class="lh">Visa</span>
-          <span class="lh lh--time">Seen</span>
-          <span class="lh"></span>
-        </div>
+        <div class="list-head" id="list-head" hidden></div>
         <div class="feed-list" id="list" hidden></div>
         <div id="state" aria-busy="true"></div>
         <div class="more" id="more" hidden>
-          <button type="button" class="btn" id="b-more">Show more</button>
+          <button type="button" class="btn btn--quiet" id="b-more">Show more</button>
         </div>
       </div>
+      <p class="feed-keys" id="feed-keys"><span class="kbd">/</span> search <span class="kbd">j</span><span class="kbd">k</span> move <span class="kbd">Enter</span> open posting <span class="kbd">d</span> details <span class="kbd">x</span> select <span class="kbd">n</span> new only <span class="kbd">[</span> filters</p>
     </section>
   </div>
   <div class="new-pill-host" id="new-pill-host" role="status" aria-live="polite"></div>
