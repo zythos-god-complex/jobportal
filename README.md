@@ -96,7 +96,7 @@ The same button is on every job's own page.
 - A job in several places is sent once. If the Location filter is on, the posting in the place you filtered for is the one sent.
 
 ## Company logos
-The feed and the job page show a company's logo where one can be found, and the coloured letter tile otherwise.
+The feed and the job page show a company's logo where one can be found, and a letter tile otherwise.
 - The app asks a free logo service once per company (Google's icon service, then DuckDuckGo's) for the icon of the company's website, about one a second in the background, and keeps the picture in `data\logos`. Your browser loads logos from the app only.
 - Those two services are told the company's website name, nothing else. No account or key is needed.
 - Only companies with a `website` in `config\companies.csv` can get one. Most "Board directory" companies have none, so they keep the letter tile; fill in `website` for the ones you care about.
