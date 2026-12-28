@@ -334,6 +334,10 @@ def merge_ai_values(facts: Facts, values: Mapping[str, Any]) -> list[str]:
     Returns the fields that were filled."""
     fill = {name: values[name] for name in FACT_FIELDS
             if name in facts.unsure and isinstance(values.get(name), Mapping) and values[name].get("value") is not None}
+    if facts.years_preferred and "min_years" in fill:
+        facts.max_years, facts.years_preferred = None, False      # the required figure replaces the preferred one
+        facts.evidence.pop("max_years", None)
+        facts.source.pop("max_years", None)
     low = fill["min_years"]["value"] if "min_years" in fill else facts.min_years
     high = fill["max_years"]["value"] if "max_years" in fill else facts.max_years
     if low is not None and high is not None and low > high:

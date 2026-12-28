@@ -17,7 +17,7 @@ import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Generic, TypeVar
 
 from jobportal.adapters.base import Adapter
@@ -61,6 +61,12 @@ PATIENT_SWEEP_EVERY = timedelta(hours=72)
 PATIENT_LIVENESS_EVERY = timedelta(hours=24)
 PURGE_EVERY = timedelta(hours=20)
 PURGE_KEY = "last_purge_at"
+# Raise this when classify.rules finds years of experience it did not find before: the stored descriptions that show
+# none are then read once more (no request to any site), a part in each cycle.
+EXPERIENCE_VERSION = 2       # 2: forms ("Years of Experience:" / "5"), "YOE", more headings, preferred figures
+EXPERIENCE_KEY = "experience_reread"
+REREAD_PER_CYCLE = 2000
+REREAD_CHUNK = 25
 
 _GONE_ONCE: set[int] = set()            # jobs.id closed once because their own page answered "gone" (this process only)
 
@@ -191,6 +197,73 @@ async def run_background(ctx: BackgroundContext) -> BackgroundStats:
         except Exception:
             log.exception("retention purge failed")
     return ctx.stats
+
+
+# --------------------------------------------------------------------------- experience, after an update
+
+async def reread_experience(repo: Repository, ai_queue: AIQueueLike | None, can_start: Callable[[], bool]) -> None:
+    """Once per EXPERIENCE_VERSION: jobs in the feed that show no experience are read again from their stored
+    description, newest first. Called at the start of a cycle (local work, no request). Where it stopped is kept in
+    the settings table, so a restart goes on from there."""
+    state = repo.get_setting(EXPERIENCE_KEY, {}) or {}
+    if state.get("version") != EXPERIENCE_VERSION:
+        state = {"version": EXPERIENCE_VERSION, "before": None, "finished": False}
+    if state.get("finished"):
+        return
+    ai_enabled = bool(ai_queue is not None and ai_queue.enabled)
+    settings = repo.get_filter_settings()
+    read = found = asked = hidden = 0
+    while can_start() and read < REREAD_PER_CYCLE:
+        jobs = repo.jobs_without_years(REREAD_CHUNK, state["before"])
+        now = utcnow()
+        with repo.transaction():
+            for job in jobs:
+                try:
+                    result = _reread_job(repo, job, settings, ai_enabled, now)
+                except Exception:       # one odd description must not stop the others, now or in the next cycle
+                    log.exception("reading the experience of job %s again failed", job.id)
+                    continue
+                found += result in ("found", "hidden")
+                asked += result == "asked"
+                hidden += result == "hidden"
+            state = {**state, "before": jobs[-1].id if jobs else state["before"], "finished": not jobs}
+            repo.set_setting(EXPERIENCE_KEY, state, now)
+        if not jobs:
+            break
+        read += len(jobs)
+        await asyncio.sleep(0)          # the dashboard and the workers get their turn
+    if read:
+        log.info("experience: %d stored descriptions read again, %d now have a figure (%d of them outside the "
+                 "wanted range), %d left to the AI", read, found, hidden, asked)
+    if asked and ai_queue is not None:
+        ai_queue.notify()
+
+
+def _reread_job(repo: Repository, job: JobRow, settings: FilterSettings, ai_enabled: bool, now: datetime) -> str:
+    """"found", "hidden" (found, and outside the wanted range), "asked" (waits for the AI) or "" (nothing new)."""
+    from jobportal.classify.rules import read_years, take_years
+
+    facts = job.facts
+    if facts is None or not job.description:
+        return ""
+    years = read_years(job.description)
+    unsure = "min_years" in years.unsure
+    if years.min_years is None and (not unsure or "min_years" in facts.unsure):
+        return ""                       # still nothing, or the AI was asked about it before
+    take_years(facts, years)
+    baseline = effective_baseline(job.company_baseline_at, job.posted_at, repo.show_posted_since,
+                                  repo.first_look_window)
+    decision = decide(job.to_listing(), facts, settings, baseline)
+    waits = False
+    if unsure:
+        waits = assign_ai_state(facts, decision, ai_enabled)
+    else:
+        facts.ai_state = job.ai_state
+    repo.set_job_facts(job.id, facts, now, ai_state=facts.ai_state)
+    repo.set_job_decision(job.id, decision, now)
+    if years.min_years is None:
+        return "asked" if waits else ""
+    return "found" if decision.show else "hidden"
 
 
 # --------------------------------------------------------------------------- company checks in the background

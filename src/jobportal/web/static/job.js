@@ -387,7 +387,7 @@
       });
     } else {
       const src = minV !== null ? fMin : fMax;
-      experience = sumCell("Experience", experienceText(minV, maxV, true), { sourceKind: src.source, model: src.model, unsure: expUnsure });
+      experience = sumCell("Experience", experienceText(minV, maxV, true) + (j.facts && j.facts.years_preferred ? " preferred" : ""), { sourceKind: src.source, model: src.model, unsure: expUnsure });
     }
 
     // Visa
@@ -409,7 +409,7 @@
 
   const TONE_ICON = { good: "check-circle", caution: "alert", problem: "block", neutral: "info", pending: "clock" };
   const TONE_WORD = { good: "Passed: ", caution: "Note: ", problem: "Failed: ", neutral: "Note: ", pending: "Waiting: " };
-  const COVERED_LABELS = new Set(["experience not stated", "type not stated", "clearance preferred",
+  const COVERED_LABELS = new Set(["experience not stated", "experience preferred", "type not stated", "clearance preferred",
     "visa sponsorship not offered", "visa sponsorship offered", "part-time", "contract", "contract-to-hire", "temporary"]);
 
   function experienceLine(f, st) {
@@ -418,6 +418,7 @@
     const has = (x) => x !== null && x !== undefined;
     if (!has(min) && !has(max)) return { tone: "neutral", text: "Experience not stated", detail: "Postings that do not state it are kept." };
     const asks = experienceText(min, max, true);
+    if (f.years_preferred) return { tone: "neutral", text: "Prefers " + asks, detail: "It is not a requirement, so your range does not apply." };
     if (has(max)) {
       const range = st ? "overlaps the " + st.experience_min + " to " + st.experience_max + " years you set" : "";
       return { tone: "good", text: "Asks for " + asks, detail: range };
@@ -547,7 +548,7 @@
     const minV = fMin && fMin.value !== null && fMin.value !== undefined ? fMin.value : null;
     const maxV = fMax && fMax.value !== null && fMax.value !== undefined ? fMax.value : null;
     const expSrc = minV !== null ? fMin : (maxV !== null ? fMax : (fMin || fMax));
-    addItem("Experience", experienceText(minV, maxV, true) || "Not stated", expSrc ? expSrc.source : "", expSrc ? expSrc.model : null,
+    addItem("Experience", experienceText(minV, maxV, true) + (j.facts && j.facts.years_preferred ? " preferred" : "") || "Not stated", expSrc ? expSrc.source : "", expSrc ? expSrc.model : null,
       [fMin && fMin.evidence, fMax && fMax.evidence], unsureSet.has("min_years") || unsureSet.has("max_years"), "");
     for (const field of ["sponsorship", "citizen_only", "us_person_only", "clearance", "job_type", "workplace"]) {
       const f = fr[field];

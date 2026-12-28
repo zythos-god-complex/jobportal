@@ -36,7 +36,7 @@ from jobportal.fetch.client import PoliteFetcher
 from jobportal.fetch.limiter import DEFAULT_INTERVAL, DEFAULT_PROFILES, JITTER
 from jobportal.fetch.types import Fetcher
 from jobportal.pipeline.ai_worker import AIQueue, AIWorker, build_ai
-from jobportal.pipeline.background import BackgroundContext, WorkPool, run_background
+from jobportal.pipeline.background import BackgroundContext, WorkPool, reread_experience, run_background
 from jobportal.pipeline.company_check import (
     PATIENT_FAMILIES,
     TITLE_RESCREEN_KEY,
@@ -379,6 +379,10 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
             result.notes.append(f"backfill: {queued} seen jobs queued for screening")
     except Exception:
         log.exception("backfill pass failed")
+    try:
+        await reread_experience(repo, app.ai_queue, lambda: elapsed() < cfg.soft_deadline_s)
+    except Exception:
+        log.exception("reading the experience of stored jobs again failed")
 
     due = [row for row in repo.due_companies(result.started_at) if _is_primary(row, adapters)]
     first = _with_sorted_titles(repo)

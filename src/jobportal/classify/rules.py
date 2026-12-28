@@ -8,6 +8,7 @@ Pure functions, deterministic, no I/O.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,7 @@ from jobportal.classify.facts import FACT_FIELDS, Facts
 
 SOURCE_RULES = "rules"
 SOURCE_ATS = "ats"
+YEARS_FIELDS = ("min_years", "max_years")
 _MAX_YEARS = 30
 _EVIDENCE_MAX = 400
 
@@ -130,20 +132,60 @@ def _year_figure(m: Any) -> tuple[int, int | None] | None:
     return lo, hi
 
 
-def _years_context_ok(m: Any, text: str, section: str | None) -> bool:
+_LABEL_MAX = 80
+_MAX_LIKELY_YEARS = 15          # above this, a figure without the word "experience" is usually the company's age
+
+
+def _years_area(s: Sentence) -> str:
+    """What a heading says about the figures below it: "candidate", "other" (benefits, the company) or ""."""
+    if P.YEARS_HEADING_OTHER.search(s.text):
+        return "other"
+    return "candidate" if s.section is not None or P.YEARS_HEADING.search(s.text) else ""
+
+
+def _years_context(m: re.Match[str], text: str, section: str | None, area: str) -> str:
+    """How sure it is that a figure is about the candidate's experience.
+    "yes": it is. "likely": counts when the posting has no "yes" figure. "ask": the AI is asked when there is
+    neither. "no": it is something else (age, company history, benefits)."""
     before = text[max(0, m.start() - 60): m.start()]
-    after = text[m.end(): m.end() + 80]
+    after = text[m.end(): m.end() + 140]
     if P.YEARS_LEAD_EXCL.search(before) or P.YEARS_AGE_AFTER.match(after) or P.YEARS_AGE_SENTENCE.search(text):
-        return False
-    if (P.YEARS_BOAST_LEAD.search(before) and P.YEARS_COMPANY_VOICE.search(text)
-            and not P.YEARS_CANDIDATE_VOICE.search(text)):
-        return False
-    attached = bool(P.EXP_AFTER.match(after) or P.EXP_BEFORE.search(before))
+        return "no"
+    candidate = P.YEARS_CANDIDATE_VOICE.search(text) is not None
+    company = not candidate and P.YEARS_COMPANY_VOICE.search(text) is not None
+    # "5+", "3-5", "5 or more" are how requirements are written; "10 years" alone may be anything.
+    typical = (_num(m["a"]) <= _MAX_LIKELY_YEARS
+               and any(m[g] for g in ("b", "plus1", "plus2", "more1", "more2")))
+    attached = bool(m["unit"].lower() == "yoe" or P.EXP_AFTER.match(after) or P.EXP_BEFORE.search(before))
+    if company and P.YEARS_BOAST_LEAD.search(before):
+        return "ask" if attached and typical else "no"      # "join us as an engineer with 5+ years of experience"
     if attached:
-        return True
+        return "yes"
     if P.YEARS_SOFT_EXCL.search(text):
-        return False
-    return section == "required" or bool(P.YEARS_CANDIDATE_VOICE.search(text))
+        return "ask" if section == "required" or area == "candidate" else "no"
+    if section == "required" or candidate:
+        return "yes"
+    if area == "candidate":
+        return "likely"
+    if area == "other" or not typical:
+        return "no"
+    return "likely" if P.YEARS_WORK_AFTER.match(after) and not company else "ask"
+
+
+def _stated_years(s: Sentence, area: str) -> Iterator[tuple[re.Match[str], tuple[int, int | None], str]]:
+    """Every years figure of a line, with its context."""
+    found = False
+    for m in P.YEARS_RE.finditer(s.text):
+        found = True
+        fig = _year_figure(m)
+        if fig is not None:
+            yield m, fig, _years_context(m, s.text, s.section, area)
+    if found:
+        return
+    for m in P.YEARS_LABEL_RE.finditer(s.text):
+        fig = _year_figure(m)
+        if fig is not None:
+            yield m, fig, "yes"
 
 
 def _degree_alternatives(text: str) -> bool:
@@ -156,7 +198,9 @@ _REQ_WORD = re.compile(r"\b(?:required|requires?|must|minimum|at\s+least|mandato
 
 def _figure_preference(m: re.Match[str], text: str) -> str:
     """Decide whether one years figure is preferred, using only its own clause (split at ';') instead of the
-    whole sentence: "5+ years required; 8+ years preferred" keeps the 5."""
+    whole sentence: "5+ years required; 8+ years preferred" keeps the 5. Without a word like "required", the
+    "preferred" must stand in the figure's own part between commas: "5+ years in data analysis, fintech preferred"
+    asks for the 5 years ("leaning")."""
     start = text.rfind(";", 0, m.start()) + 1
     end = text.find(";", m.end())
     end = len(text) if end < 0 else end
@@ -167,36 +211,65 @@ def _figure_preference(m: re.Match[str], text: str) -> str:
         return "required"
     if _REQ_WORD.search(clause):
         return "mixed"
-    return "preferred"
+    left = max(start, text.rfind(",", start, m.start()) + 1)
+    right = text.find(",", m.end(), end)
+    own = text[left:end if right < 0 else right]
+    if P.PREF_RE.search(own) or P.IDEALLY_RE.search(before):
+        return "preferred"
+    return "leaning"
 
 
 def _apply_years(facts: Facts, sents: list[Sentence], unsure: set[str]) -> None:
-    figures: list[tuple[int, int | None]] = []
-    evidence: list[str] = []
-    degree_dependent = False
+    sure: list[tuple[tuple[int, int | None], str]] = []         # (figure, its sentence)
+    likely: list[tuple[tuple[int, int | None], str]] = []
+    preferred: list[tuple[tuple[int, int | None], str]] = []
+    mixed = leaning = ask = False
+    area = ""
+    previous: Sentence | None = None
     for s in sents:
-        if s.section == "preferred":
-            continue
-        has_pref = P.PREF_RE.search(s.text) is not None
-        used = False
-        for m in P.YEARS_RE.finditer(s.text):
-            fig = _year_figure(m)
-            if fig is None or not _years_context_ok(m, s.text, s.section):
+        if (previous is not None and len(previous.text) <= _LABEL_MAX and P.YEARS_BARE.match(s.text)
+                and P.YEARS_LABEL_END.search(previous.text)):
+            # "Minimum Years of Work Experience:" with only "5" on the next line: read the two as one line.
+            s = Sentence(f"{previous.text.rstrip(' :=')}: {s.text}", previous.section, False)
+        elif s.heading:
+            area = _years_area(s)
+        previous = s
+        has_pref = P.PREF_RE.search(s.text) is not None or P.IDEALLY_RE.search(s.text) is not None
+        for m, fig, context in _stated_years(s, area):
+            if context == "no":
                 continue
-            if has_pref or P.IDEALLY_RE.search(s.text):
-                verdict = _figure_preference(m, s.text)
-                if verdict == "preferred":
-                    continue
-                if verdict == "mixed":
-                    unsure.update(("min_years", "max_years"))
-            figures.append(fig)
-            used = True
-        if used:
-            evidence.append(s.text)
-            degree_dependent = degree_dependent or _degree_alternatives(s.text)
-    if not figures:
+            if s.section == "preferred":
+                verdict = "preferred"
+            else:
+                verdict = _figure_preference(m, s.text) if has_pref else "required"
+            if verdict == "preferred":
+                if context != "ask":
+                    preferred.append((fig, s.text))
+            elif context == "ask":
+                ask = True
+            elif context == "yes" and verdict != "leaning":
+                sure.append((fig, s.text))
+                mixed = mixed or verdict == "mixed"
+            else:
+                likely.append((fig, s.text))
+                leaning = leaning or verdict != "required"
+    stated = sure or likely
+    if not stated:
+        # Figures that may be the requirement are never dropped silently: the AI is asked.
+        if ask:
+            unsure.update(YEARS_FIELDS)
+        if preferred:
+            (lo, hi), sentence = preferred[0]
+            _set(facts, "min_years", lo, sentence)
+            if hi is not None:
+                _set(facts, "max_years", hi, sentence)
+            facts.years_preferred = True
         return
-    distinct = set(figures)
+    if mixed if sure else leaning:
+        unsure.update(YEARS_FIELDS)
+    evidence = [sentence for _, sentence in stated]
+    degree_dependent = any(_degree_alternatives(sentence) for sentence in evidence)
+    distinct = {fig for fig, _ in stated}
     lo = min(f[0] for f in distinct)
     hi = None if any(f[1] is None for f in distinct) else max(f[1] for f in distinct if f[1] is not None)
     joined = " | ".join(dict.fromkeys(evidence))
@@ -204,7 +277,7 @@ def _apply_years(facts: Facts, sents: list[Sentence], unsure: set[str]) -> None:
     if hi is not None:
         _set(facts, "max_years", hi, joined)
     if len(distinct) > 1 or degree_dependent:
-        unsure.update(("min_years", "max_years"))
+        unsure.update(YEARS_FIELDS)
 
 
 # --------------------------------------------------------------------------------------
@@ -447,3 +520,24 @@ def extract_facts(text: str, *, title: str = "", hints: dict | None = None) -> F
     _apply_workplace(facts, sents, title or "", hints.get("workplace"), unsure)
     facts.unsure = [f for f in FACT_FIELDS if f in unsure]
     return facts
+
+
+def read_years(text: str) -> Facts:
+    """Only the years of a description; every other field keeps its default. For take_years."""
+    facts = Facts()
+    unsure: set[str] = set()
+    _apply_years(facts, segment(text or ""), unsure)
+    facts.unsure = [f for f in FACT_FIELDS if f in unsure]
+    return facts
+
+
+def take_years(facts: Facts, years: Facts) -> None:
+    """Replace the years of `facts` with those of `years`; the other fields, AI answers included, stay."""
+    for name in YEARS_FIELDS:
+        setattr(facts, name, getattr(years, name))
+        for kept, new in ((facts.evidence, years.evidence), (facts.source, years.source)):
+            kept.pop(name, None)
+            if name in new:
+                kept[name] = new[name]
+    facts.years_preferred = years.years_preferred
+    facts.unsure = [f for f in FACT_FIELDS if f in (years.unsure if f in YEARS_FIELDS else facts.unsure)]

@@ -206,6 +206,7 @@
 .c-posted, .c-type, .c-exp { font-size: 14.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-posted, .c-exp { font-variant-numeric: tabular-nums; }
 .fact-none { display: inline-block; width: 100%; color: var(--text-4); text-align: left; }
+.fact-soft { font-size: 13.5px; color: var(--text-3); }
 .c-sent { display: flex; align-items: center; overflow: hidden; }
 .c-seen { font-size: 13.5px; line-height: 18px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; align-items: center; justify-content: flex-end; gap: 4.5px; }
 .c-seen .icon { color: var(--text-3); }

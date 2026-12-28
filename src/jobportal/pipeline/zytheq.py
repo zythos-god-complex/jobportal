@@ -162,8 +162,9 @@ def build_body(job: JobRow, members: Sequence[GroupMember], all_locations: Seque
             "other_postings": others,                        # the same job in its other places
             "workplace": job.workplace or (facts.workplace if facts else None),
             "job_type": job.employment_type or (facts.job_type if facts else None),
-            "min_years": facts.min_years if facts else None,
-            "max_years": facts.max_years if facts else None,
+            # Required years only; preferred ones are named in the notes ("experience preferred").
+            "min_years": facts.min_years if facts and not facts.years_preferred else None,
+            "max_years": facts.max_years if facts and not facts.years_preferred else None,
             "sponsorship": facts.sponsorship if facts else None,
             "citizens_only": facts.citizen_only if facts else None,
             "us_persons_only": facts.us_person_only if facts else None,

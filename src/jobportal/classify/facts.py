@@ -24,6 +24,7 @@ class Facts:
     source: dict[str, str] = field(default_factory=dict)     # field -> "rules" | "ai" | "ats"
     unsure: list[str] = field(default_factory=list)          # FACT_FIELDS the rules could not settle
     ai_state: str = "not_needed"            # not_needed | pending | done | failed | skipped_optout
+    years_preferred: bool = False           # min_years / max_years are only "preferred": shown, never a reason to hide
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)

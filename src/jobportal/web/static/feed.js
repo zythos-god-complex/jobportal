@@ -508,7 +508,7 @@
 
   /** A cell whose fact is unknown: a faint centred dot, with the words for screen readers. */
   function noneCell(label) {
-    return el("span", { class: "fact-none" }, el("span", { "aria-hidden": "true", text: "·" }), el("span", { class: "sr-only", text: label }));
+    return el("span", { class: "fact-none", title: label }, el("span", { "aria-hidden": "true", text: "·" }), el("span", { class: "sr-only", text: label }));
   }
 
   /** What stands between a candidate and a job, in the order of the row: sponsorship, then the flags. */
@@ -618,8 +618,17 @@
     if (typeName) type.append(el("span", { class: "sr-only", text: "Job type: " }), typeName);
     else type.append(noneCell("Job type not stated"));
     const exp = el("div", { class: "c-exp" });
-    if (expText) exp.append(el("span", { class: "sr-only", text: "Experience: " }), expText);
-    else exp.append(noneCell("Experience not stated"));
+    if (expText) {
+      exp.append(el("span", { class: "sr-only", text: "Experience: " }), expText);
+      if ((r.labels || []).includes("experience preferred")) {
+        exp.title = expText + " preferred, not required";
+        exp.append(" ", el("span", { class: "fact-soft", text: "preferred" }));
+      }
+    } else {
+      // Without this label nobody has read the description yet, so nothing can be said about it.
+      const read = (r.labels || []).includes("experience not stated");
+      exp.append(noneCell(read ? "Experience not stated" : "Description not read yet"));
+    }
     const facts = el("div", { class: "c-facts" }, posted, type, exp);
 
     let sent = null;

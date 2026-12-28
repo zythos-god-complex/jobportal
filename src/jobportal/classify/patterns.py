@@ -76,27 +76,44 @@ NUMBER_TOKEN = re.compile(r"\b" + NUM, _I)
 
 YEARS_RE = re.compile(
     r"(?<![\w$.,/])(?P<a>" + NUM + r")(?:\s*\(\s*\d{1,2}\s*\+?\s*\))?"
-    r"(?:(?:\s*[-\u2013\u2014]\s*|\s+(?:to|or|and)\s+)(?P<b>" + NUM + r")(?:\s*\(\s*\d{1,2}\s*\))?)?"
+    r"(?:(?:\s*\+)?(?:\s*[-\u2013\u2014]\s*|\s+(?:to|or|and)\s+)(?P<b>" + NUM + r")(?:\s*\(\s*\d{1,2}\s*\))?)?"
     r"(?P<plus1>\s*\+|\s+plus\b)?(?P<more1>\s+(?:or|and)\s+(?:more|above|greater|higher))?"
-    r"\s*-?\s*(?:years?|yrs?)\b(?P<plus2>\s*\+)?(?P<more2>\s+(?:or|and)\s+(?:more|above|greater|higher))?",
+    r"(?:\s*\(\s*" + NUM + r"\s*\+?\s*\)|\s*\))?"                     # "5+ (five) years", "a minimum of (5) years"
+    r"\s*-?\s*(?P<unit>years?|yrs?|yoe)\b(?P<plus2>\s*\+)?(?P<more2>\s+(?:or|and)\s+(?:more|above|greater|higher))?",
     _I)
+# The figure behind the words: "Years of experience: 5+", "YOE: 3-5". Used only when YEARS_RE finds nothing in the line.
+YEARS_LABEL_RE = re.compile(
+    r"\b(?:years?\s+(?:of\s+)?(?:[\w/&'-]+\s+){0,4}?experience|yoe)(?:\s+(?:required|needed|requirement))?\s*[:=]\s*"
+    r"(?:(?:minimum|min|at\s+least|over)\.?\s+(?:of\s+)?)?(?P<a>" + NUM + r")"
+    r"(?:(?:\s*\+)?(?:\s*[-\u2013\u2014]\s*|\s+to\s+)(?P<b>" + NUM + r"))?(?:\s*\+)?(?![\w%])", _I)
+# The same over two lines, as in a form: "Minimum Years of Work Experience:" and below it only "5".
+YEARS_LABEL_END = re.compile(
+    r"\b(?:years?\s+(?:of\s+)?(?:[\w/&'-]+\s+){0,4}?experience|yoe)(?:\s+(?:required|needed|requirement))?\s*[:=]?\s*$", _I)
+YEARS_BARE = re.compile(
+    r"^(?:(?:minimum|min|at\s+least|over)\.?\s+(?:of\s+)?)?" + NUM + r"(?:\s*\+)?"
+    r"(?:(?:\s*[-\u2013\u2014]\s*|\s+to\s+)" + NUM + r"(?:\s*\+)?)?(?:\s*(?:years?|yrs?)\b)?"
+    r"(?:\s+(?:or|and)\s+(?:more|above|greater|higher))?\s*\.?$", _I)
 
 # Wording right before the number that makes it something other than required experience.
 YEARS_LEAD_EXCL = re.compile(
     r"(?:less\s+than|fewer\s+than|up\s+to|under|within|past|last|previous|next|every|each|per|first|after)\s*$",
     _I)
 YEARS_AGE_AFTER = re.compile(
-    r"^\s*(?:of\s+age|old\b|or\s+(?:older|over|above)\b|and\s+(?:older|over|above)\b|of\s+service|"
+    r"^\s*(?:of\s+age|old\b|ago\b|in\s+a\s+row\b|or\s+(?:older|over|above)\b|and\s+(?:older|over|above)\b|of\s+service|"
+    r"(?:(?:college|university|undergraduate|bachelor'?s?|technical)\s+)?(?:degree|college|university|diploma)\b|"
     r"of\s+employment|with\s+(?:the\s+)?company|(?:contract|term|commitment|assignment|internship|lease)\b)", _I)
 YEARS_AGE_SENTENCE = re.compile(
     r"\b(?:minimum\s+age|legal\s+(?:working\s+)?age|age\s+of\s+\d|years?\s+of\s+age|years?\s+old)\b", _I)
 # Number directly attached to experience wording.
+_EXP_TOK = r"(?:[\w/&+#.,:()'-]+\s+)"
 EXP_AFTER = re.compile(
-    r"^\s*(?:of\s+|in\s+|as\s+(?:a|an)\s+)?(?:[\w/&+#.,'-]+\s+){0,6}?(?:experience|exp)\b", _I)
+    r"^\s*'?\s*(?:(?:of|in)\s+" + _EXP_TOK + r"{0,12}?|(?:as\s+an?\s+)?" + _EXP_TOK + r"{0,6}?)"
+    r"\(?(?:experience|exp|expertise)\b", _I)
 EXP_BEFORE = re.compile(r"(?:experience|exp)\b[^.;]{0,40}$", _I)
 # Not attached to experience: reject when the sentence is about the company, benefits or tenure.
 YEARS_SOFT_EXCL = re.compile(
-    r"\b(?:founded|established|since\s+(?:19|20)\d\d|in\s+business|our\s+history|years\s+ago|decades|vest\w*|"
+    r"\b(?:founded|established|since\s+(?:19|20)\d\d|in\s+business(?=\s*(?:[.,;!)]|$|and\b|with\b|as\b))|"
+    r"our\s+history|years\s+ago|decades|vest\w*|"
     r"401\s*\(?k\)?|pto|vacation|paid\s+time\s+off|tuition|retirement|pension|sabbatical|anniversary|"
     r"tenure|average|stay(?:ed)?|retention|warranty|guarantee\w*|rsus?|stock|equity|"
     r"we(?:'ve|\s+have)\s+been|(?:company|firm|team|business)\s+(?:has|have)\s+(?:been|over|more)|"
@@ -106,6 +123,25 @@ YEARS_COMPANY_VOICE = re.compile(r"\b(?:we|our|us|we're|we've)\b", _I)
 YEARS_CANDIDATE_VOICE = re.compile(
     r"\b(?:you|you've|candidate|candidates|applicant|applicants|ideal|must|should|require\w*|looking\s+for|"
     r"seeking|need|needs|minimum|qualified|proven)\b", _I)
+# Work wording right after a figure that names no "experience": "5+ years building data products".
+YEARS_WORK_AFTER = re.compile(
+    r"^\s*'?\s*(?:(?:of|in|as|with|doing)\s+)?" + _EXP_TOK + r"{0,3}?"
+    r"(?:building|developing|designing|working|managing|leading|writing|shipping|operating|delivering|creating|"
+    r"implementing|supporting|testing|owning|driving|coding|programming|engineering|engineer|developer|development|"
+    r"manager|management|analyst|analysis|analytics|consulting|consultant|architect|architecture|security|"
+    r"cybersecurity|software|product|project|program|data\s+(?:science|engineering|analy\w+)|machine\s+learning|"
+    r"professional|relevant|related)\b", _I)
+# Headings, for years only: what stands below is about the candidate, or about the company and its benefits.
+# (REQ_HEADING is not widened instead, because it also decides about clearance.)
+YEARS_HEADING = re.compile(
+    r"\b(?:experience|background|education|expertise|credentials|prerequisites?|criteria|eligibility|knowledge|"
+    r"abilities|competenc\w+|we\s+(?:need|require|want|expect|value|look\s+for)|looking\s+for|"
+    r"(?:good|great|right|strong)\s+(?:fit|match)|you\s+(?:might|may|should|could|are|need)|you'(?:re|ve|d)|"
+    r"ideal|(?:successful|the)\s+candidate|must)\b", _I)
+YEARS_HEADING_OTHER = re.compile(
+    r"\b(?:benefits?|perks?|compensation|salary|pay|rewards?|equity|we\s+offer|what\s+you(?:'ll|\s+will)?\s+get|"
+    r"about\s+(?:us|our|the\s+company)|our\s+(?:story|company|mission|history|team|values|culture)|"
+    r"why\s+(?:us|join|work|you'll\s+love)|who\s+we\s+are|equal\s+opportunity)\b", _I)
 
 # Degree-dependent alternatives ("BS with 5 years or MS with 3").
 DEGREE_LEVELS: dict[str, re.Pattern[str]] = {
@@ -339,7 +375,7 @@ WORKPLACE_HINT_KEYS: dict[str, str] = {
 # Excerpt triggers (which sentences matter for which unsure field)
 # --------------------------------------------------------------------------------------
 
-_YEARS_TRIGGER = re.compile(r"\b(?:years?|yrs?)\b", _I)
+_YEARS_TRIGGER = re.compile(r"\b(?:years?|yrs?|yoe)\b", _I)
 _SPONSOR_EXCERPT = re.compile(r"sponsor|authori[sz]ed\s+to\s+work|work\s+authori[sz]ation|" + _VISA_TRIGGER, _I)
 _JOB_TYPE_TRIGGER = re.compile(
     r"\b(?:full|part)[\s-]?time\b|\bcontract\w*|\btemp(?:orary)?\b|\bintern(?:ship)?\b|\bseasonal\b|\bc2h\b|"

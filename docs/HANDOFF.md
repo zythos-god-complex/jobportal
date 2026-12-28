@@ -78,6 +78,8 @@ step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds
   corrected from a public reference, turns by matching jobs, "Posted to found" on Health. **Not seen working yet** either.
 - Then the blanks of the company file were filled from public lists and web searches (22.8): 1,234 websites, and 202 more companies
   switched on, 153 of them from the Fortune 500 and S&P 500. The new addresses were seen in search results, **none was tried**.
+- He then reported that many jobs show no experience although the description states it. The reading of years was widened and the jobs
+  in the feed are read once more (22.9). **Not seen working yet**: the next log should show a line `experience: N stored descriptions`.
 - Nothing was ever run by a chat against the real app. He is the tester.
 
 ## 0.3 His rules, short (full text in 1.2)
@@ -652,7 +654,8 @@ Only `name` is required. Part 11 describes how it is read and how it was built.
    made in the middle of a cycle applies to the companies not yet checked.)
 3. `repo.show_posted_since = active_show_since(cfg.show_posted_since)`: the one-time setting expires here
    without a restart.
-4. `queue_backfill(repo, now)`: the retroactive part of `show_posted_since` (Part 7.6).
+4. `queue_backfill(repo, now)`: the retroactive part of `show_posted_since` (Part 7.6). Then `reread_experience` (12.2), which has
+   something to do only after an update of the experience rules.
 5. `due = repo.due_companies(now)` filtered by `_is_primary`:
    - `due_companies`: switched on, in the CSV, has an `ats_type`, status `working` or `needs_review`, and its
      cool-off is over;
@@ -1416,6 +1419,8 @@ two phrases in `_SHOP_PHRASES` ("front end", "back end") count only when one of 
 
 **After such a change of the rules** raise `cycle.RULES_VERSION`: `recheck_after_update` then runs every stored job through
 `decide()` again, once, at the next start (setting `rules_version`). Without it jobs judged by the old rules stay in the feed.
+That does not read descriptions again. When the reading of **years** finds more than before, raise `background.EXPERIENCE_VERSION`:
+`reread_experience` then reads the stored descriptions of shown jobs without a figure again, at the start of the next cycles.
 
 ## 12.3 Title cores and AI verdicts
 
@@ -1495,6 +1500,7 @@ Part 19). It reads the stored location text again and has its own tables.
 | Field | Values |
 |---|---|
 | `min_years`, `max_years` | integers 0 to 30 or `None`. `max_years is None` with a minimum means open-ended ("5+ years") |
+| `years_preferred` | true when the years are only "preferred" |
 | `sponsorship` | `offered`, `not_offered`, `not_mentioned` |
 | `citizen_only` | true for "must be a US citizen" |
 | `us_person_only` | true for "US person", ITAR / export-control wording, and "citizen or permanent resident" |
@@ -1515,13 +1521,19 @@ How it works:
 - `segment(text)` splits the text into `Sentence(text, section, heading)`: one per line or bullet at least,
   and it tracks whether the text sits under a "requirements" heading (`required`) or a "nice to have"
   heading (`preferred`).
-- **Years** (`_apply_years`). Figures like "5 years", "5+ years", "3-5 years", "three to five years".
-  A figure counts only in the right context: attached to the word "experience", or in a requirements section,
-  or in a sentence that speaks about the candidate. Skipped: sentences under a preferred heading, ages,
-  "less than", "up to", the company's own history ("for over 20 years we have..."), benefits (vesting, PTO),
-  and figures whose own clause says "preferred". The minimum is the smallest figure found. Several different
-  figures, or alternatives that depend on the degree ("BS with 5 years or MS with 3"), make the years
-  **unsure**.
+- **Years** (`_apply_years`). Figures like "5 years", "5+ years", "3-5 years", "three to five years", "5+ YOE", and forms:
+  "Years of experience: 5+", or a line "Minimum Years of Work Experience:" with only "5" on the next (Home Depot). Each figure gets
+  a context (`_years_context`):
+  - `yes`: attached to the word "experience", under a requirements heading, or in a sentence that speaks about the candidate;
+  - `likely`: under another heading about the candidate ("Experience", "Education", "What we require"; `YEARS_HEADING`), or
+    followed by work wording ("5+ years building ..."). Counts only when the posting has no `yes` figure;
+  - `ask`: may be the requirement, cannot be told. With no `yes` or `likely` figure the years become **unsure**, so the AI is asked.
+    **Never drop such a figure silently**: that was the fault of 22.9;
+  - `no`: ages, degrees ("4-year degree"), "less than", "up to", the company's own history, benefits (vesting, PTO).
+
+  The minimum is the smallest figure found. Several different figures, or alternatives that depend on the degree ("BS with 5
+  years or MS with 3"), make the years unsure. A figure that is only **preferred** (its section, or its own part of the sentence) is
+  used when there is no other: `years_preferred = True`, shown as "5+ yrs preferred", never a reason to hide.
 - **Sponsorship** (`_apply_sponsorship`). Sentences that mention sponsoring or visas. Screening questions and
   "sponsor" in a non-immigration sense (event sponsorship) are skipped. A clear "will not sponsor" or a clear
   "sponsorship is available" settles it; hedged wording ("may", "depending on") or both stances make it unsure.
@@ -1565,6 +1577,7 @@ Order of checks. After the first two, **every** check runs, so a hidden job can 
    - `us_person_only` and not `show_us_person_only`: hidden, "US persons only".
    - **Experience**, with his range `lo..hi` (3..6):
      - nothing stated: label "experience not stated";
+     - only preferred (`years_preferred`): label "experience preferred", never hidden for it. Zytheq gets no years then;
      - a bounded range ("0 to 2 years"): hidden unless it overlaps `lo..hi`;
      - open-ended ("N+ years"): under `open_ended_show_all` (his choice) always shown; under
        `open_ended_2_to_6` shown when `lo-1 <= N <= hi`; under `min_in_range` shown when `lo <= N <= hi`.
@@ -2810,6 +2823,17 @@ Before: 1,817 rows without a website that were not left out on purpose, and 313 
 - Large companies with a hiring system there is no reader for, as the searches showed it: Avature (IBM, Delta, MetLife, CBRE, Jacobs, lululemon),
   Radancy (UPS, Schwab, Intuit, L3Harris), BrassRing (Archer Daniels Midland), their own (Apple, Alphabet, Meta, Tesla, Goldman Sachs).
 
+## 22.9 Experience missing although the description states it (2026-12-28)
+
+He sent a Home Depot job as an example: "Minimum Years of Work Experience:", and "5" on the line below. The rules only counted a
+number followed by "years". The wider fault: a figure the rules saw but could not place was dropped and stored as "not stated", so the
+AI, which only gets fields marked unsure, was never asked. Lost that way: figures under headings the rules did not know ("What we
+require", "Experience", "Education"), "5+ YOE", "5+ years in data analysis, fintech preferred", "3+ years in business analysis" (read
+as "in business"), "join us as an engineer with 5+ years of experience", and everything under "preferred".
+
+Changed: Part 14 (Years), `years_preferred`, `reread_experience`. A dot in the Experience column now says on hover whether the posting
+states nothing or its description has not been read yet. Still true: with several figures the smallest is shown until the AI settles it.
+
 # Part 23. Known problems, limits and ideas not built
 
 ## 23.1 Not confirmed
@@ -3027,6 +3051,7 @@ easier to tell him what to paste.
 | | `MAX_TEXT_CHARS` | 120,000 | description cut |
 | | `BACKFILL_PER_CYCLE`, `BACKFILL_MAX_QUEUE`, `BACKFILL_MAX_AGE` | 400, 1,200, 6 h | |
 | | `BACKFILL_SCAN_PAGE`, `BACKFILL_SCAN_MAX`, `BACKFILL_PER_COMPANY` | 2,000, 20,000, 200 | |
+| | `EXPERIENCE_VERSION`, `REREAD_PER_CYCLE` (`background.py`) | 2, 2,000 | raise the first when the reading of years finds more than before |
 | `background.py` | `DETECTIONS_PER_CYCLE`, `DETAILS_BATCH`, `BASELINES_PER_CYCLE`, `SWEEPS_PER_CYCLE`, `LIVENESS_BATCH`, `REPROBES_PER_CYCLE` | 50, 500, 40, 10, 500, 25 | |
 | | `MAX_DETAIL_FAILURES`, `PURGE_EVERY` | 3, 20 h | |
 | | `PATIENT_SWEEPS_PER_CYCLE`, `PATIENT_SWEEP_EVERY`, `PATIENT_LIVENESS_EVERY` | 2, 72 h, 24 h | Workday |
@@ -3070,6 +3095,7 @@ easier to tell him what to paste.
 | `backfill_gave_up` | `{company_id: {job_id: when}}` | the backfill |
 | `last_purge_at` | a timestamp | the background step |
 | `rules_version` | a number | `recheck_after_update` (12.2) |
+| `experience_reread` | version, the job id it stopped at, finished | `reread_experience` (12.2) |
 | `title_ai_usage` | `{"day": "YYYY-MM-DD", "tokens": n}` | the title worker |
 
 **`ui_state`**: `last_visit_at` (a timestamp; "mark all seen"), `last_filters` (the feed's `F` as a flat
