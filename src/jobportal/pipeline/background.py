@@ -25,6 +25,7 @@ from jobportal.errors import BlockedError, FetchError, NetworkError, ParseError,
 from jobportal.fetch.types import Fetcher
 from jobportal.models import STATUS_NEEDS_REVIEW, STATUS_WORKING, JobListing, Source
 from jobportal.pipeline.company_check import (
+    PATIENT_FAMILIES,
     AIQueueLike,
     CheckOutcome,
     adapter_for,
@@ -52,11 +53,16 @@ SWEEPS_PER_CYCLE = 10        # about 100 cycles a day: a few hundred paged compa
 REPROBES_PER_CYCLE = 25
 LIVENESS_BATCH = 500
 DETAILS_BATCH = 500
-MAX_DETAIL_FAILURES = 3
+MAX_DETAIL_FAILURES = 3      # after this many failed reads a job's page is not asked again (jobs.detail_failures)
+# Hiring systems with one slow lane for all their companies (Workday): full listings are long there, so they come
+# less often, only for boards the reader can list in full, and one at a time (see _pools).
+PATIENT_SWEEPS_PER_CYCLE = 2
+PATIENT_SWEEP_EVERY = timedelta(hours=72)
+PATIENT_SWEEP_MAX_JOBS = 2000
+PATIENT_LIVENESS_EVERY = timedelta(hours=24)
 PURGE_EVERY = timedelta(hours=20)
 PURGE_KEY = "last_purge_at"
 
-_DETAIL_FAILURES: dict[int, int] = {}   # jobs.id -> failed background detail fetches (this process only)
 _GONE_ONCE: set[int] = set()            # jobs.id closed once because their own page answered "gone" (this process only)
 
 
@@ -107,6 +113,20 @@ class WorkPool(Generic[T, R]):
             await asyncio.gather(*workers, return_exceptions=True)
 
 
+def _pools(ctx: BackgroundContext, items: Sequence[T], fn: Callable[[T], Awaitable[R]],
+           patient: Callable[[T], bool]) -> list[WorkPool[T, R]]:
+    """Two pools to run side by side: the usual one, and one with a single worker for companies that all share one
+    slow lane. In one pool those would soon hold every worker, each waiting for the same lane."""
+    slow = [item for item in items if patient(item)]
+    quick = [item for item in items if not patient(item)]
+    return [WorkPool(quick, fn, concurrency=ctx.concurrency, can_start=ctx.can_start),
+            WorkPool(slow, fn, concurrency=1, can_start=ctx.can_start)]
+
+
+async def _run_pools(pools: Sequence[WorkPool[T, R]]) -> None:
+    await asyncio.gather(*(pool.run() for pool in pools))
+
+
 @dataclass
 class BackgroundStats:
     companies_checked: int = 0
@@ -120,6 +140,7 @@ class BackgroundStats:
     steps: list[str] = field(default_factory=list)
 
     def add(self, outcomes: Sequence[CheckOutcome]) -> None:
+        outcomes = [o for o in outcomes if o.status != "postponed"]      # nothing was asked
         self.companies_checked += len(outcomes)
         self.new_jobs += sum(o.new_jobs for o in outcomes)
         self.matches += sum(o.matches for o in outcomes)
@@ -175,18 +196,20 @@ async def run_background(ctx: BackgroundContext) -> BackgroundStats:
 
 # --------------------------------------------------------------------------- company checks in the background
 
-async def _check_many(ctx: BackgroundContext, rows: Sequence[CompanyRow], *, full_listing: bool) -> None:
+async def _check_many(ctx: BackgroundContext, rows: Sequence[CompanyRow], *, full_listing: bool) -> list[CheckOutcome]:
     async def one(row: CompanyRow) -> CheckOutcome:
         return await check_company(row, ctx.adapter(row.ats_type), ctx.fetcher, ctx.repo,
                                    ctx.repo.get_filter_settings(), utcnow(), ctx.ai_queue,
                                    full_listing=full_listing)
 
-    pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(rows, one, concurrency=ctx.concurrency, can_start=ctx.can_start)
+    pools = _pools(ctx, rows, one, lambda row: row.ats_type in PATIENT_FAMILIES)
     try:
-        await pool.run()
+        await _run_pools(pools)
     finally:
-        ctx.stats.add(pool.results)
-        ctx.stats.errors += pool.errors
+        for pool in pools:
+            ctx.stats.add(pool.results)
+            ctx.stats.errors += pool.errors
+    return [outcome for pool in pools for outcome in pool.results]
 
 
 def _paged(ctx: BackgroundContext, row: CompanyRow) -> bool:
@@ -198,19 +221,28 @@ async def continue_baselines(ctx: BackgroundContext) -> None:
     """Paged sources get their whole baseline listing here, not in the main pass (it can be dozens of pages).
     A baseline that did not finish (deadline, page cap, error) is started again from page one: no adapter
     supports a resume offset in Source.params, so none is passed. A source whose listing is larger than its
-    adapter's page cap therefore stays in baselining; the Health page shows it as "baselining"."""
+    adapter's page cap therefore stays in baselining; the Health page shows it as "baselining".
+    Workday companies are not among these: the cycle does their (short) first looks itself."""
     now = utcnow()
     rows = [r for r in ctx.repo.baselining_companies()
-            if _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
+            if r.ats_type not in PATIENT_FAMILIES and _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
     await _check_many(ctx, rows[:BASELINES_PER_CYCLE], full_listing=True)
 
 
 async def run_sweeps(ctx: BackgroundContext) -> None:
-    """Full listing of paged sources about once a day, spread over the cycles of the day."""
+    """Full listing of paged sources about once a day, spread over the cycles of the day. Workday boards take
+    longer than the rest together, so they are swept every third day, and only when they are small enough to be
+    listed in full. Their sweep is recorded before it starts: one that is cut off is not started again at once."""
     now = utcnow()
     due = [r for r in ctx.repo.companies_due_sweep(now)
            if _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
-    await _check_many(ctx, due[:SWEEPS_PER_CYCLE], full_listing=True)
+    rows = [r for r in due if r.ats_type not in PATIENT_FAMILIES][:SWEEPS_PER_CYCLE]
+    patient = [r for r in due if r.ats_type in PATIENT_FAMILIES
+               and (r.last_sweep_at is None or r.last_sweep_at <= now - PATIENT_SWEEP_EVERY)
+               and (r.open_jobs_seen or 0) <= PATIENT_SWEEP_MAX_JOBS][:PATIENT_SWEEPS_PER_CYCLE]
+    for row in patient:
+        ctx.repo.mark_swept(row.id, now)
+    await _check_many(ctx, [*rows, *patient], full_listing=True)
 
 
 DETECTIONS_PER_CYCLE = 50
@@ -243,32 +275,32 @@ async def reprobe_blocked(ctx: BackgroundContext) -> None:
     rows = ctx.repo.reprobe_candidates(now)[:REPROBES_PER_CYCLE]
     for row in rows:
         ctx.repo.mark_probed(row.id, now)
-    await _check_many(ctx, rows, full_listing=False)
+    for outcome in await _check_many(ctx, rows, full_listing=False):
+        if outcome.status == "postponed":      # the site was not asked: its attempt of the day is still open
+            ctx.repo.mark_probed(outcome.company_id, now - timedelta(hours=23))
 
 
 # --------------------------------------------------------------------------- jobs
 
-def _fail(job: JobRow) -> None:
-    _DETAIL_FAILURES[job.id] = _DETAIL_FAILURES.get(job.id, 0) + 1
-
-
 async def process_details_backlog(ctx: BackgroundContext) -> None:
     """Fetch descriptions for shown jobs that have none yet, read them, and decide again."""
     by_company: dict[int, list[JobRow]] = {}
-    abandoned = [pk for pk, n in _DETAIL_FAILURES.items() if n >= MAX_DETAIL_FAILURES]
-    for job in ctx.repo.jobs_awaiting_details(limit=DETAILS_BATCH, exclude_ids=abandoned):
-        if _DETAIL_FAILURES.get(job.id, 0) < MAX_DETAIL_FAILURES:
-            by_company.setdefault(job.company_id, []).append(job)
+    patient: set[int] = set()
+    for job in ctx.repo.jobs_awaiting_details(limit=DETAILS_BATCH, max_failures=MAX_DETAIL_FAILURES):
+        by_company.setdefault(job.company_id, []).append(job)
+        if job.company_ats_type in PATIENT_FAMILIES:
+            patient.add(job.company_id)
 
     async def one(company_id: int) -> int:
         return await _details_for_company(ctx, company_id, by_company[company_id])
 
-    pool: WorkPool[int, int] = WorkPool(list(by_company), one, concurrency=ctx.concurrency, can_start=ctx.can_start)
+    pools = _pools(ctx, list(by_company), one, patient.__contains__)
     try:
-        await pool.run()
+        await _run_pools(pools)
     finally:
-        ctx.stats.details_done += sum(pool.results)
-        ctx.stats.errors += pool.errors
+        for pool in pools:
+            ctx.stats.details_done += sum(pool.results)
+            ctx.stats.errors += pool.errors
 
 
 async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: list[JobRow]) -> int:
@@ -289,13 +321,13 @@ async def _details_for_company(ctx: BackgroundContext, company_id: int, jobs: li
             if job.id in _GONE_ONCE:
                 # Closed for this before, and the company's list brought it straight back: the list is right and
                 # the page address is not. Closing again would only reopen it at the next check, for ever.
-                _DETAIL_FAILURES[job.id] = MAX_DETAIL_FAILURES
+                ctx.repo.count_detail_failure(job.id, MAX_DETAIL_FAILURES)
                 continue
             _GONE_ONCE.add(job.id)
             ctx.stats.closed += ctx.repo.close_jobs(company_id, [job.job_id], utcnow())
             continue
         if fetched.text is None:
-            _fail(job)
+            ctx.repo.count_detail_failure(job.id)
             continue
         refined, text = fetched.listing, fetched.text
         facts = extract_job_facts(refined, text)
@@ -349,7 +381,8 @@ async def check_liveness(ctx: BackgroundContext) -> None:
     """Re-check the own page of shown jobs from paged sources; gone means closed. Whole-list sources are
     skipped: every cycle's complete listing already closes their jobs."""
     now = utcnow()
-    due = ctx.repo.jobs_due_liveness(now, limit=LIVENESS_BATCH)
+    due = ctx.repo.jobs_due_liveness(now, slow_family="workday", slow_older_than=PATIENT_LIVENESS_EVERY,
+                                     limit=LIVENESS_BATCH)
     skipped: list[int] = []
     by_company: dict[int, list[JobRow]] = {}
     companies: dict[int, CompanyRow | None] = {}
@@ -370,12 +403,17 @@ async def check_liveness(ctx: BackgroundContext) -> None:
         assert company is not None
         return await _liveness_for_company(ctx, company, by_company[company_id])
 
-    pool: WorkPool[int, int] = WorkPool(list(by_company), one, concurrency=ctx.concurrency, can_start=ctx.can_start)
+    def patient(company_id: int) -> bool:
+        company = companies[company_id]
+        return company is not None and company.ats_type in PATIENT_FAMILIES
+
+    pools = _pools(ctx, list(by_company), one, patient)
     try:
-        await pool.run()
+        await _run_pools(pools)
     finally:
-        ctx.stats.closed += sum(pool.results)
-        ctx.stats.errors += pool.errors
+        for pool in pools:
+            ctx.stats.closed += sum(pool.results)
+            ctx.stats.errors += pool.errors
 
 
 async def _liveness_for_company(ctx: BackgroundContext, company: CompanyRow, jobs: list[JobRow]) -> int:

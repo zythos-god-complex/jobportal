@@ -7,6 +7,7 @@ top-level hasMore/count/limit describe the single search row, not the requisitio
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -36,6 +37,7 @@ from ._common import (
 from .base import Adapter
 
 PAGE_SIZE = 25
+MAX_PAGES = 400        # 10,000 postings, about 8 minutes: a grocery chain's board can report 25 times that
 _REST = "/hcmRestApi/resources/latest"
 
 
@@ -102,7 +104,11 @@ class OracleAdapter(Adapter):
         is_seen: Callable[[str], bool] = lambda _id: False,
         state: ConditionalState | None = None,
     ) -> ListResult:
+        """Source.params "stop_before" (YYYY-MM-DD, set by the pipeline for a first look) ends the reading at the
+        first page whose postings are all older than that day."""
         host, site = parse_ats_id(source.ats_id)
+        stop = source.params.get("stop_before")
+        stop_before = date.fromisoformat(stop) if stop else None
         jobs: list[JobListing] = []
         seen_ids: set[str] = set()
         offset, requests = 0, 0
@@ -121,6 +127,9 @@ class OracleAdapter(Adapter):
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
             if not page or len(page) < PAGE_SIZE:
                 # ended before the reported total: incomplete, so the pipeline does not close the rest
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
+            if requests >= MAX_PAGES or (stop_before is not None and all(
+                    j.posted_at is not None and j.posted_at.date() < stop_before for j in page)):
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
             if all(is_seen(j.job_id) for j in page):
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)

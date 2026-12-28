@@ -7,6 +7,8 @@ Timeline of one cycle, measured from its start:
   * when that queue is drained, the boards known only from the public directories start in a pool of their
     own. They take turns when a host has more of them than fit in a cycle, and they run alongside the next
     step instead of delaying it;
+  * Workday companies have a pool of their own from the start (PATIENT_FAMILIES): all of them share one slow
+    lane, so they take turns, the longest unchecked first, and never hold up anybody else;
   * when the first queue is drained and less than the soft deadline (10 min) has passed, background work
     runs with the time that is left (pipeline.background);
   * at the hard deadline (13 min) no new company is started; companies not finished, plus those never
@@ -36,6 +38,8 @@ from jobportal.fetch.types import Fetcher
 from jobportal.pipeline.ai_worker import AIQueue, AIWorker, build_ai
 from jobportal.pipeline.background import BackgroundContext, WorkPool, run_background
 from jobportal.pipeline.company_check import (
+    PATIENT_FAMILIES,
+    TITLE_RESCREEN_KEY,
     AIQueueLike,
     CheckOutcome,
     adapter_for,
@@ -45,11 +49,12 @@ from jobportal.pipeline.company_check import (
     queue_backfill,
 )
 from jobportal.pipeline.decision import Decision, decide
+from jobportal.pipeline.finder import SourceFinder
 from jobportal.pipeline.logos import LogoWorker
 from jobportal.pipeline.reports import write_coverage_csv
 from jobportal.pipeline.settings_model import FilterSettings
 from jobportal.pipeline.title_worker import TitleWorker
-from jobportal.pipeline.titles import match_role, set_title_verdicts
+from jobportal.pipeline.titles import ai_candidate, match_role, set_title_verdicts
 from jobportal.pipeline.zytheq import ZytheqWorker, inbox_from_env
 from jobportal.registry.loader import RegistryLoader
 from jobportal.store import CompanyRow, Database, JobRow, Repository, utcnow
@@ -119,6 +124,9 @@ class AppRuntime:
     zytheq_problem: str = ""
     # Fetches company logos for the dashboard (pipeline.logos). None when app.yaml says company_logos: false.
     logos: LogoWorker | None = None
+    # Looks for career sites the company file does not have (pipeline.finder). None when app.yaml says
+    # find_sources: false.
+    finder: SourceFinder | None = None
 
     @classmethod
     def create(cls, config: AppConfig) -> AppRuntime:
@@ -141,8 +149,9 @@ class AppRuntime:
         if getattr(config, "company_logos", False):
             logos = LogoWorker(repo, config.db_path.parent / "logos", user_agent=config.user_agent,
                                logo_dev_key=str(config.env.get("LOGO_DEV_KEY") or ""))
+        finder = SourceFinder(repo, fetcher) if getattr(config, "find_sources", False) else None
         return cls(config, repo, fetcher, RegistryLoader(config.companies_csv, repo), queue, worker, title_worker,
-                   zytheq=zytheq, zytheq_problem=zytheq_problem, logos=logos)
+                   zytheq=zytheq, zytheq_problem=zytheq_problem, logos=logos, finder=finder)
 
     def startup(self) -> None:
         """Call once before the first cycle: close runs a crash left open and load companies.csv."""
@@ -151,6 +160,10 @@ class AppRuntime:
         if interrupted:
             log.warning("%d run(s) were interrupted by the last shutdown", interrupted)
         self.registry.reload(now)
+        try:
+            recheck_after_update(self.repo, now)
+        except Exception:        # never a reason not to start: the stored decisions simply stay as they are
+            log.exception("checking the stored jobs against the new rules failed")
 
     def start_ai_worker(self) -> None:
         if self.ai_worker is not None:
@@ -161,8 +174,12 @@ class AppRuntime:
             self.zytheq.start()
         if self.logos is not None:
             self.logos.start()
+        if self.finder is not None:
+            self.finder.start()
 
     async def aclose(self) -> None:
+        if self.finder is not None:
+            await self.finder.stop()
         if self.logos is not None:
             await self.logos.stop()
         if self.zytheq is not None:
@@ -260,6 +277,8 @@ OWN_HOST_STEP_S = 0.5      # companies on hosts of their own enter the queue two
 # limiter's 45 s limit: the pace doubles for an hour after a "too many requests" answer, and a slow answer (a
 # first, full download) holds the host's lane while the checks behind it wait for it.
 LANE_QUEUE_S = 10.0
+PATIENT_PER_CYCLE = 80     # companies of the PATIENT_FAMILIES (Workday) checked per cycle: about 5 minutes of their lane
+PATIENT_TASKS = 2          # ... this many at a time: enough to keep that lane busy, few enough never to be refused by it
 
 
 def _pace(host: str) -> float:
@@ -282,7 +301,15 @@ def _turn_score(row: CompanyRow, now: datetime) -> float:
     return age * min(8.0, max(1.0, math.sqrt((row.open_jobs_seen or 0) / 5.0)))
 
 
-def plan_queue(due: Sequence[CompanyRow], now: datetime) -> tuple[list[CompanyRow], list[CompanyRow], dict[str, int]]:
+def _with_sorted_titles(repo: Repository) -> frozenset[int]:
+    """Companies with a job whose title the AI has just found to be one of the roles: it can only be shown after
+    their next check, so they need not wait for their turn."""
+    data = repo.get_setting(TITLE_RESCREEN_KEY, {}) or {}
+    return frozenset(int(cid) for cid, ids in data.items() if ids and str(cid).isdigit())
+
+
+def plan_queue(due: Sequence[CompanyRow], now: datetime, first: frozenset[int] = frozenset(),
+               ) -> tuple[list[CompanyRow], list[CompanyRow], dict[str, int]]:
     """Split the due companies (already in priority order) into this cycle's two queues, and count the boards
     per shared host that are left for a later cycle. Returns (main queue, directory queue, left for later).
 
@@ -296,7 +323,8 @@ def plan_queue(due: Sequence[CompanyRow], now: datetime) -> tuple[list[CompanyRo
     Turns: list requests may book at most LANE_BUDGET_S of a cycle on one shared host. The owner's own
     companies always fit first. The directory boards fill the rest of that room, the most overdue first (see
     _turn_score), with at least a quarter of the room. A board left out is not a failure and is not carried
-    over: it is simply more overdue next time, so the directory boards take turns."""
+    over: it is simply more overdue next time, so the directory boards take turns. Companies in `first` (ids)
+    do not wait for theirs."""
     hosts: dict[str, list[tuple[int, CompanyRow]]] = defaultdict(list)
     for pos, row in enumerate(due):
         hosts[SHARED_API_HOSTS.get(row.ats_type, "")].append((pos, row))
@@ -309,7 +337,8 @@ def plan_queue(due: Sequence[CompanyRow], now: datetime) -> tuple[list[CompanyRo
         main.extend((n * step, pos, row) for n, (pos, row) in enumerate(core))
         if not host:
             continue
-        extra = sorted((r for r in rows if _is_extra(r[1])), key=lambda r: (-_turn_score(r[1], now), r[0]))
+        extra = sorted((r for r in rows if _is_extra(r[1])),
+                       key=lambda r: (r[1].id not in first, -_turn_score(r[1], now), r[0]))
         room = int(LANE_BUDGET_S / step)
         keep = max(room - len(core), room // 4)
         if len(extra) > keep:
@@ -340,8 +369,14 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
         log.exception("backfill pass failed")
 
     due = [row for row in repo.due_companies(result.started_at) if _is_primary(row, adapters)]
+    first = _with_sorted_titles(repo)
     due.sort(key=lambda r: (r.id not in carried_prev, r.last_success_at or _EPOCH))
-    queue, directory, later = plan_queue(due, result.started_at)
+    patient = sorted((row for row in due if row.ats_type in PATIENT_FAMILIES), key=lambda r: r.id not in first)
+    queue, directory, later = plan_queue([row for row in due if row.ats_type not in PATIENT_FAMILIES],
+                                         result.started_at, first)
+    if len(patient) > PATIENT_PER_CYCLE:
+        later[SHARED_API_HOSTS["workday"]] = len(patient) - PATIENT_PER_CYCLE
+        patient = patient[:PATIENT_PER_CYCLE]
     if later:
         result.notes.append("taking turns: " + ", ".join(f"{n} boards on {host} wait for a later cycle"
                                                          for host, n in sorted(later.items())))
@@ -349,10 +384,10 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
     # that waits here instead, so the limiter never has to refuse a company because its host is booked out.
     lane_slots = {host: asyncio.Semaphore(max(4, int(LANE_QUEUE_S / _pace(host)))) for host in SHARED_API_HOSTS.values()}
 
-    async def check(row: CompanyRow) -> CheckOutcome:
+    async def check(row: CompanyRow, full_listing: bool = False) -> CheckOutcome:
         async def run() -> CheckOutcome:
             return await check_company(row, adapter_for(row.ats_type, adapters), fetcher, repo,
-                                       repo.get_filter_settings(), utcnow(), app.ai_queue)
+                                       repo.get_filter_settings(), utcnow(), app.ai_queue, full_listing=full_listing)
 
         slot = lane_slots.get(SHARED_API_HOSTS.get(row.ats_type, ""))
         if slot is None:
@@ -366,6 +401,58 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
     def time_left() -> float:
         return max(cfg.hard_deadline_s + cfg.grace_s - elapsed(), 1.0)
 
+    # Workday, from the start and beside everything else: the live companies, and one first look at a time. What
+    # does not fit is not carried over: it leads the next cycle by itself, because the longest unchecked company
+    # goes first and a company stays in its first look until that is done.
+    def before_soft_deadline() -> bool:
+        return elapsed() < cfg.soft_deadline_s
+
+    async def first_look(row: CompanyRow) -> CheckOutcome:
+        return await check(row, full_listing=True)
+
+    looks = [row for row in repo.baselining_companies() if row.ats_type in PATIENT_FAMILIES
+             and (row.cooloff_until is None or row.cooloff_until <= result.started_at)]
+    patient_pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
+        patient, check, concurrency=PATIENT_TASKS, can_start=before_soft_deadline)
+    look_pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
+        looks, first_look, concurrency=1, can_start=before_soft_deadline)
+
+    async def patient_work() -> None:
+        await asyncio.gather(patient_pool.run(give_up_after=time_left()), look_pool.run(give_up_after=time_left()))
+
+    patient_task = asyncio.create_task(patient_work(), name="workday-companies")
+    try:
+        pool, extra_pool = await _run_queues(app, result, settings, adapters, elapsed, queue, directory, check,
+                                             before_hard_deadline, time_left)
+        await patient_task
+    finally:
+        if not patient_task.done():
+            patient_task.cancel()
+            await asyncio.gather(patient_task, return_exceptions=True)
+
+    outcomes = [*pool.results, *extra_pool.results, *patient_pool.results, *look_pool.results]
+    put_off = sum(1 for o in outcomes if o.status == "postponed")
+    if put_off:
+        result.notes.append(f"{put_off} Workday checks put off (too many requests)")
+        outcomes = [o for o in outcomes if o.status != "postponed"]
+    result.companies_checked += len(outcomes)
+    result.new_jobs += sum(o.new_jobs for o in outcomes)
+    result.matches += sum(o.matches for o in outcomes)
+    result.errors += sum(1 for o in outcomes if not o.ok) + sum(
+        p.errors for p in (pool, extra_pool, patient_pool, look_pool))
+
+    try:
+        write_coverage_csv(repo, cfg.reports_dir)
+    except Exception:
+        log.exception("could not write coverage.csv")
+
+
+async def _run_queues(app: CycleApp, result: CycleResult, settings: FilterSettings, adapters: dict[str, Any],
+                      elapsed: Any, queue: list[CompanyRow], directory: list[CompanyRow], check: Any,
+                      before_hard_deadline: Any, time_left: Any,
+                      ) -> tuple[WorkPool[CompanyRow, CheckOutcome], WorkPool[CompanyRow, CheckOutcome]]:
+    """The main queue, then the directory boards beside the background step. Returns the two pools."""
+    cfg = app.config
     pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
         queue, check, concurrency=cfg.company_tasks, can_start=before_hard_deadline)
     await pool.run(give_up_after=time_left())
@@ -389,17 +476,7 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
             await asyncio.gather(extra_task, return_exceptions=True)
     if extra_pool.leftover:
         result.notes.append(f"{len(extra_pool.leftover)} directory boards not reached this cycle")
-
-    outcomes = [*pool.results, *extra_pool.results]
-    result.companies_checked += len(outcomes)
-    result.new_jobs += sum(o.new_jobs for o in outcomes)
-    result.matches += sum(o.matches for o in outcomes)
-    result.errors += sum(1 for o in outcomes if not o.ok) + pool.errors + extra_pool.errors
-
-    try:
-        write_coverage_csv(repo, cfg.reports_dir)
-    except Exception:
-        log.exception("could not write coverage.csv")
+    return pool, extra_pool
 
 
 async def _background(app: CycleApp, result: CycleResult, settings: FilterSettings, adapters: dict[str, Any],
@@ -495,3 +572,44 @@ def apply_settings_change(repo: Repository, new_settings: FilterSettings,
     log.info("settings applied: %d jobs rechecked, %d changed, %d titles queued for re-screening, "
              "%d details requested", out.rechecked, out.changed, out.refetch_queued, out.details_requested)
     return out
+
+
+# --------------------------------------------------------------------------- after an update
+
+# Raise this when an update changes how titles, locations or descriptions are judged: the next start then runs
+# every stored job through decide() again, so jobs judged by the old rules do not linger in the feed.
+RULES_VERSION = 2            # 2: "front end" needs a software word beside it (shop checkout jobs)
+RULES_KEY = "rules_version"
+
+
+def recheck_after_update(repo: Repository, now: datetime | None = None) -> int:
+    """Once per RULES_VERSION, at start-up. Returns how many stored jobs changed. The settings themselves are not
+    touched. A shown job whose title no longer matches goes to the AI's title queue when its title is in doubt; if
+    the AI finds it is one of the roles, the job is screened again and comes back."""
+    now = now or utcnow()
+    if repo.get_setting(RULES_KEY, 1) == RULES_VERSION:
+        return 0
+    settings = repo.get_filter_settings()
+    checked = changed = 0
+    for_ai: list[tuple[str, int, str, str]] = []
+    with repo.transaction():
+        for job in repo.open_jobs():
+            checked += 1
+            decision = decide(job.to_listing(), job.facts, settings,
+                              effective_baseline(job.company_baseline_at, job.posted_at, repo.show_posted_since,
+                                                 repo.first_look_window))
+            if _same_decision(job, decision):
+                continue
+            repo.set_job_decision(job.id, decision, now)
+            changed += 1
+            if decision.show and not job.has_description:
+                repo.request_details(job.id, now)
+            if job.shown and decision.stage == "title" and repo.title_ai:
+                core = ai_candidate(job.title, settings)
+                if core:
+                    for_ai.append((core, job.company_id, job.job_id, job.title))
+        if for_ai:
+            repo.queue_titles(for_ai, now)
+        repo.set_setting(RULES_KEY, RULES_VERSION, now)
+    log.info("new rules: %d stored jobs checked again, %d changed, %d titles left to the AI", checked, changed, len(for_ai))
+    return changed

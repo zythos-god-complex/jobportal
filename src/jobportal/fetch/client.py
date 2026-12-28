@@ -87,6 +87,10 @@ def parse_retry_after(value: str | None) -> float | None:
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
+class _UndecodableError(NetworkError):
+    """The body does not match its Content-Encoding header (seen on a Taleo host). Asked for again uncompressed."""
+
+
 class _RobotsEntry:
     """Cached robots.txt outcome for one origin. rules=None means the fetch failed (treated as disallow)."""
 
@@ -235,6 +239,9 @@ class PoliteFetcher:
             resp = await self._send(method, url, params=params, json=json, headers=send_headers)
             reason = detect_block(resp.status, resp.headers, resp.content, expect_json=expect_json)
             if reason:
+                if resp.status == 429:      # "too many requests" served as a challenge page: slow down for the others
+                    self._limiter.penalize(host)
+                    self._hosts[host]["rate_limited"] += 1
                 raise BlockedError(reason, url=url, status=resp.status)
             target = self._redirect_target(method, url, resp)
             if target is not None:
@@ -311,6 +318,9 @@ class PoliteFetcher:
         """One politeness-controlled HTTP exchange; a single quick retry on connection trouble."""
         try:
             return await self._send_once(method, url, **kw)
+        except _UndecodableError:
+            kw["headers"] = {**(kw.get("headers") or {}), "Accept-Encoding": "identity"}
+            return await self._send_once(method, url, **kw)
         except NetworkError:
             return await self._send_once(method, url, **kw)
 
@@ -332,7 +342,8 @@ class PoliteFetcher:
                 stats["errors"] += 1
                 if isinstance(exc, httpx.PoolTimeout):
                     self._reset_client(client)
-                raise NetworkError(f"{type(exc).__name__}: {exc}", url=url) from exc
+                kind = _UndecodableError if isinstance(exc, httpx.DecodingError) else NetworkError
+                raise kind(f"{type(exc).__name__}: {exc}", url=url) from exc
             except TimeoutError:
                 self._totals["errors"] += 1
                 stats["errors"] += 1
@@ -402,6 +413,8 @@ class PoliteFetcher:
                 return _RobotsEntry(None, retry_at, "too many redirects")
         except FetchError as exc:   # network trouble, host busy / cooling down, rate limited
             return _RobotsEntry(None, retry_at, exc.reason)
+        if resp.status == 429:
+            self._limiter.penalize(host)
         if resp.status == 429 or resp.status >= 500 or 300 <= resp.status < 400:
             return _RobotsEntry(None, retry_at, f"HTTP {resp.status}")
         if resp.status >= 400:

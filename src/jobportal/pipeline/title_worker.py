@@ -27,6 +27,7 @@ DEFAULT_RETRY_S = 120.0
 MAX_BACKOFF_S = 3600.0
 PLAIN_JSON = {"type": "json_object"}   # fallback when a provider refuses the strict schema
 OVER_BUDGET_S = 900.0
+TIDY_MAX = 200_000          # most waiting titles looked at when the queue is tidied at start-up
 USAGE_KEY = "title_ai_usage"        # settings: {"day": "YYYY-MM-DD", "tokens": n}
 DEFAULT_DAILY_TOKENS = 150_000
 
@@ -40,6 +41,7 @@ class TitleWorker:
         self._fails = 0             # unusable answers in a row: each one doubles the wait, so a broken setup
                                     # cannot eat the day's request allowance
         self._plain_json = False    # after a rejected strict request: ask for plain JSON and validate it here
+        self._tidied = False        # the queue was cleared of titles that need no AI (once per start)
 
     def start(self) -> asyncio.Task[None]:
         self._task = asyncio.create_task(self.run(), name="title-worker")
@@ -80,6 +82,9 @@ class TitleWorker:
 
     async def once(self) -> float:
         """Send one batch. Returns the seconds to wait before the next look at the queue."""
+        if not self._tidied:
+            self._tidied = True
+            await asyncio.to_thread(self._tidy)
         waiting = self.repo.pending_title_cores(self.batch)
         if not waiting:
             return IDLE_POLL_S
@@ -137,6 +142,18 @@ class TitleWorker:
         log.info("titles: %d sorted by %s (%d are one of your roles, %d jobs to screen again), %d still waiting",
                  len(verdicts), model, roles, matched, self.repo.count_title_pending())
         return BETWEEN_BATCHES_S if len(waiting) >= self.batch or missing else 1.0
+
+    def _tidy(self) -> None:
+        """Take titles that are clearly none of the roles off the queue. New ones are no longer queued at all
+        (titles.ai_candidate); this clears what earlier versions left behind, in one go."""
+        settings = self.repo.get_filter_settings()
+        waiting = self.repo.pending_title_cores(TIDY_MAX)
+        drop = [core for core, _ in waiting
+                if titles.title_verdict(core) is None and titles.clearly_no_role(core, settings)]
+        if drop:
+            self.repo.take_title_pending(drop)
+            log.info("titles: %d waiting titles need no AI and were taken off the queue, %d left",
+                     len(drop), len(waiting) - len(drop))
 
     def _release(self, cores: list[str]) -> int:
         """Takes the waiting jobs of sorted cores off the queue; those whose title is now a role are screened

@@ -163,6 +163,11 @@ class CompanyRow:
         return ConditionalState(etag=self.etag, last_modified=self.last_modified)
 
 
+def source_label(ats_type: str, ats_id: str) -> str:
+    """What companies.csv says about a row's source, as stored in companies.found_for."""
+    return f"{ats_type}|{ats_id}" if ats_type else "none"
+
+
 @dataclass
 class SyncResult:
     added: int = 0
@@ -587,6 +592,12 @@ class Repository:
         for r in candidates:
             if (r["ats_type"], r["ats_id"]) == (row.ats_type, row.ats_id):
                 return r
+        if row.ats_type:
+            # The same source under another name: the row was renamed. It keeps its jobs and its history.
+            for k, r in existing.items():
+                if (k not in incoming_keys and r["id"] not in claimed and r["in_csv"]
+                        and (r["ats_type"], r["ats_id"]) == (row.ats_type, row.ats_id)):
+                    return r
         return candidates[0] if candidates else None
 
     @staticmethod
@@ -605,7 +616,13 @@ class Repository:
 
     @staticmethod
     def _update_company(c: sqlite3.Connection, rec: sqlite3.Row, row: Company, now_s: str) -> bool:
-        if row.ats_type:
+        enabled, found_for = row.enabled, ""
+        if rec["found_for"] and rec["found_for"] == source_label(row.ats_type, row.ats_id):
+            # The finder found this company's source and the file still says what it said then: keep the find.
+            # A row without a source is switched off in the file only because there was none.
+            ats_type, ats_id, from_csv = rec["ats_type"], rec["ats_id"], 0
+            enabled, found_for = (row.enabled or not row.ats_type), rec["found_for"]
+        elif row.ats_type:
             ats_type, ats_id, from_csv = row.ats_type, row.ats_id, 1
         elif rec["ats_from_csv"]:
             ats_type, ats_id, from_csv = "", "", 0     # CSV no longer pins the ATS
@@ -615,9 +632,9 @@ class Repository:
         c.execute(
             "UPDATE companies SET csv_key = ?, name = ?, groups = ?, website = ?, "
             "careers_url = CASE WHEN ? != '' THEN ? ELSE careers_url END, notes = ?, enabled = ?, in_csv = 1, "
-            "ats_type = ?, ats_id = ?, ats_from_csv = ?, updated_at = ? WHERE id = ?",
-            (row.key, row.name.strip(), _dumps(row.groups), row.website, row.careers_url, row.careers_url,
-             row.notes, int(row.enabled), ats_type, ats_id, from_csv, now_s, rec["id"]),
+            "ats_type = ?, ats_id = ?, ats_from_csv = ?, found_for = ?, updated_at = ? WHERE id = ?",
+            (row.key, row.name.strip(), _dumps(row.groups), row.website, "" if found_for else row.careers_url,
+             row.careers_url, row.notes, int(enabled), ats_type, ats_id, from_csv, found_for, now_s, rec["id"]),
         )
         if changed:
             Repository._reset_for_new_source(c, rec["id"], ats_type, now_s)
@@ -729,6 +746,51 @@ class Repository:
             if status is not None:
                 c.execute("UPDATE companies SET status = ?, status_reason = ? WHERE id = ?",
                           (status, (status_reason or "")[:500], company_id))
+
+    # ----- companies: sources the app finds itself (pipeline.finder) ------------------------------
+
+    def companies_to_find(self, now: datetime, *, missing_after: timedelta, dead_after: timedelta,
+                          failing_for: timedelta) -> list[CompanyRow]:
+        """Companies whose career site should be looked for: rows with a website but no source, and switched-on
+        rows whose source has not answered properly for `failing_for`. Blocked companies are not among them. Each
+        comes up again only `missing_after` / `dead_after` after the last look."""
+        rows = self._rows(
+            "SELECT * FROM companies WHERE in_csv = 1 AND website != '' AND ("
+            "(ats_type = '' AND (last_find_at IS NULL OR last_find_at <= :missing)) OR "
+            "(ats_type != '' AND enabled = 1 AND status = 'needs_review' AND failing_since IS NOT NULL "
+            "AND failing_since <= :failing AND (last_find_at IS NULL OR last_find_at <= :dead))) "
+            "ORDER BY last_find_at IS NOT NULL, last_find_at, id",
+            {"missing": ts(now - missing_after), "dead": ts(now - dead_after), "failing": ts(now - failing_for)})
+        return [CompanyRow.from_row(r) for r in rows]
+
+    def mark_looked_for(self, company_id: int, when: datetime) -> None:
+        """Record a look for the company's career site (`when` may lie in the past: then it is due again sooner)."""
+        with self.db.write() as c:
+            c.execute("UPDATE companies SET last_find_at = ? WHERE id = ?", (ts(when), company_id))
+
+    def source_in_use(self, ats_type: str, ats_id: str) -> str | None:
+        """Name of the switched-on company that already reads this source, if any."""
+        row = self._row("SELECT name FROM companies WHERE enabled = 1 AND in_csv = 1 AND ats_type = ? "
+                        "AND lower(ats_id) = lower(?) LIMIT 1", (ats_type, ats_id))
+        return str(row["name"]) if row else None
+
+    def adopt_found_source(self, company_id: int, ats_type: str, ats_id: str, careers_url: str,
+                           now: datetime) -> bool:
+        """Use a source the finder verified: the company is switched on and starts with a fresh first look. What the
+        file says for the row is remembered (found_for), so re-reading the file does not undo it."""
+        now_s = ts(now)
+        with self.db.write() as c:
+            rec = c.execute("SELECT ats_type, ats_id, ats_from_csv, found_for FROM companies WHERE id = ?",
+                            (company_id,)).fetchone()
+            if rec is None or (rec["ats_type"], rec["ats_id"]) == (ats_type, ats_id):
+                return False
+            in_file = rec["found_for"] or (source_label(rec["ats_type"], rec["ats_id"]) if rec["ats_from_csv"]
+                                           else source_label("", ""))
+            c.execute("UPDATE companies SET ats_type = ?, ats_id = ?, ats_from_csv = 0, enabled = 1, found_for = ?, "
+                      "careers_url = CASE WHEN ? != '' THEN ? ELSE careers_url END, updated_at = ? WHERE id = ?",
+                      (ats_type, ats_id, in_file, careers_url, careers_url, now_s, company_id))
+            self._reset_for_new_source(c, company_id, ats_type, now_s)
+        return True
 
     def set_delayed_source(self, company_id: int, delayed: bool, now: datetime) -> None:
         """Flag (or unflag) a source whose listings lag the real posting date (sitemap based)."""
@@ -1197,7 +1259,13 @@ class Repository:
     def request_details(self, job_pk: int, now: datetime) -> None:
         """Ask for the description to be fetched again (a job that now shows but has no stored text)."""
         with self.db.write() as c:
-            c.execute("UPDATE jobs SET details_fetched = 0, updated_at = ? WHERE id = ?", (ts(now), job_pk))
+            c.execute("UPDATE jobs SET details_fetched = 0, detail_failures = 0, updated_at = ? WHERE id = ?",
+                      (ts(now), job_pk))
+
+    def count_detail_failure(self, job_pk: int, times: int = 1) -> None:
+        """The job's own page gave no description (`times` counts at once, to give a job up)."""
+        with self.db.write() as c:
+            c.execute("UPDATE jobs SET detail_failures = detail_failures + ? WHERE id = ?", (times, job_pk))
 
     def set_job_decision(self, job_pk: int, decision: Decision, now: datetime) -> None:
         """Apply a (re-)decision: shown flag, hidden reasons, labels, role. A job that stops matching loses its
@@ -1250,13 +1318,12 @@ class Repository:
             params.append(company_id)
         return [JobRow.from_row(r, with_description) for r in self._rows(sql, params)]
 
-    def jobs_awaiting_details(self, limit: int = 200, exclude_ids: Iterable[int] = ()) -> list[JobRow]:
-        """Shown (provisional) open jobs whose description has not been fetched yet, newest first.
-        exclude_ids (job primary keys, e.g. ones given up on) are left out so they cannot use up the limit."""
-        excl = list(exclude_ids)[:500]
-        extra = f" AND j.id NOT IN ({','.join('?' * len(excl))})" if excl else ""
-        rows = self._rows(queries.JOB_SELECT + " WHERE j.state = 'open' AND j.shown = 1 AND j.details_fetched = 0"
-                          + extra + " ORDER BY j.first_seen_at DESC, j.id DESC LIMIT ?", (*excl, limit))
+    def jobs_awaiting_details(self, limit: int = 200, max_failures: int = 3) -> list[JobRow]:
+        """Shown (provisional) open jobs whose description has not been fetched yet, newest first. Jobs whose page
+        failed `max_failures` times are given up on."""
+        rows = self._rows(queries.JOB_SELECT + " WHERE j.state = 'open' AND j.shown = 1 AND j.details_fetched = 0 "
+                          "AND j.detail_failures < ? ORDER BY j.first_seen_at DESC, j.id DESC LIMIT ?",
+                          (max_failures, limit))
         return [JobRow.from_row(r, False) for r in rows]
 
     def ai_queue(self, limit: int = 50) -> list[JobRow]:
@@ -1270,12 +1337,16 @@ class Repository:
         return int(row[0]) if row else 0
 
     def jobs_due_liveness(self, now: datetime, *, older_than: timedelta = timedelta(hours=6),
+                          slow_family: str = "", slow_older_than: timedelta = timedelta(hours=24),
                           limit: int = 200) -> list[JobRow]:
-        """Shown open jobs whose own page has not been re-checked for `older_than` (least recently first).
-        The caller filters to paged-source families (JobRow.source_family)."""
+        """Shown open jobs whose own page has not been re-checked for `older_than` (least recently first); jobs of
+        `slow_family` only after `slow_older_than`. The caller filters to paged-source families
+        (JobRow.source_family)."""
         rows = self._rows(queries.JOB_SELECT + " WHERE j.state = 'open' AND j.shown = 1 "
-                          "AND (j.last_checked_at IS NULL OR j.last_checked_at <= ?) "
-                          "ORDER BY COALESCE(j.last_checked_at, ''), j.id LIMIT ?", (ts(now - older_than), limit))
+                          "AND (j.last_checked_at IS NULL OR j.last_checked_at <= "
+                          "CASE WHEN j.source_family = ? THEN ? ELSE ? END) "
+                          "ORDER BY COALESCE(j.last_checked_at, ''), j.id LIMIT ?",
+                          (slow_family, ts(now - slow_older_than), ts(now - older_than), limit))
         return [JobRow.from_row(r, False) for r in rows]
 
     def mark_jobs_checked(self, job_pks: Sequence[int], now: datetime) -> None:
