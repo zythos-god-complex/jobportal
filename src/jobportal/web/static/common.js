@@ -153,6 +153,18 @@ function fmtPosted(v) {
   return when(v);
 }
 
+/** The day a posting was published, for the feed's Posted column: "Today", "Yesterday", "8 Dec". A date without a time of
+ *  day is stored as midnight UTC and is taken as that calendar day, wherever this PC is. */
+function postedDay(v) {
+  const d = parseTime(v);
+  if (!d) return "";
+  const day = /T00:00:00(\.0+)?(Z|\+00:00)?$/.test(String(v)) ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : d;
+  const now = new Date();
+  if (sameDay(day, now)) return "Today";
+  if (sameDay(day, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return "Yesterday";
+  return fmtDayMonth(day, now);
+}
+
 /** Recent times as people say them: "just now", "4 min ago", "2 h ago", "Yesterday 4:12 pm", "7 Dec". */
 function ago(v) {
   const d = parseTime(v);
@@ -334,7 +346,7 @@ function dash(what) {
     el("span", { "aria-hidden": "true", text: DASH }), el("span", { class: "sr-only", text: label }));
 }
 
-  return { DASH, parseTime, when, whenLong, clock, fmtPosted, ago, gutterTime, dayHeading, dayKey, fmtSpan, lagText, untilText, fmtDuration, fmtNumber, plural, pretty, roleName, groupName, atsName, workplaceName, employmentName, locationStatusName, aiStateName, factName, factValue, sponsorshipName, companyStatusName, experienceModeName, sourceName, experienceText, dash, ROLE_NAMES, GROUP_NAMES, ATS_NAMES, WORKPLACE_NAMES, EMPLOYMENT_NAMES, LOCATION_STATUS_NAMES, AI_STATE_NAMES, FACT_NAMES, SPONSORSHIP_NAMES, CLEARANCE_NAMES, FACT_SOURCE_NAMES, COMPANY_STATUS_NAMES, CHAIN_STATE_NAMES };
+  return { DASH, parseTime, when, whenLong, clock, fmtPosted, postedDay, ago, gutterTime, dayHeading, dayKey, fmtSpan, lagText, untilText, fmtDuration, fmtNumber, plural, pretty, roleName, groupName, atsName, workplaceName, employmentName, locationStatusName, aiStateName, factName, factValue, sponsorshipName, companyStatusName, experienceModeName, sourceName, experienceText, dash, ROLE_NAMES, GROUP_NAMES, ATS_NAMES, WORKPLACE_NAMES, EMPLOYMENT_NAMES, LOCATION_STATUS_NAMES, AI_STATE_NAMES, FACT_NAMES, SPONSORSHIP_NAMES, CLEARANCE_NAMES, FACT_SOURCE_NAMES, COMPANY_STATUS_NAMES, CHAIN_STATE_NAMES };
 })();
 
 // Old global names (kept for code written against the previous app.js).
@@ -356,7 +368,7 @@ function highlightNav(page) {
 
 const JobsApp = (function () {
   const {
-    DASH, parseTime, whenLong, fmtPosted, gutterTime, dayHeading, dayKey, fmtSpan, lagText, untilText, fmtNumber, plural,
+    DASH, parseTime, whenLong, fmtPosted, postedDay, gutterTime, dayHeading, dayKey, fmtSpan, lagText, untilText, fmtNumber, plural,
     roleName, groupName, atsName, workplaceName, employmentName, locationStatusName, aiStateName, factName, factValue,
     sponsorshipName, companyStatusName, experienceModeName, sourceName, experienceText, dash,
     ROLE_NAMES, GROUP_NAMES, ATS_NAMES, WORKPLACE_NAMES, EMPLOYMENT_NAMES, LOCATION_STATUS_NAMES, AI_STATE_NAMES,
@@ -1444,7 +1456,7 @@ const JobsApp = (function () {
     // dom
     el, clear, safeUrl, extLink, api, icon, $, $$, isTyping, showFatal, errorText, ready,
     // names and formats
-    DASH, pretty, parseTime, when, whenLong, clock, fmtPosted, ago, gutterTime, dayHeading, dayKey, fmtSpan, lagText,
+    DASH, pretty, parseTime, when, whenLong, clock, fmtPosted, postedDay, ago, gutterTime, dayHeading, dayKey, fmtSpan, lagText,
     untilText, fmtDuration, fmtNumber, plural, roleName, groupName, atsName, workplaceName, employmentName,
     locationStatusName, aiStateName, factName, factValue, sponsorshipName, companyStatusName, experienceModeName,
     sourceName, experienceText, dash,

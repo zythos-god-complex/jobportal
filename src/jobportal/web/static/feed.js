@@ -607,7 +607,11 @@
     for (const n of locationLine(r, locs, expanded, locsId)) line2.append(n);
     const text = el("div", { class: "c-job__text" }, line1, line2);
 
-    // fact columns: type and experience as words
+    // fact columns: posted date, type and experience as words
+    const postedText = J.postedDay(r.posted_at);
+    const posted = el("div", { class: "c-posted", title: postedText ? "Posted " + J.fmtPosted(r.posted_at) : null });
+    if (postedText) posted.append(el("span", { class: "sr-only", text: "Posted: " }), postedText);
+    else posted.append(noneCell("Posting date not stated"));
     const typeName = r.employment_type ? J.employmentName(r.employment_type) : "";
     const expText = J.experienceText(r.min_years, r.max_years);
     const type = el("div", { class: "c-type" });
@@ -616,7 +620,7 @@
     const exp = el("div", { class: "c-exp" });
     if (expText) exp.append(el("span", { class: "sr-only", text: "Experience: " }), expText);
     else exp.append(noneCell("Experience not stated"));
-    const facts = el("div", { class: "c-facts" }, type, exp);
+    const facts = el("div", { class: "c-facts" }, posted, type, exp);
 
     let sent = null;
     if (zyOn()) {
@@ -687,7 +691,7 @@
       const expanded = (r.locations || []).length > 1 && feed.expanded.has(r.group_key);
       items.push({
         key: "r:" + r.group_key, row: r,
-        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + (Z ? Z.sig(r) : ""),
+        sig: (n ? "n" : "o") + (expanded ? "x" : "c") + flags + J.gutterTime(r.first_seen_at) + "|" + J.postedDay(r.posted_at) + "|" + (Z ? Z.sig(r) : ""),
         make: () => makeRow(r),
       });
       const next = shownRows[i + 1];
@@ -741,7 +745,7 @@
     ui.headSent = el("span", { class: "c-sent", text: "Sent to" });
     ui.head.append(
       el("span", { class: "c-check" }, ui.headCheck), el("span", { class: "c-job", text: "Job" }),
-      el("span", { class: "c-type", text: "Type" }), el("span", { class: "c-exp", text: "Experience" }),
+      el("span", { class: "c-posted", text: "Posted" }), el("span", { class: "c-type", text: "Type" }), el("span", { class: "c-exp", text: "Experience" }),
       ui.headSent, el("span", { class: "c-seen", text: "Seen" }), el("span", { class: "c-act" }));
   }
 
@@ -933,7 +937,7 @@
       const logo = el("span", { class: "skeleton skeleton--logo" });
       frag.append(el("div", { class: "job-row job-row--skeleton", "aria-hidden": "true" },
         el("div", { class: "c-check" }), el("div", { class: "c-job" }, logo, el("div", { class: "c-job__text" }, t, m)),
-        el("div", { class: "c-facts" }, bar("c-type", 60), bar("c-exp", 50)),
+        el("div", { class: "c-facts" }, bar("c-posted", 60), bar("c-type", 60), bar("c-exp", 50)),
         bar("c-seen", 70), el("div", { class: "c-act" })));
     }
     return frag;

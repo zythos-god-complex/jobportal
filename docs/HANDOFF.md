@@ -2131,7 +2131,7 @@ jump when he ticks the facet itself.
 **A row** (`makeRow`; the skeleton `feedSkeleton` and `buildHead` must keep the same columns):
 
 ```
-| tick | logo  Title of the job  (spinner while the AI reads)  (? role unsure) | Type | Experience | Sent to | Seen | open |
+| tick | logo  Title of the job  (spinner while the AI reads)  (? role unsure) | Posted | Type | Experience | Sent to | Seen | open |
 |      |       Company · [workplace icon][visa icon][flag] Place +2            |
 ```
 
@@ -2139,6 +2139,8 @@ jump when he ticks the facet itself.
 - NEW = one ember bar on the left edge (`.is-new`). No outline, no orange dots, no orange times.
 - Workplace icon: `monitor` remote, `building` on-site, `hybrid` hybrid; none when unknown. Visa icon `id-card`: green sponsors, red does not,
   grey not stated. A `flag` in amber: US persons only, or clearance preferred. All three have tooltips.
+- Posted is the job's own date (`J.postedDay`: Today, Yesterday, 8 Dec; the tooltip has the time when the board gives one; a dot when it
+  gives no date). Seen is when the app found it.
 - Company-list names (Fortune 500 and so on) are **not** shown in rows; he asked for them to go.
 - The title and a click on the row open the Job page. The arrow at the end, or Enter, opens the company's posting.
 - Columns drop by the card's own width (container queries): Sent to under 1232 px (a dot after the title replaces it), Type under 1008 px, card
