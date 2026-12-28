@@ -3,7 +3,8 @@
 ats_id formats
   "classic:<host>"  classic portal, e.g. "classic:careers-patternenergy.icims.com" (a bare "<host>" means classic).
   "jibe:<host>"     iCIMS "Career Site" (Jibe platform), e.g. "jibe:careers.icims.com"; the host may also be a company
-                    domain that serves /api/jobs.
+                    domain that serves /api/jobs. "jibe:<host>/<path>" when the job pages are not under /careers-home:
+                    "jibe:jobs.acme.com/main" for /main/jobs/<n>, "jibe:jobs.acme.com/." for /jobs/<n>.
 
 Classic portal (verified live on careers-patternenergy.icims.com): server-rendered HTML.
   GET /jobs/search?ss=1&in_iframe=1&pr=<page, 0-based>&schemaId=$T{Job}.$T{JobPost}.$F{PostedDateTime}&o=A
@@ -76,9 +77,18 @@ def parse_ats_id(ats_id: str) -> tuple[str, str]:
     flavor, sep, host = ats_id.partition(":")
     if not sep:
         flavor, host = "classic", ats_id
-    if flavor not in ("classic", "jibe") or not host or "/" in host:
-        raise ValueError(f"icims ats_id must be 'classic:host' or 'jibe:host', got {ats_id!r}")
+    if flavor not in ("classic", "jibe") or not host or ("/" in host and flavor != "jibe"):
+        raise ValueError(f"icims ats_id must be 'classic:host', 'jibe:host' or 'jibe:host/path', got {ats_id!r}")
     return flavor, host
+
+
+def _jibe_site(site: str) -> tuple[str, str]:
+    """-> (host, first part of the job pages' path). "careers.acme.com" shows its jobs under /careers-home/jobs/<n>;
+    a site that uses another path says so in the ats_id: "jibe:jobs.acme.com/main" for /main/jobs/<n>, and
+    "jibe:jobs.acme.com/." for /jobs/<n>."""
+    host, _, path = site.partition("/")
+    path = path.strip("/") or "careers-home"
+    return host, "" if path == "." else f"/{path}"
 
 
 def _check_status(resp: HttpResponse, what: str) -> None:
@@ -307,10 +317,13 @@ def _jibe_listing(item: Any, host: str, url: str) -> JobListing | None:
     emp = d.get("employment_type")
     employment = normalise_employment(emp) if isinstance(emp, str) else None
     posted = _jibe_date(d.get("posted_date"))
+    name, path = _jibe_site(host)
+    meta = d.get("meta_data")
+    own = meta.get("canonical_url") if isinstance(meta, dict) else None     # the page's own address, when it is given
     return JobListing(
         job_id=slug,
         title=str(require(d, "title", url)),
-        url=f"https://{host}/careers-home/jobs/{slug}",
+        url=own if isinstance(own, str) and own.startswith("https://") else f"https://{name}{path}/jobs/{slug}",
         locations=locations,
         countries=[country] if country else [],
         posted_at=posted,
@@ -324,7 +337,7 @@ def _jibe_listing(item: Any, host: str, url: str) -> JobListing | None:
 
 async def _jibe_fetch(fetcher: Fetcher, host: str, page: int, limit: int) -> tuple[list[Any], int, str]:
     resp = await fetcher.get(
-        f"https://{host}/api/jobs",
+        f"https://{_jibe_site(host)[0]}/api/jobs",
         params={"page": page, "limit": limit, "sortBy": "posted_date", "descending": "true"},
         expect_json=True,
     )
