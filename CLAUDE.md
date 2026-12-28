@@ -28,6 +28,7 @@ He has had to repeat these. They stand until he says otherwise in the chat.
 ## Delivery
 
 His PC updates from the branch `claude/happy-euler-isokb8` when he runs `update.bat`. If your session works on
-another branch, read `docs/HANDOFF.md` Part 3.2 and tell him before you push.
+another branch, open a pull request into that one and **merge it yourself** when the work is done: on 2026-12-28 he said
+"always merge". Then he only has to run `update.bat`. Details: `docs/HANDOFF.md` Part 3.2.
 
 Write to him in plain, short sentences: what changed, what he has to do, and that nothing was run.

@@ -66,7 +66,8 @@ step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds
 ## 0.2 Where things stand (2026-12-28)
 
 - Everything is on the branch `claude/happy-euler-isokb8`, which is what his PC updates from. Pull request 1 (the full
-  dashboard redesign) was merged on 2026-12-14. Nothing is open or half done.
+  dashboard redesign) was merged on 2026-12-14, number 2 (this handover, the Posted column in the feed) on 2026-12-28. Nothing is
+  half done.
 - After the first version he gave two rounds of edits (22.5). The second round (solid row colours, left bar for new jobs,
   icons beside the place, full width, everything 1.12 times larger) went out in a demo and was then merged. **He has not said
   yet how it looks.** The next message may well be a screenshot with more edits.
@@ -181,7 +182,7 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 
 ## 0.7 Traps that have already cost time
 
-1. **The branch.** Only `claude/happy-euler-isokb8` reaches his PC. A new session usually gets a branch of its own; see 3.2.
+1. **The branch.** Only `claude/happy-euler-isokb8` reaches his PC. A new session usually gets a branch of its own: merge it (3.2).
 2. **Two names for one thing.** The dashboard says "check", the code says "cycle" and "run". "Workplace" on screen is `workplace` in
    code; "Applicant system" is `ats`; "Company list" is `group`; "Sent status" is `zy`; "Outbox" is Zytheq's.
 3. **The Content-Security-Policy** forbids inline scripts, `style="..."` and `onclick="..."`. `element.style.x = ...` from a script is fine.
@@ -202,7 +203,7 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 1. `node --check` each changed script, or `compileall` and `ruff check --select F` for Python.
 2. Update `README.md` if he can see or set something new, and **this file** if anything described here changed.
 3. Commit: a plain sentence as the subject, the why in the body, the session's attribution lines at the end.
-4. Get it to his branch (3.2).
+4. Pull request into `claude/happy-euler-isokb8`, then **merge it yourself**; he said "always merge" (3.2).
 5. Tell him, short: what changed, what to do, nothing was run.
 
 ---
@@ -339,7 +340,7 @@ said so on 2026-12-09. The logos (2026-12-13) and the redesigned dashboard (merg
 
 GitHub repository `zythos-god-complex/jobportal`. The branch that counts is `claude/happy-euler-isokb8`,
 which is also the default branch. Sessions leave branches of their own (`claude/confident-lovelace-jnfu3v`); once merged they do not
-matter. There has been one pull request, number 1, the dashboard redesign, which he merged himself on 2026-12-14.
+matter. Pull request 1 was the dashboard redesign (2026-12-14).
 
 **The repository is public.** Treat every commit as published: no key, no address with a key, no personal
 detail of his or of anyone else, in any file or commit message.
@@ -353,12 +354,10 @@ A new cloud session is usually told by its environment to work on a branch of it
 and to open a draft pull request. If it does that, `update.bat` on his PC will bring nothing, and he will
 report that "nothing changed".
 
-Two ways out. Tell him which one you are using:
-
-- Ask him once: "May I push straight to `claude/happy-euler-isokb8`? That is the branch your PC updates from."
-  With his yes in that chat, push there.
-- Or push to the session's branch, open the pull request, and tell him to press **Merge** on GitHub before he
-  runs `update.bat`. This is what was done for pull request 1 and it worked (a draft needs **Ready for review** first).
+**What to do: always merge.** On 2026-12-28 he said "always merge". So push to the session's branch, open a pull request into
+`claude/happy-euler-isokb8`, and when the work is finished mark it ready and merge it yourself, without asking. Then tell him to run
+`update.bat`. This covers the work he asked for in that chat, not other people's pull requests, and not a merge with conflicts or
+failing checks: solve those first. If the session refuses to merge, tell him to press **Ready for review** and **Merge** on GitHub.
 
 More than one chat may work on this repository. Before you start, `git fetch` the branch and look at its last commits; on 2026-12-13 one
 chat added the logos while another was rebuilding the dashboard, and the two had to be merged by hand. After a merge, start the next
@@ -2822,7 +2821,7 @@ easier to tell him what to paste.
 1. The allowed checks.
 2. `README.md` if he can see or set something new. This file if a subsystem changed. `PLAN.md` section 0 for
    real findings from his logs.
-3. Commit, push to the branch his PC updates from (Part 3.2).
+3. Commit, push, open the pull request and merge it (Part 3.2).
 4. Tell him: what changed, in his words; run `update.bat`; anything to edit in `.env` or `app.yaml`; that
    nothing was run.
 
