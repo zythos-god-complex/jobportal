@@ -40,7 +40,9 @@ from .base import Adapter
 log = logging.getLogger(__name__)
 
 PAGE_SIZE = 20
-# Reported (unverified) limit: Workday stops serving results past roughly this offset for one query.
+# Many sites stop at this many results per query: `total` then says exactly 2000 however many there are, and past
+# offset 2000 page one comes again (measured on Walmart, Nvidia and Target, github.com/danielhagever/job-board-apis,
+# 2026-10-27). So a total of 2000 or more never counts as a complete list.
 RESULT_CAP = 2000
 
 _HOST = re.compile(r"^([a-z0-9][a-z0-9-]*)\.(wd\d+)\.myworkdayjobs\.com$")
@@ -122,6 +124,7 @@ class WorkdayAdapter(Adapter):
     whole_list = False
     newest_first = True
     has_posted_date = True
+    list_cap = RESULT_CAP
 
     def __init__(self, today: Callable[[], date] | None = None):
         self._today = today or (lambda: datetime.now(UTC).date())
@@ -216,7 +219,7 @@ class _Run:
     async def read(self) -> None:
         first = await self._fetch(0, {})
         self.total = _total(first, self.url)
-        if self.total <= RESULT_CAP:
+        if self.total < RESULT_CAP:
             await self._page_through({}, first)
             return
         if self.stop_before is not None or self.newest_only:
@@ -286,6 +289,10 @@ def _listing(p: Any, tenant: str, wd: str, site: str, today: date, url: str) -> 
     path = str(require(p, "externalPath", url))
     bullets = p.get("bulletFields")
     req_id = bullets[0] if isinstance(bullets, list) and bullets and isinstance(bullets[0], str) and bullets[0] else None
+    if req_id is not None and not any(ch.isdigit() for ch in req_id):
+        # Some sites put something else in the first bullet ("Regular Employee", a state): the same text for many
+        # jobs. The requisition number is then only at the end of the address.
+        req_id = None
     job_id = req_id or path.rsplit("/", 1)[-1]
     text = p.get("locationsText")
     named = isinstance(text, str) and text.strip() and not _LOCATION_COUNT.match(text.strip())

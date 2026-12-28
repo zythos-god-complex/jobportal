@@ -14,6 +14,9 @@ class Adapter(ABC):
     newest_first: ClassVar[bool] = False  # True: list is sorted newest first and supports stop-at-seen paging
     has_posted_date: ClassVar[bool] = False
     description_in_list: ClassVar[bool] = False  # True: JobListing.description populated by list_jobs
+    # The most postings the source lets anybody page through. A board that reports this many or more can never be
+    # listed in full, so it is not swept (a sweep would only close jobs on a complete list).
+    list_cap: ClassVar[int | None] = None
 
     @classmethod
     def detect(cls, url: str) -> str | None:

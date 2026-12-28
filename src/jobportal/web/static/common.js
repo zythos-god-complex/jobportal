@@ -272,6 +272,8 @@ const ATS_NAMES = {
   ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", workday: "Workday", workable: "Workable", icims: "iCIMS",
   jobvite: "Jobvite", taleo: "Taleo", successfactors: "SuccessFactors", smartrecruiters: "SmartRecruiters",
   phenom: "Phenom", eightfold: "Eightfold", oracle: "Oracle Recruiting", generic: "Careers page",
+  amazon: "Amazon Jobs", rippling: "Rippling", gem: "Gem", bamboohr: "BambooHR", pinpoint: "Pinpoint", recruitee: "Recruitee",
+  breezy: "Breezy HR", teamtailor: "Teamtailor", jazzhr: "JazzHR", paylocity: "Paylocity",
   "(not detected)": "Not detected", "": "Not detected",
 };
 const WORKPLACE_NAMES = { onsite: "On-site", hybrid: "Hybrid", remote: "Remote", not_stated: "Not stated" };

@@ -55,10 +55,9 @@ LIVENESS_BATCH = 500
 DETAILS_BATCH = 500
 MAX_DETAIL_FAILURES = 3      # after this many failed reads a job's page is not asked again (jobs.detail_failures)
 # Hiring systems with one slow lane for all their companies (Workday): full listings are long there, so they come
-# less often, only for boards the reader can list in full, and one at a time (see _pools).
+# less often and one at a time (see _pools).
 PATIENT_SWEEPS_PER_CYCLE = 2
 PATIENT_SWEEP_EVERY = timedelta(hours=72)
-PATIENT_SWEEP_MAX_JOBS = 2000
 PATIENT_LIVENESS_EVERY = timedelta(hours=24)
 PURGE_EVERY = timedelta(hours=20)
 PURGE_KEY = "last_purge_at"
@@ -230,17 +229,23 @@ async def continue_baselines(ctx: BackgroundContext) -> None:
 
 
 async def run_sweeps(ctx: BackgroundContext) -> None:
-    """Full listing of paged sources about once a day, spread over the cycles of the day. Workday boards take
-    longer than the rest together, so they are swept every third day, and only when they are small enough to be
-    listed in full. Their sweep is recorded before it starts: one that is cut off is not started again at once."""
+    """Full listing of paged sources about once a day, spread over the cycles of the day; Workday boards, which take
+    longer than the rest together, every third day. A board too large to be listed in full (Adapter.list_cap) is
+    left out: its sweep could close nothing. A sweep is recorded before it starts, so one that is cut off or
+    refused is not started again in the very next cycle."""
     now = utcnow()
+
+    def listable(row: CompanyRow) -> bool:
+        adapter = ctx.adapter(row.ats_type)
+        cap = adapter.list_cap if adapter is not None else None
+        return cap is None or (row.open_jobs_seen or 0) < cap
+
     due = [r for r in ctx.repo.companies_due_sweep(now)
-           if _paged(ctx, r) and (r.cooloff_until is None or r.cooloff_until <= now)]
+           if _paged(ctx, r) and listable(r) and (r.cooloff_until is None or r.cooloff_until <= now)]
     rows = [r for r in due if r.ats_type not in PATIENT_FAMILIES][:SWEEPS_PER_CYCLE]
     patient = [r for r in due if r.ats_type in PATIENT_FAMILIES
-               and (r.last_sweep_at is None or r.last_sweep_at <= now - PATIENT_SWEEP_EVERY)
-               and (r.open_jobs_seen or 0) <= PATIENT_SWEEP_MAX_JOBS][:PATIENT_SWEEPS_PER_CYCLE]
-    for row in patient:
+               and (r.last_sweep_at is None or r.last_sweep_at <= now - PATIENT_SWEEP_EVERY)][:PATIENT_SWEEPS_PER_CYCLE]
+    for row in [*rows, *patient]:
         ctx.repo.mark_swept(row.id, now)
     await _check_many(ctx, [*rows, *patient], full_listing=True)
 

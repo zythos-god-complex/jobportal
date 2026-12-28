@@ -19,7 +19,7 @@ as BlockedError.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -94,6 +94,7 @@ class EightfoldAdapter(Adapter):
     newest_first = True
     has_posted_date = True
     description_in_list = False
+    list_cap = MAX_PAGES * 10     # ten a page, and that cannot be raised
 
     @classmethod
     def detect(cls, url: str) -> str | None:
@@ -114,7 +115,11 @@ class EightfoldAdapter(Adapter):
         is_seen: Callable[[str], bool] = lambda _id: False,
         state: ConditionalState | None = None,
     ) -> ListResult:
+        """Source.params "stop_before" (YYYY-MM-DD, set by the pipeline for a first look) ends the reading at the
+        first page whose postings are all older than that day."""
         host, domain = parse_ats_id(source.ats_id)
+        stop = source.params.get("stop_before")
+        stop_before = date.fromisoformat(stop) if stop else None
         jobs: list[JobListing] = []
         seen_ids: set[str] = set()
         start, requests = 0, 0
@@ -131,6 +136,8 @@ class EightfoldAdapter(Adapter):
             start += len(page)
             if not page or start >= total:
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+            if stop_before is not None and all(j.posted_at is not None and j.posted_at.date() < stop_before for j in page):
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
             if page and all(is_seen(j.job_id) for j in page):
                 # Tenants with day-granular timestamps (midnight) leave same-day rows unordered: stop only once the
                 # page has left the newest day. Exact timestamps keep the plain stop-at-seen rule.

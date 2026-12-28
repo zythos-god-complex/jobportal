@@ -58,7 +58,7 @@ MAX_TEXT_CHARS = 120_000
 PATIENT_FAMILIES = frozenset({"workday"})
 # Systems whose list is newest first with dates, and whose boards can be too large to read in full: a first look
 # reads only the recent postings (_reading_hints).
-DATED_LOOK_FAMILIES = PATIENT_FAMILIES | {"oracle"}
+DATED_LOOK_FAMILIES = PATIENT_FAMILIES | {"oracle", "phenom", "eightfold", "icims", "amazon"}
 RESCREEN_DAYS = 14           # on such a system: how far back rescreen requests are looked for
 RESCREEN_KEY = "rescreen_pending"
 # Jobs whose title the AI has just sorted into a role. Soft requests: screened when the next listing happens to
@@ -166,6 +166,7 @@ async def fetch_text(adapter: Adapter, fetcher: Fetcher, source: Source, listing
     text = (details.description or "").strip()[:MAX_TEXT_CHARS]
     refined = replace(
         listing,
+        url=details.extra.pop("page_url", None) or listing.url,     # an adapter that found the page elsewhere
         description=text or None,
         posted_at=details.posted_at or listing.posted_at,
         locations=list(details.locations) if details.locations else listing.locations,

@@ -34,6 +34,10 @@
 .tile .link-btn, .tile a { font-size: 14.5px; color: var(--text-2); text-decoration: none; }
 .tile .link-btn:hover, .tile a:hover { color: var(--text); text-decoration: underline; }
 .tile__sub { font-size: 14.5px; line-height: 20px; color: var(--text-2); }
+@media (min-width: 1232px) {
+  /* six while the first look is running: one row, not a sixth tile alone on a second */
+  .tiles:has(> .tile:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 @media (max-width: 1231px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tile { border-top: 1px solid var(--border); }

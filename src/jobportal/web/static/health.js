@@ -320,7 +320,7 @@
     const counts = d.company_counts || {};
     const chain = Array.isArray(d.ai_chain) ? d.ai_chain : [];
     const key = [sum.by_status, sum.companies_enabled, sum.companies_disabled, st.first_look, st.running, st.last_started_at,
-      st.last_duration_s, st.last_deadline_hit, st.interval_minutes, sum.matches, d.matches_today, d.ai_enabled, d.ai_queue, d.title_queue,
+      st.last_duration_s, st.last_deadline_hit, st.interval_minutes, sum.matches, d.matches_today, d.found_after, d.ai_enabled, d.ai_queue, d.title_queue,
       chain.map((r) => r.state || (r.healthy === false ? "unhealthy" : "healthy")), counts.problems, minuteBucket()];
     paint("tiles", key, () => {
       const first = !S.entered.tiles;
@@ -393,6 +393,17 @@
         kpi(num(sum.matches), num(sum.matches) === 1 ? "job" : "jobs", first),
         sub(A.fmtNumber(num(d.matches_today)) + " new today"),
         el("div", { class: "tile__sub" }, el("a", { href: "/", text: "Open the feed ›" }))));
+
+      // Posted to found: how long new jobs were online before they were in the feed (null until there are enough)
+      const fa = d.found_after;
+      if (fa) {
+        tiles.push(el("div", { class: "tile", title: "From jobs whose board gives the exact time. Time the app was off counts too." },
+          el("div", { class: "tile__label", text: "Posted to found" }),
+          el("div", { class: "tile__value", text: A.fmtDuration(fa.half * 60) }),
+          sub("for half of the new jobs"),
+          sub("9 in 10 within " + A.fmtDuration(fa.most * 60)),
+          sub(A.plural(fa.jobs, "job") + ", last " + fa.days + " days", "muted-2")));
+      }
 
       // AI reading
       if (!d.ai_enabled) {

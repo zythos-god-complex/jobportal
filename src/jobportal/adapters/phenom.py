@@ -25,6 +25,8 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
+from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
@@ -53,8 +55,8 @@ from ._common import (
 from .base import Adapter
 from .generic import extract_job_postings, posting_description, posting_to_details
 
-PAGE_SIZE = 20
-MAX_PAGES = 400            # 8,000 jobs; the search index does not page past 10,000 rows anyway
+PAGE_SIZE = 100            # the endpoint gives up to 500 a page
+RESULT_CAP = 10_000        # from + size must stay under this: past it the answer is an empty page with a total of 0
 _LOCALE_SEG = ("global", "uk")
 
 
@@ -108,6 +110,7 @@ class PhenomAdapter(Adapter):
     newest_first = True
     has_posted_date = True      # day precision
     description_in_list = False
+    list_cap = RESULT_CAP
 
     @classmethod
     def detect(cls, url: str) -> str | None:
@@ -131,15 +134,20 @@ class PhenomAdapter(Adapter):
         is_seen: Callable[[str], bool] = lambda _id: False,
         state: ConditionalState | None = None,
     ) -> ListResult:
+        """Source.params "stop_before" (YYYY-MM-DD, set by the pipeline for a first look) ends the reading at the
+        first page whose postings are all older than that day."""
         host, country, lang = parse_ats_id(source.ats_id)
+        stop = source.params.get("stop_before")
+        stop_before = date.fromisoformat(stop) if stop else None
         jobs: list[JobListing] = []
         seen_ids: set[str] = set()
-        offset, requests = 0, 0
+        offset, requests, reported = 0, 0, None
         while True:
             resp = await fetcher.post(f"https://{host}/widgets", json=_body(country, lang, offset, PAGE_SIZE), expect_json=True)
             requests += 1
             _check_status(resp, "list")
             rows, total = _search_page(resp)
+            total = reported = total if reported is None else reported     # later pages can report 0
             page = [_listing(r, host, country, lang, resp.url) for r in rows]
             for job in page:
                 if job.job_id not in seen_ids:
@@ -147,7 +155,9 @@ class PhenomAdapter(Adapter):
                     jobs.append(job)
             offset += len(page)
             if not page or offset >= total:
-                return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+                return ListResult(jobs=jobs, complete=offset >= total, total_reported=total, requests_made=requests)
+            if stop_before is not None and all(j.posted_at is not None and j.posted_at.date() < stop_before for j in page):
+                return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
             if page and all(is_seen(j.job_id) for j in page):
                 # postedDate has day precision, so rows of one day are unordered: only stop once the page has left
                 # the newest day seen so far (otherwise an unseen same-day job could sit on a later page).
@@ -155,7 +165,7 @@ class PhenomAdapter(Adapter):
                 newest = max((j.posted_at.date() for j in jobs if j.posted_at), default=None)
                 if not days or newest is None or min(days) < newest:
                     return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
-            if requests >= MAX_PAGES or offset >= 10000:
+            if offset + PAGE_SIZE >= RESULT_CAP:
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
 
     async def probe(self, fetcher: Fetcher, source: Source) -> ProbeResult:
@@ -176,6 +186,39 @@ class PhenomAdapter(Adapter):
         return ProbeResult(ok=True, job_count=total, sample_titles=titles, evidence=f"{host} {country}/{lang}: {total} jobs{note}")
 
     async def get_details(self, fetcher: Fetcher, source: Source, listing: JobListing) -> JobDetails:
+        """The job's own page. Its address is built from Phenom's own number (jobSeqNo); jobs stored before that was
+        known carry an address with the requisition number, which some sites do not know. Their number is looked up
+        once, when their page gives nothing."""
+        try:
+            return await self._page_details(fetcher, listing)
+        except (ParseError, FetchError) as exc:
+            if listing.extra.get("seq_no") or (isinstance(exc, FetchError) and exc.status not in (404, 410)):
+                raise
+            url = await self._find_page(fetcher, source, listing)
+            if url is None:
+                raise
+        details = await self._page_details(fetcher, replace(listing, url=url))
+        details.extra["page_url"] = url        # the stored address did not work, for the owner either
+        return details
+
+    @staticmethod
+    async def _find_page(fetcher: Fetcher, source: Source, listing: JobListing) -> str | None:
+        host, country, lang = parse_ats_id(source.ats_id)
+        body = {**_body(country, lang, 0, 10), "keywords": listing.job_id}
+        resp = await fetcher.post(f"https://{host}/widgets", json=body, expect_json=True)
+        if resp.status != 200:
+            return None
+        try:
+            rows, _total = _search_page(resp)
+        except ParseError:
+            return None
+        for r in rows:
+            if isinstance(r, dict) and str(r.get("jobId") or r.get("reqId") or "") == listing.job_id and r.get("jobSeqNo"):
+                return _job_url(host, country, lang, str(r["jobSeqNo"]))
+        return None
+
+    @staticmethod
+    async def _page_details(fetcher: Fetcher, listing: JobListing) -> JobDetails:
         resp = await fetcher.get(listing.url)
         _check_status(resp, "details")
         postings = extract_job_postings(resp.text)
@@ -193,7 +236,8 @@ MIN_DESCRIPTION_CHARS = 120     # shorter text in the page data is a teaser, not
 
 def _embedded_details(markup: str) -> JobDetails | None:
     """The job from the page's own data (`phApp.ddo = {"jobDetail": {"data": {"job": {...}}}, ...}`), for sites
-    that leave the JSON-LD out of the page. None when there is no usable description in it."""
+    that leave the JSON-LD out of the page (BAE Systems, Honda, Dollar Tree). None when it holds no usable
+    description."""
     for match in _PAGE_DATA.finditer(markup):
         try:
             data, _end = json.JSONDecoder().raw_decode(markup, match.end())
@@ -215,6 +259,10 @@ def _embedded_details(markup: str) -> JobDetails | None:
     return None
 
 
+def _job_url(host: str, country: str, lang: str, number: str) -> str:
+    return f"https://{host}/{country}/{lang}/job/{number}"
+
+
 def _listing(r: Any, host: str, country: str, lang: str, url: str) -> JobListing:
     expect(r, dict, "job", url)
     job_id = str(r.get("jobId") or require(r, "reqId", url))
@@ -228,13 +276,13 @@ def _listing(r: Any, host: str, country: str, lang: str, url: str) -> JobListing
     extra: dict[str, Any] = {}
     if posted:
         extra["posted_precision"] = "day"
-    for src, dst in (("applyUrl", "apply_url"), ("reqId", "req_id")):
+    for src, dst in (("applyUrl", "apply_url"), ("reqId", "req_id"), ("jobSeqNo", "seq_no")):
         if isinstance(r.get(src), str) and r[src]:
             extra[dst] = r[src]
     return JobListing(
         job_id=job_id,
         title=str(require(r, "title", url)),
-        url=f"https://{host}/{country}/{lang}/job/{job_id}",
+        url=_job_url(host, country, lang, extra.get("seq_no") or job_id),
         locations=locations,
         countries=unique([c for c in codes if c]),
         posted_at=posted,

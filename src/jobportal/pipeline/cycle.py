@@ -8,7 +8,7 @@ Timeline of one cycle, measured from its start:
     own. They take turns when a host has more of them than fit in a cycle, and they run alongside the next
     step instead of delaying it;
   * Workday companies have a pool of their own from the start (PATIENT_FAMILIES): all of them share one slow
-    lane, so they take turns, the longest unchecked first, and never hold up anybody else;
+    lane, so they take turns (_turn_score) and never hold up anybody else;
   * when the first queue is drained and less than the soft deadline (10 min) has passed, background work
     runs with the time that is left (pipeline.background);
   * at the hard deadline (13 min) no new company is started; companies not finished, plus those never
@@ -26,7 +26,7 @@ import logging
 import math
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
@@ -269,6 +269,8 @@ def _is_primary(row: CompanyRow, adapters: dict[str, Any]) -> bool:
 # Hosted job-board systems whose companies share one lane: one request at a time, at one pace. Every other
 # company is fetched from a host of its own.
 SHARED_API_HOSTS = {"greenhouse": "boards-api.greenhouse.io", "ashby": "api.ashbyhq.com", "lever": "api.lever.co",
+                    "rippling": "api.rippling.com", "gem": "api.gem.com", "workable": "apply.workable.com",
+                    "jazzhr": "app.jazz.co", "paylocity": "recruiting.paylocity.com",
                     "workday": "myworkdayjobs.com"}      # the lane every Workday tenant shares (fetch.limiter.SHARED_LANES)
 LANE_BUDGET_S = 480.0      # the most of one cycle (15 min) that list requests may book on one shared host
 EXTRA_GROUP = "community"  # boards known only from the public directories: they share what the others leave
@@ -291,14 +293,23 @@ def _is_extra(row: CompanyRow) -> bool:
     return list(row.groups) == [EXTRA_GROUP]
 
 
-def _turn_score(row: CompanyRow, now: datetime) -> float:
-    """How overdue a directory board is: the time since its last good check, counted faster for larger boards
-    (by the square root of their open jobs, at most 8 times). A board with 5 open jobs waits about four times
-    as long between checks as one with 80: large boards post new jobs more often."""
+TURN_LOOKBACK = timedelta(days=21)      # matching jobs found in this time decide how soon a board's turn comes
+TURN_NEW_BOARD = timedelta(days=7)      # a board known for less than this has no history yet
+
+
+def _turn_score(row: CompanyRow, now: datetime, matches: Mapping[int, int]) -> float:
+    """How overdue a company that takes turns is: the time since its last good check, counted up to 8 times faster
+    the more jobs of the owner's roles it has posted lately (`matches`: company id -> how many in TURN_LOOKBACK).
+    With 1 such job a board comes round three times as often as one that never posts any, with 12 eight times.
+    The number of open jobs counts a little (up to 2): it is all there is to go by before the first match. A board
+    that is new counts as if it had one."""
     if row.last_success_at is None:
         return math.inf                       # never read yet: first
     age = max((now - row.last_success_at).total_seconds(), 0.0)
-    return age * min(8.0, max(1.0, math.sqrt((row.open_jobs_seen or 0) / 5.0)))
+    found = matches.get(row.id, 0)
+    if not found and row.baseline_at is not None and now - row.baseline_at < TURN_NEW_BOARD:
+        found = 1
+    return age * min(8.0, 1.0 + 2.0 * math.sqrt(found) + min(1.0, (row.open_jobs_seen or 0) / 100.0))
 
 
 def _with_sorted_titles(repo: Repository) -> frozenset[int]:
@@ -309,7 +320,7 @@ def _with_sorted_titles(repo: Repository) -> frozenset[int]:
 
 
 def plan_queue(due: Sequence[CompanyRow], now: datetime, first: frozenset[int] = frozenset(),
-               ) -> tuple[list[CompanyRow], list[CompanyRow], dict[str, int]]:
+               matches: Mapping[int, int] | None = None) -> tuple[list[CompanyRow], list[CompanyRow], dict[str, int]]:
     """Split the due companies (already in priority order) into this cycle's two queues, and count the boards
     per shared host that are left for a later cycle. Returns (main queue, directory queue, left for later).
 
@@ -325,6 +336,7 @@ def plan_queue(due: Sequence[CompanyRow], now: datetime, first: frozenset[int] =
     _turn_score), with at least a quarter of the room. A board left out is not a failure and is not carried
     over: it is simply more overdue next time, so the directory boards take turns. Companies in `first` (ids)
     do not wait for theirs."""
+    matches = matches or {}
     hosts: dict[str, list[tuple[int, CompanyRow]]] = defaultdict(list)
     for pos, row in enumerate(due):
         hosts[SHARED_API_HOSTS.get(row.ats_type, "")].append((pos, row))
@@ -338,7 +350,7 @@ def plan_queue(due: Sequence[CompanyRow], now: datetime, first: frozenset[int] =
         if not host:
             continue
         extra = sorted((r for r in rows if _is_extra(r[1])),
-                       key=lambda r: (r[1].id not in first, -_turn_score(r[1], now), r[0]))
+                       key=lambda r: (r[1].id not in first, -_turn_score(r[1], now, matches), r[0]))
         room = int(LANE_BUDGET_S / step)
         keep = max(room - len(core), room // 4)
         if len(extra) > keep:
@@ -370,10 +382,12 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
 
     due = [row for row in repo.due_companies(result.started_at) if _is_primary(row, adapters)]
     first = _with_sorted_titles(repo)
+    matches = repo.recent_matches(result.started_at - TURN_LOOKBACK)
     due.sort(key=lambda r: (r.id not in carried_prev, r.last_success_at or _EPOCH))
-    patient = sorted((row for row in due if row.ats_type in PATIENT_FAMILIES), key=lambda r: r.id not in first)
+    patient = sorted((row for row in due if row.ats_type in PATIENT_FAMILIES),
+                     key=lambda r: (r.id not in first, -_turn_score(r, result.started_at, matches)))
     queue, directory, later = plan_queue([row for row in due if row.ats_type not in PATIENT_FAMILIES],
-                                         result.started_at, first)
+                                         result.started_at, first, matches)
     if len(patient) > PATIENT_PER_CYCLE:
         later[SHARED_API_HOSTS["workday"]] = len(patient) - PATIENT_PER_CYCLE
         patient = patient[:PATIENT_PER_CYCLE]
@@ -402,8 +416,8 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
         return max(cfg.hard_deadline_s + cfg.grace_s - elapsed(), 1.0)
 
     # Workday, from the start and beside everything else: the live companies, and one first look at a time. What
-    # does not fit is not carried over: it leads the next cycle by itself, because the longest unchecked company
-    # goes first and a company stays in its first look until that is done.
+    # does not fit is not carried over: it is simply more overdue in the next cycle (_turn_score), and a company
+    # stays in its first look until that is done.
     def before_soft_deadline() -> bool:
         return elapsed() < cfg.soft_deadline_s
 

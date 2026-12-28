@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlparse, urljoin
 
@@ -60,7 +60,7 @@ from ._common import (
 from .base import Adapter
 
 MAX_PAGES = 300
-JIBE_PAGE_SIZE = 20
+JIBE_PAGE_SIZE = 100       # more is refused (HTTP 422); the sites ask for five seconds between two pages
 _SORT_SCHEMA = "$T{Job}.$T{JobPost}.$F{PostedDateTime}"
 _SORT_ORDER = "A"
 _NON_PORTAL_HOSTS = {"www.icims.com", "icims.com", "community.icims.com", "help.icims.com", "developer.icims.com", "app.icims.com"}
@@ -337,7 +337,8 @@ async def _jibe_fetch(fetcher: Fetcher, host: str, page: int, limit: int) -> tup
     return jobs, total, resp.url
 
 
-async def _jibe_list(fetcher: Fetcher, host: str, is_seen: Callable[[str], bool]) -> ListResult:
+async def _jibe_list(fetcher: Fetcher, host: str, is_seen: Callable[[str], bool],
+                     stop_before: date | None = None) -> ListResult:
     jobs: list[JobListing] = []
     seen_ids: set[str] = set()
     requests = collected = 0
@@ -359,6 +360,9 @@ async def _jibe_list(fetcher: Fetcher, host: str, is_seen: Callable[[str], bool]
                 jobs.append(job)
         if not raw or collected >= total:
             return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
+        if stop_before is not None and page and all(
+                j.posted_at is not None and j.posted_at.date() < stop_before for j in page):
+            return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
         if ordered and page and all(is_seen(j.job_id) for j in page):
             return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
     return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
@@ -370,6 +374,7 @@ class IcimsAdapter(Adapter):
     whole_list = False
     newest_first = True
     has_posted_date = True
+    list_cap = 10_000            # FedEx reports 136,000: hours of reading at the pace its site asks for
     description_in_list = False  # True for the Jibe flavor only; get_details reuses listing.description when present
 
     @classmethod
@@ -395,7 +400,8 @@ class IcimsAdapter(Adapter):
     ) -> ListResult:
         flavor, host = parse_ats_id(source.ats_id)
         if flavor == "jibe":
-            return await _jibe_list(fetcher, host, is_seen)
+            stop = source.params.get("stop_before")      # set by the pipeline for a first look
+            return await _jibe_list(fetcher, host, is_seen, date.fromisoformat(stop) if stop else None)
         return await _classic_list(fetcher, host, is_seen)
 
     async def probe(self, fetcher: Fetcher, source: Source) -> ProbeResult:

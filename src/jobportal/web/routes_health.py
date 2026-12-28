@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -60,6 +60,22 @@ def _matches_today(repo: Any, now: datetime) -> int:
         "SELECT COUNT(*) FROM jobs WHERE state = 'open' AND shown = 1 AND first_seen_at >= ?",
         (ts(local_start),)).fetchone()
     return int(row[0]) if row else 0
+
+
+# Systems whose list gives the moment of publication, not only the day (Lever gives the creation of a draft).
+EXACT_TIME_FAMILIES = ("greenhouse", "ashby", "gem", "paylocity")
+DELAY_DAYS = 7
+DELAY_MIN_JOBS = 5
+
+
+def _found_after(repo: Any, now: datetime) -> dict[str, Any] | None:
+    """How long new jobs were online before they were in the feed, over the last week: half of them within
+    `half` minutes, nine in ten within `most`. None with too few jobs to say. Time the app was off counts."""
+    minutes = repo.posting_delays(now - timedelta(days=DELAY_DAYS), EXACT_TIME_FAMILIES)
+    if len(minutes) < DELAY_MIN_JOBS:
+        return None
+    return {"jobs": len(minutes), "days": DELAY_DAYS, "half": round(minutes[len(minutes) // 2], 1),
+            "most": round(minutes[min(len(minutes) - 1, int(len(minutes) * 0.9))], 1)}
 
 
 def _registry(repo: Any) -> dict[str, Any]:
@@ -132,6 +148,7 @@ async def get_health(
         "company_has_more": companies["has_more"],
         "by_source": _by_source(summary.get("by_family", {})),
         "matches_today": await asyncio.to_thread(_matches_today, repo, now),
+        "found_after": await asyncio.to_thread(_found_after, repo, now),
         "registry": await asyncio.to_thread(_registry, repo),
         "status": status,
         "ai_chain": ai_chain or [],
