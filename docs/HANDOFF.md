@@ -329,7 +329,7 @@ Docker, no framework in the browser.
 
 **Numbers on 2026-12-28.** `config/companies.csv` has 6,861 rows; 4,140 are switched on and have a source;
 2,721 are switched off (no source found, or left out on purpose). Switched on by system: Ashby 1,814,
-Greenhouse 1,776, Workday 193, Lever 163, Phenom 55, Oracle 41, Eightfold 23, SuccessFactors 21, iCIMS 14, Gem 11,
+Greenhouse 1,776, Workday 197, Lever 163, Phenom 55, Oracle 41, Eightfold 19, SuccessFactors 21, iCIMS 14, Gem 11,
 generic 6, Taleo 5, SmartRecruiters 5, Rippling 3, Workable, Pinpoint and JazzHR 2 each, Amazon, Jobvite, Paylocity and
 Teamtailor 1 each. Of the 4,140, 2,989 are known only from public directories or by
 name (group `community`); the other 1,151 come from his own lists. The finder (11.9) adds to this in the database only. About 17,000 lines of Python and 7,500
@@ -2727,6 +2727,11 @@ no readable description.
   the feed after each check); he dropped it.
 - **Connecting his PC's folder to the session** so the chat could run the first checks there (in the original
   plan). It never happened; he tests himself.
+- **Getting past blocks** (2026-12-28): requests that pretend to be a browser, and a tool that solves CAPTCHAs, for the companies that
+  answer 403 or a challenge. The chat declined: the app already runs from his own PC, so the site refuses the program and not a cloud
+  address, and his own rule 3 (1.2) says the same. What was done instead: look for a second public site of the same company. Applied Materials,
+  Micron, Northrop Grumman and Qualcomm moved from Eightfold to their own Workday sites. Still refused: Citigroup, Lockheed Martin,
+  Starbucks (Eightfold), Peter Kiewit (SuccessFactors).
 - **A second Groq key as an "AI brain"** (reading pay, one-line summaries, best-first order, skills tags). He asked what it could do and
   decided against it: "i dont think its worth it as we just do mass applying". Only faster AI reading would interest him, and that is
   another provider in `ai_chain.yaml`, not another key of the same account.
@@ -2806,7 +2811,8 @@ them anyway; a search per role would cost more requests than it saves, and what 
 
 ## 23.2 Known limits
 
-1. **Nine Eightfold sites answer 403** to his PC and stay blocked. By his rule nothing is done about it.
+1. **Some sites answer 403** to his PC and stay blocked: Citigroup, Lockheed Martin and Starbucks (Eightfold), Peter Kiewit. By his rule nothing
+   is done about the refusal itself; four others are read from a second public site of theirs (22.4).
 2. **About fifteen Phenom sites gave no readable description** (CVS, TJX, Humana, Lowe's and others). Their
    jobs show without facts ("experience not stated", "type not stated"). A second way of reading was added on 2026-12-28 (10.3).
 3. **Request volume.** By design the app makes about 120,000 list requests a day to Greenhouse and 80,000 to
