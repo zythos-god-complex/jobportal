@@ -33,6 +33,46 @@ _REQ_ID = re.compile(r"^(?:[a-z]{0,3}\d{3,}[a-z]?|\d+)$")     # requisition numb
 _CORE_NOISE = {"remote", "hybrid", "onsite", "usa"}
 
 
+# "Front end" is also the checkout area of a shop ("Front End Clerk", "Front End Supervisor"). These two phrases
+# count as software only next to one of the words below, unless the owner's settings say what they need.
+_SHOP_PHRASES = {"front end", "back end"}
+_SOFTWARE_WORDS = ["engineer", "engineers", "engineering", "developer", "developers", "development", "software", "web",
+                   "programmer", "architect", "full stack", "fullstack", "javascript", "typescript", "react", "angular",
+                   "vue", "node", "nodejs", "java", "python", "golang", "ruby", "rails", "php", "net", "dotnet", "scala",
+                   "kotlin", "rust", "ui", "ux", "api", "apis", "platform", "ai", "machine learning"]
+
+# Titles that need no AI to be told apart (clearly_no_role). A title is one of the five roles only when it contains
+# at least one of the hint words; most of what large employers post (nurses, drivers, store staff) has none.
+_HINT_WORDS = frozenset("""
+engineer engineers engineering developer developers development dev devs devops devsecops programmer programmers
+programming coder coding software firmware embedded web website app apps application applications mobile ios android
+frontend backend fullstack stack sde sdet architect architects architecture analyst analysts analysis analytics product
+products scientist scientists ai llm llms generative genai nlp mlops llmops data algorithm algorithms robotics
+robot robots autonomy autonomous perception vision simulation quant quantitative research researcher cyber cybersecurity
+security infosec appsec soc siem iam identity grc threat vulnerability penetration pentest pentester offensive forensic
+forensics malware cryptography crypto blockchain solidity cloud aws azure gcp kubernetes linux unix java javascript
+typescript python golang rust ruby rails php react angular vue node nodejs net dotnet scala kotlin swift sql salesforce
+servicenow sap erp oracle workday guidewire pega mulesoft sharepoint dynamics appian snowflake databricks api apis saas
+sre infrastructure platform platforms system systems technical technology technologies technologist tech it information
+computer computing hacker game games gameplay graphics unity unreal compiler kernel runtime database etl agile scrum
+requirements automation qa test tester testing functional integration integrations
+""".split())
+_HINT_PHRASES = ("front end", "back end", "machine learning", "deep learning", "full stack")
+# Words that settle a title as none of the roles whatever else it says (it matched no phrase of the owner's before).
+_OTHER_JOB_WORDS = frozenset("""
+nurse nurses nursing rn lpn lvn cna physician surgeon dentist dental hygienist pharmacist pharmacy therapist
+veterinarian veterinary phlebotomist sonographer paramedic caregiver cashier clerk barista janitor custodian housekeeper
+housekeeping cook chef baker butcher deli bartender dishwasher stocker forklift welder electrician plumber carpenter
+machinist mechanic mechanics teller attorney paralegal recruiter recruiters guard guards teacher tutor nanny stylist
+esthetician cosmetologist merchandiser intern interns internship apprentice apprenticeship
+""".split())
+_GENERIC_WORDS = frozenset("""
+manager management lead leader group senior staff member of and the a in for to specialist associate officer operations
+team director head chief consultant coordinator assistant owner business process program project front back end full
+red learning deep response applied time
+""".split())
+
+
 @dataclass(frozen=True)
 class RoleMatch:
     role: str
@@ -93,6 +133,8 @@ def _include_hit(norm: str, rule: RoleRule) -> str | None:
         if not _has(norm, phrase):
             continue
         needed = rule.include_requires.get(raw)
+        if needed is None and phrase in _SHOP_PHRASES:
+            needed = _SOFTWARE_WORDS
         if needed is None or _first_hit(norm, needed):
             return phrase
     return None
@@ -123,15 +165,34 @@ def title_verdict(core: str) -> tuple[str, bool] | None:
     return _VERDICTS.get(core)
 
 
+@lru_cache(maxsize=64)
+def _phrase_words(phrases: tuple[str, ...]) -> frozenset[str]:
+    """The telling words of the owner's own include phrases ("data scientist" -> data, scientist)."""
+    return frozenset(w for p in phrases for w in normalise_title(p).split()) - _GENERIC_WORDS
+
+
+def clearly_no_role(core: str, settings: FilterSettings) -> bool:
+    """True when a title core that matched no phrase can be settled as "none of the roles" without the AI:
+    it names another kind of job, or holds no word that any of the roles' titles would hold. Everything in
+    doubt is False and goes to the AI."""
+    words = set(core.split())
+    if words & _OTHER_JOB_WORDS:
+        return True
+    if words & _HINT_WORDS or any(_has(core, p) for p in _HINT_PHRASES):
+        return False
+    own = _phrase_words(tuple(p for role in ROLE_ORDER for p in settings.roles[role].include))
+    return not words & own
+
+
 def ai_candidate(title: str, settings: FilterSettings) -> str | None:
     """The core to send to the AI for a title that matched no role, or None when it should not be sent:
     a phrase of the owner's matched but one of his exclude phrases blocked it (his rule stands), the core is
-    empty, or the core already has a verdict."""
+    empty, the core already has a verdict, or it is clearly none of the roles (clearly_no_role)."""
     norm = normalise_title(title)
     if any(_include_hit(norm, settings.roles[role]) for role in ROLE_ORDER):
         return None
     core = title_core(title)
-    if not core or core in _VERDICTS:
+    if not core or core in _VERDICTS or clearly_no_role(core, settings):
         return None
     return core
 

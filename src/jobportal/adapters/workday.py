@@ -44,7 +44,7 @@ PAGE_SIZE = 20
 RESULT_CAP = 2000
 
 _HOST = re.compile(r"^([a-z0-9][a-z0-9-]*)\.(wd\d+)\.myworkdayjobs\.com$")
-_LOCALE = re.compile(r"^[a-z]{2}-[A-Z]{2}$")
+_LOCALE = re.compile(r"^[a-z]{2}-[a-z]{2}$", re.IGNORECASE)
 _NOT_A_SITE = {"wday", "robots.txt", "favicon.ico", "sitemap.xml"}
 _COUNTRY_FACET_DESCRIPTOR = "Country"
 _LOCATION_COUNT = re.compile(r"^\d+ locations?$", re.IGNORECASE)
@@ -149,8 +149,14 @@ class WorkdayAdapter(Adapter):
         is_seen: Callable[[str], bool] = lambda _id: False,
         state: ConditionalState | None = None,
     ) -> ListResult:
+        """Source.params (set by the pipeline, both optional): "stop_before" (YYYY-MM-DD) ends the reading at the
+        first page whose postings are all older than that day; "newest_only" reads newest first until a page of
+        known jobs, also on a board over the cap. Neither gives a complete list of such a board."""
         tenant, wd, site = parse_ats_id(source.ats_id)
-        run = _Run(fetcher, tenant, wd, site, is_seen, self._today())
+        stop = source.params.get("stop_before")
+        run = _Run(fetcher, tenant, wd, site, is_seen, self._today(),
+                   stop_before=date.fromisoformat(stop) if stop else None,
+                   newest_only=bool(source.params.get("newest_only")))
         await run.read()
         return ListResult(jobs=run.jobs, complete=run.complete, total_reported=run.total, requests_made=run.requests)
 
@@ -197,7 +203,9 @@ def _total(data: dict[str, Any], url: str) -> int:
 class _Run:
     """One list_jobs call: pages the whole tenant, or country slices when it is over the cap."""
 
-    def __init__(self, fetcher: Fetcher, tenant: str, wd: str, site: str, is_seen: Callable[[str], bool], today: date):
+    def __init__(self, fetcher: Fetcher, tenant: str, wd: str, site: str, is_seen: Callable[[str], bool], today: date,
+                 *, stop_before: date | None = None, newest_only: bool = False):
+        self.stop_before, self.newest_only = stop_before, newest_only
         self.fetcher, self.tenant, self.wd, self.site, self.is_seen, self.today = fetcher, tenant, wd, site, is_seen, today
         self.jobs: list[JobListing] = []
         self.ids: set[str] = set()
@@ -209,6 +217,10 @@ class _Run:
         first = await self._fetch(0, {})
         self.total = _total(first, self.url)
         if self.total <= RESULT_CAP:
+            await self._page_through({}, first)
+            return
+        if self.stop_before is not None or self.newest_only:
+            self.complete = False
             await self._page_through({}, first)
             return
         facet = country_facet(first)
@@ -257,6 +269,10 @@ class _Run:
                 self.complete = False  # ended before the reported total: do not let the pipeline close the rest
                 return
             if offset >= RESULT_CAP:
+                self.complete = False
+                return
+            if self.stop_before is not None and listings and all(
+                    j.posted_at is not None and j.posted_at.date() < self.stop_before for j in listings):
                 self.complete = False
                 return
             if listings and all(self.is_seen(j.job_id) for j in listings):

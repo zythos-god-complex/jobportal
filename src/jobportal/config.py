@@ -114,6 +114,9 @@ class AppConfig:
     first_look_days: int = DEFAULT_FIRST_LOOK_DAYS
     # Company logos in the dashboard, fetched once per company from a free logo service (README: "Company logos").
     company_logos: bool = True
+    # Look, slowly and one company at a time, for the career sites of companies that have none in the file or whose
+    # source stopped working (README: "Companies without a career site").
+    find_sources: bool = True
 
     @property
     def cycle_interval_s(self) -> float:
@@ -160,6 +163,9 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
     company_logos = data.get("company_logos", True)
     if not isinstance(company_logos, bool):
         raise ValueError("app.yaml: company_logos must be true or false")
+    find_sources = data.get("find_sources", True)
+    if not isinstance(find_sources, bool):
+        raise ValueError("app.yaml: find_sources must be true or false")
     cycle_minutes = _int(data, "cycle_minutes", 15)
     soft = float(data.get("soft_deadline_s", DEFAULT_SOFT_DEADLINE_S))
     hard = float(data.get("hard_deadline_s", DEFAULT_HARD_DEADLINE_S))
@@ -187,4 +193,5 @@ def load_config(root: Path | None = None, environ: Mapping[str, str] | None = No
         title_ai_tokens_per_day=_int(data, "title_ai_tokens_per_day", 150_000, 0),
         first_look_days=min(_int(data, "first_look_days", DEFAULT_FIRST_LOOK_DAYS, 0), MAX_FIRST_LOOK_DAYS),
         company_logos=company_logos,
+        find_sources=find_sources,
     )

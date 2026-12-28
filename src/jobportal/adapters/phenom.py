@@ -22,6 +22,8 @@ BlockedError; nothing here scripts tokens or cookies.
 """
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
@@ -41,6 +43,7 @@ from ._common import (
     country_from_location,
     country_to_iso2,
     expect,
+    html_to_text,
     load_json,
     normalise_employment,
     parse_iso,
@@ -48,7 +51,7 @@ from ._common import (
     unique,
 )
 from .base import Adapter
-from .generic import extract_job_postings, posting_to_details
+from .generic import extract_job_postings, posting_description, posting_to_details
 
 PAGE_SIZE = 20
 MAX_PAGES = 400            # 8,000 jobs; the search index does not page past 10,000 rows anyway
@@ -176,9 +179,40 @@ class PhenomAdapter(Adapter):
         resp = await fetcher.get(listing.url)
         _check_status(resp, "details")
         postings = extract_job_postings(resp.text)
-        if not postings:
+        if postings and posting_description(postings[0]):
+            return posting_to_details(postings[0], resp.url)
+        embedded = _embedded_details(resp.text)
+        if embedded is None:
             raise ParseError("job page has no JobPosting structured data", url=resp.url)
-        return posting_to_details(postings[0], resp.url)
+        return embedded
+
+
+_PAGE_DATA = re.compile(r"phApp\.ddo\s*=\s*(?=\{)")
+MIN_DESCRIPTION_CHARS = 120     # shorter text in the page data is a teaser, not the description
+
+
+def _embedded_details(markup: str) -> JobDetails | None:
+    """The job from the page's own data (`phApp.ddo = {"jobDetail": {"data": {"job": {...}}}, ...}`), for sites
+    that leave the JSON-LD out of the page. None when there is no usable description in it."""
+    for match in _PAGE_DATA.finditer(markup):
+        try:
+            data, _end = json.JSONDecoder().raw_decode(markup, match.end())
+        except ValueError:
+            continue
+        node: Any = data
+        for key in ("jobDetail", "data", "job"):
+            node = node.get(key) if isinstance(node, dict) else None
+        if not isinstance(node, dict):
+            continue
+        texts = [html_to_text(v) for v in (node.get("description"), node.get("jobDescription")) if isinstance(v, str) and v]
+        text = max(texts, key=len, default="")
+        if len(text) < MIN_DESCRIPTION_CHARS:
+            continue
+        return JobDetails(          # the date and the places are already known from the list
+            description=text,
+            employment_type=normalise_employment(node.get("type")) if isinstance(node.get("type"), str) else None,
+        )
+    return None
 
 
 def _listing(r: Any, host: str, country: str, lang: str, url: str) -> JobListing:

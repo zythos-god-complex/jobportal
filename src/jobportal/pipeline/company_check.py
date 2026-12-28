@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple, Protocol
@@ -27,6 +27,7 @@ from jobportal.errors import (
     RobotsDisallowedError,
     ServerError,
 )
+from jobportal.fetch.limiter import BUSY_TEXT, HostBusyError
 from jobportal.fetch.types import Fetcher
 from jobportal.models import (
     STATUS_BLOCKED,
@@ -39,6 +40,7 @@ from jobportal.models import (
 )
 from jobportal.pipeline.decision import Decision, decide
 from jobportal.pipeline.grouping import group_key
+from jobportal.pipeline.locations import judge_location
 from jobportal.pipeline.settings_model import FilterSettings
 from jobportal.pipeline.titles import ai_candidate, match_role
 from jobportal.store import CompanyRow, JobUpsert, Repository
@@ -51,10 +53,18 @@ FIRST_LOOK_SLACK = 10        # a repeat first-look pass may turn up this many un
 SURGE_SHARE = 0.40
 MAX_INLINE_DETAILS = 40      # detail requests per company per check; the rest are finished by the background step
 MAX_TEXT_CHARS = 120_000
+# Hiring systems that count a visitor's requests across all their customers: every company of theirs shares one slow
+# lane (fetch.limiter.SHARED_LANES). They are checked in turns, one long listing at a time, with short first looks.
+PATIENT_FAMILIES = frozenset({"workday"})
+# Systems whose list is newest first with dates, and whose boards can be too large to read in full: a first look
+# reads only the recent postings (_reading_hints).
+DATED_LOOK_FAMILIES = PATIENT_FAMILIES | {"oracle"}
+RESCREEN_DAYS = 14           # on such a system: how far back rescreen requests are looked for
 RESCREEN_KEY = "rescreen_pending"
 # Jobs whose title the AI has just sorted into a role. Soft requests: screened when the next listing happens to
 # contain them (new jobs sit at the top of newest-first listings), never a reason for a full listing.
 TITLE_RESCREEN_KEY = "title_rescreen"
+TITLE_LOOK_PAGES = 5         # ... but a paged list is read this many pages further to find them; then they are let go
 BACKFILL_QUEUED_KEY = "backfill_queued"      # {company_id: {job_id: queued_at}} of rescreen_pending ids put there by the backfill
 BACKFILL_GAVE_UP_KEY = "backfill_gave_up"    # {company_id: {job_id: when}} backfill ids a listing never reached; not queued again
 # A backfill request still pending after this is given up. Every company is read within a few hours (directory
@@ -76,7 +86,7 @@ class AIQueueLike(Protocol):
 @dataclass
 class CheckOutcome:
     company_id: int
-    status: str            # ok | not_modified | held | blocked | needs_review | unsupported | failed
+    status: str            # ok | not_modified | held | blocked | needs_review | unsupported | failed | postponed
     error: str = ""
     listed: int = 0
     new_jobs: int = 0      # new postings that were screened
@@ -85,7 +95,7 @@ class CheckOutcome:
 
     @property
     def ok(self) -> bool:
-        return self.status in ("ok", "not_modified", "held")
+        return self.status in ("ok", "not_modified", "held", "postponed")
 
 
 # --------------------------------------------------------------------------- shared helpers
@@ -124,6 +134,11 @@ def robots_unavailable(exc: BaseException) -> bool:
     return isinstance(exc, RobotsDisallowedError) and "unavailable" in exc.reason
 
 
+def lane_paused(exc: BaseException) -> bool:
+    """The request was not sent at all because its host's lane is booked out or standing still."""
+    return isinstance(exc, HostBusyError) or (robots_unavailable(exc) and BUSY_TEXT in str(exc))
+
+
 async def fetch_text(adapter: Adapter, fetcher: Fetcher, source: Source, listing: JobListing) -> FetchedText:
     """The job's description text and the listing refined by the details.
 
@@ -139,7 +154,7 @@ async def fetch_text(adapter: Adapter, fetcher: Fetcher, source: Source, listing
         log.info("%s: details for %s postponed: %s", source.company, listing.job_id, exc.reason)
         return FetchedText(listing, None, True, False)
     except FetchError as exc:
-        if robots_unavailable(exc):
+        if robots_unavailable(exc) or exc.status == 429:     # "too many requests" says nothing about this posting
             log.info("%s: details for %s postponed: %s", source.company, listing.job_id, exc.reason)
             return FetchedText(listing, None, True, False)
         log.info("%s: no details for %s: %s", source.company, listing.job_id, exc.reason)
@@ -409,11 +424,14 @@ class _CompanyCheck:
         self.ai_enabled = bool(ai_queue is not None and ai_queue.enabled)
         self.source = company.to_source()
         self.baselining = False
+        self.dated_look = False      # first look that reads only the recent postings (_reading_hints)
+        self.short_rescreen = False  # rescreen requests answered from the recent postings only (_reading_hints)
         self.baseline_at: datetime | None = None
         self.details_left = MAX_INLINE_DETAILS
         self.details_ok = True
         # Screened in this check although they predate the baseline (show_posted_since or the first-look window).
         self.backfill_ids: set[str] = set()
+        self.title_look = False               # this check reads a paged list further to find the title_ids
         self.title_ids: set[str] = set()      # seen jobs whose title the AI sorted into a role (screen again)
         self.for_ai: list[tuple[str, int, str, str]] = []   # (core, company_id, job_id, title) to queue for the AI
 
@@ -442,10 +460,14 @@ class _CompanyCheck:
                               or self.repo.has_missed_open(c.id))
         pending = pending | self.title_ids
         seen = self.repo.get_seen_ids(c.id)
+        self._reading_hints(start, wide)
+        is_seen = (lambda _id: False) if wide else seen.__contains__
+        if self.title_ids and not wide and not self.adapter.whole_list:
+            self.title_look, is_seen = True, _read_further(seen)
         try:
             res = await self.adapter.list_jobs(
                 self.fetcher, self.source,
-                is_seen=(lambda _id: False) if wide else seen.__contains__,
+                is_seen=is_seen,
                 state=c.conditional_state() if use_validators else None)
         except Exception as exc:
             return self._failed(exc)
@@ -457,6 +479,27 @@ class _CompanyCheck:
         except Exception as exc:
             log.exception("%s: processing the listing failed", c.name)
             return self._failed(exc, internal=True)
+
+    def _reading_hints(self, start: tuple[datetime, date] | None, wide: bool) -> None:
+        """What to tell the adapter through Source.params, for DATED_LOOK_FAMILIES. A first look reads the
+        newest postings back to a day before the oldest one that could count as new: whatever lies deeper is
+        dated before the first look and therefore old, whenever it is met. Rescreen requests (after a change of
+        settings) are answered from the postings of the last RESCREEN_DAYS days; older ones are let go. A plain
+        check reads the newest postings only and never slices a large board by country. The last two only on a
+        system with one slow lane (PATIENT_FAMILIES)."""
+        family = self.company.ats_type
+        if self.baselining and family in DATED_LOOK_FAMILIES and self.baseline_at is not None:
+            oldest = start[1] if start is not None else aware(self.baseline_at).astimezone(timezone.utc).date()
+            self.source.params["stop_before"] = (oldest - timedelta(days=1)).isoformat()
+            self.dated_look = True
+        elif family not in PATIENT_FAMILIES:
+            return
+        elif wide and not self.full_listing:
+            self.source.params["stop_before"] = (self.now.astimezone(timezone.utc).date()
+                                                 - timedelta(days=RESCREEN_DAYS)).isoformat()
+            self.short_rescreen = True
+        elif not wide:
+            self.source.params["newest_only"] = True
 
     async def _handle_listing(self, res: ListResult, seen: set[str], pending: set[str]) -> CheckOutcome:
         c, repo, now = self.company, self.repo, self.now
@@ -520,8 +563,10 @@ class _CompanyCheck:
         if self.for_ai:
             repo.queue_titles([row for row in self.for_ai if row[2] not in failed_ids], now)
         listed_ids = {item.job_id for item in listings}
-        if res.complete:
+        if res.complete or self.short_rescreen:
             rescreened |= {j for j in pending if j not in listed_ids}   # gone from the source: nothing to screen
+        elif self.title_look:
+            rescreened |= {j for j in self.title_ids if j not in listed_ids}   # gone, or too far down by now
         if rescreened:
             clear_rescreen(repo, c.id, rescreened, now)
             clear_rescreen(repo, c.id, rescreened, now, TITLE_RESCREEN_KEY)
@@ -539,7 +584,7 @@ class _CompanyCheck:
             # up next to nothing unseen: the reader has reached as far as it can. Without this the company stays
             # in its first look forever and its whole list is read again in every cycle.
             repo.mark_swept(c.id, now)
-            if self.baselining and len(unseen) <= max(FIRST_LOOK_SLACK, len(listings) // 50):
+            if self.baselining and (self.dated_look or len(unseen) <= max(FIRST_LOOK_SLACK, len(listings) // 50)):
                 log.info("%s: first look ends on a partial list (%d postings read, %s reported, %d unseen)",
                          c.name, len(listings), res.total_reported, len(unseen))
                 repo.complete_baseline(c.id, now)
@@ -579,6 +624,9 @@ class _CompanyCheck:
         first = decide(listing, None, self.settings, self._baseline_for(listing))
         if not first.show and first.stage == "title":
             core = ai_candidate(listing.title, self.settings) if self.repo.title_ai else None
+            if core and judge_location(listing.locations, listing.countries, listing.workplace,
+                                       self.settings).status == "non_us":
+                core = None    # outside the US: hidden whatever the title turns out to be, so not worth asking
             if core:       # no phrase matched and no stored answer: the AI sorts this title (once)
                 self.for_ai.append((core, c.id, listing.job_id, listing.title))
             return False, "title", False
@@ -622,6 +670,10 @@ class _CompanyCheck:
 
     def _failed(self, exc: Exception, *, internal: bool = False) -> CheckOutcome:
         c, repo, now = self.company, self.repo, self.now
+        if c.ats_type in PATIENT_FAMILIES and lane_paused(exc):
+            # Nothing was asked: the shared lane stands still because another company drew "too many requests".
+            # Not this company's failure, so nothing is counted; it is simply more overdue at the next check.
+            return CheckOutcome(c.id, "postponed", error=str(exc))
         if robots_unavailable(exc):         # robots.txt itself is erroring: an outage, not a refusal
             assert isinstance(exc, RobotsDisallowedError)
             repo.record_attempt_failure(c.id, now, exc.reason)
@@ -646,6 +698,21 @@ class _CompanyCheck:
                 log.exception("%s: unexpected error while listing", c.name)
         repo.record_attempt_failure(c.id, now, error, retry_after_seconds=retry_after)
         return CheckOutcome(c.id, "failed", error=error)
+
+
+def _read_further(seen: set[str]) -> Callable[[str], bool]:
+    """An is_seen for a paged list that does not stop at the first page of known jobs: an adapter stops at a page
+    whose ids are all known, and asks for them in turn until one is not, so each False is one page more."""
+    pages_left = TITLE_LOOK_PAGES
+
+    def is_seen(job_id: str) -> bool:
+        nonlocal pages_left
+        if pages_left > 0:
+            pages_left -= 1
+            return False
+        return job_id in seen
+
+    return is_seen
 
 
 def _validators(res: ListResult) -> ConditionalState | None:

@@ -32,6 +32,15 @@ Open in Excel, save as **CSV UTF-8** (plain "CSV" also works). Picked up on the 
 
 If the file cannot be read, the last good list stays in force and Health shows why.
 
+### Companies without a career site
+About 2,700 rows are switched off, most of them because no job board was found when the list was built. The app looks for them itself, one company at a time, all day beside the normal checks: first companies whose board stopped working, then the Fortune 500 and S&P 500, then the rest that have a website. What it finds and has tested is used from the next check on. Your file is not changed; if you fill in `ats_type` and `ats_id` for that company, your entry wins.
+- See what it did: `finder:` lines in `data\logs\jobportal.log`, and the reason column on the Health page (tab "Not set up").
+- **Leave one out:** delete its row, or write `manual:` in its `notes`.
+- **Turn it off:** add the line `find_sources: false` to `config\app.yaml`, then **stop.bat** and **start.bat**.
+
+### Workday companies are checked about every 30 to 45 minutes
+Workday counts all its customers' pages together and soon answers "too many requests". So the app asks it once every 3 seconds, lets its about 190 companies take turns, and pauses all of them for five minutes when it is told to slow down. Health may show "taking turns" or "checks put off" for them; that is normal.
+
 ### The "Board directory" companies (group `community`)
 Besides your own lists (Fortune 500, S&P 500, unicorns, Cloud 100, AI 50, Fast 500, the VC portfolios), the file holds a few thousand companies taken from public directories of Greenhouse, Ashby and Lever job boards. Their board id is known directly, so they work without any detection. Where they come from, how they were chosen and what was left out (staffing firms, job aggregators, demo boards): `data_src\README_boards.md`. Directory data: StoreSignal, "ATS job boards directory" (github.com/storesignalhq/ats-job-boards, CC BY 4.0) and gilmetdinov/ats-job-boards (MIT).
 - **How often they are checked.** Greenhouse, Ashby and Lever each serve all their companies from one address, and the app asks each address at a fixed gentle pace (and only for about half of every 15 minutes, to stay a polite guest). Your own lists always come first and are checked every 15 minutes. The directory companies come after them and **take turns**: boards with 80 or more open jobs come round every cycle or two, boards with fewer than 20 about once an hour on Greenhouse and about every hour and a half on Ashby. Health shows a note such as "taking turns: 900 boards on api.ashbyhq.com wait for a later cycle"; that is normal, not an error.
@@ -124,7 +133,9 @@ Your phrase lists (Settings, Roles) are the fast first step. A new job whose tit
 about 50 titles per request, and each distinct title is asked only once: the answer is stored and reused for every later job
 with that title. A job the AI puts in one of your roles shows up at its company's next check, a few minutes later than a
 phrase match. Open **Settings, AI titles** to see every answer and change any of them; your choice is final. An exclude
-phrase always wins over the AI. With no Groq key this step is off and only your phrases (and answers already stored) are used.
+phrase always wins over the AI. Titles that are clearly another kind of job (nurse, cashier, driver) and jobs outside the US
+are not sent at all. The phrases "front end" and "back end" count only beside a software word (engineer, developer, web and
+so on), because shops call their checkout area the front end. With no Groq key this step is off and only your phrases (and answers already stored) are used.
 `title_ai_tokens_per_day` in `config\app.yaml` caps what titles may use (default 150,000 tokens a day).
 
 ## Edit the AI chain: `config/ai_chain.yaml`

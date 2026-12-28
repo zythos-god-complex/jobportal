@@ -13,6 +13,8 @@ MAX_LANE_WAIT_SECONDS = 45.0
 DEFAULT_INTERVAL = 1.0
 JITTER = 0.3
 SLOWDOWN_SECONDS = 3600.0
+SHARED_PAUSE_SECONDS = 300.0   # a shared lane stands still this long after "too many requests" from any of its hosts
+BUSY_TEXT = "busy or cooling down"   # in every HostBusyError reason; company_check recognises a pause by it
 
 
 @dataclass(frozen=True)
@@ -24,14 +26,15 @@ DEFAULT_PROFILES: dict[str, HostProfile] = {
     "api.lever.co": HostProfile(1.0),                 # robots.txt: Crawl-delay 1
     "boards-api.greenhouse.io": HostProfile(1 / 3),   # up to 3 req/s
     "api.ashbyhq.com": HostProfile(1 / 2),            # up to 2 req/s
-    "myworkdayjobs.com": HostProfile(1.0),            # every Workday tenant together (see SHARED_LANES)
-    "myworkdaysite.com": HostProfile(1.0),
+    "myworkdayjobs.com": HostProfile(3.0),            # every Workday tenant together (see SHARED_LANES)
+    "myworkdaysite.com": HostProfile(3.0),
 }
 
 # Providers whose tenants each have a host of their own (acme.wd5.myworkdayjobs.com) but sit behind one front
 # door that counts a visitor's requests across all of them. Their hosts share ONE lane and one pace. Seen in
 # practice: with a lane per tenant, fifty tenants at one request a second each drew "too many requests"
-# challenges from Workday until most tenants were refused.
+# challenges from Workday until most tenants were refused; with one lane at one request a second 31 of 74 were
+# still refused in a day. Hence 3 seconds, and a pause of the whole lane when one of them asks for less.
 SHARED_LANES: tuple[str, ...] = ("myworkdayjobs.com", "myworkdaysite.com")
 
 
@@ -53,6 +56,7 @@ class _Lane:
         self.next_at = 0.0
         self.crawl_delay = 0.0
         self.slow_until = 0.0
+        self.paused_until = 0.0
 
 
 class HostLimiter:
@@ -90,7 +94,7 @@ class HostLimiter:
         slot = max(lane.next_at, now)
         wait = slot - now
         if wait > self._max_wait:
-            raise HostBusyError(f"host {host} busy or cooling down for another {wait:.0f}s", retry_after=wait)
+            raise HostBusyError(f"host {host} {BUSY_TEXT} for another {wait:.0f}s", retry_after=wait)
         lane.next_at = slot + self.interval(host) * (1 + JITTER * self._rand())
         if wait > 0:
             await self._sleep(wait)
@@ -98,8 +102,11 @@ class HostLimiter:
             async with asyncio.timeout(self._max_wait):
                 await lane.lock.acquire()
         except TimeoutError:
-            raise HostBusyError(f"host {host} lane busy for more than {self._max_wait:.0f}s") from None
+            raise HostBusyError(f"host {host} {BUSY_TEXT}: lane taken for more than {self._max_wait:.0f}s") from None
         try:
+            left = lane.paused_until - self._clock()
+            if left > 0:      # the lane was paused while this request waited its turn
+                raise HostBusyError(f"host {host} {BUSY_TEXT} for another {left:.0f}s", retry_after=left)
             yield
         finally:
             lane.lock.release()
@@ -108,8 +115,13 @@ class HostLimiter:
         self._lane(host).crawl_delay = seconds
 
     def penalize(self, host: str) -> None:
-        """Halve the host's rate for an hour (call after a 429)."""
-        self._lane(host).slow_until = self._clock() + SLOWDOWN_SECONDS
+        """Halve the host's rate for an hour (call after a 429). A lane shared by many companies also stands still
+        for a few minutes: whoever is next in it would only draw the same answer."""
+        lane, now = self._lane(host), self._clock()
+        lane.slow_until = now + SLOWDOWN_SECONDS
+        if lane_key(host) in SHARED_LANES:
+            lane.paused_until = now + SHARED_PAUSE_SECONDS
+            lane.next_at = max(lane.next_at, lane.paused_until)
 
     def defer(self, host: str, seconds: float) -> None:
         """Do not start another request to this host for at least `seconds`."""
