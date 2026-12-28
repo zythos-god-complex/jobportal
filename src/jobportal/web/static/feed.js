@@ -29,6 +29,8 @@
   };
   // zytheq.js: sending ticked jobs to the owner's Zytheq inbox. Without it the feed has no Send button.
   const Z = window.JobsZytheq || null;
+  // autosend.js: a saved filter per person whose new matches are sent by themselves. Needs Z.
+  const Auto = window.JobsAutoSend || null;
   const { icon, chips, plural, fmtNumber } = J;
 
   const PAGE_SIZE = 200;
@@ -234,7 +236,8 @@
     };
   }
 
-  /** Bit mask of the filters a row fails (0 = shown). Same rules as the old page's matches(). */
+  /** Bit mask of the filters a row fails (0 = shown). Same rules as the old page's matches(). The server applies the
+   *  same rules for automatic sending (pipeline/feed_filter.py, with levelOf, postedTime, postingFor): change both. */
   function failBits(r, c) {
     let m = 0;
     if (r.us_person_hidden && !c.us) m |= B.US;
@@ -998,6 +1001,13 @@
     ui.exportBtn.disabled = shown === 0;
     const showZy = !!Z && Z.visible();
     ui.zyBtn.hidden = !showZy;
+    ui.autoBtn.hidden = !Auto || !Z || !Z.state.enabled;
+    if (!ui.autoBtn.hidden) {
+      const on = Auto.active();
+      ui.autoBadge.hidden = !on;
+      ui.autoBadge.textContent = fmtNumber(on);
+      ui.autoBtn.setAttribute("data-tip", on ? plural(on, "saved filter") + " sending new jobs" : "Send new jobs to a person by themselves");
+    }
     if (showZy) {
       const zc = Z.state.counts;
       const n = zc.failed || zc.waiting;
@@ -1812,6 +1822,10 @@
       type: "button", class: "btn btn--quiet results__zy", hidden: true, onclick: () => { if (Z) Z.openOutbox(); },
     }, icon("inbox"), "Outbox", ui.zyBadge);
 
+    ui.autoBadge = el("span", { class: "badge", hidden: true, text: "0" });
+    ui.autoBtn = el("button", { type: "button", class: "btn btn--quiet results__auto", hidden: true, "aria-label": "Auto-send", onclick: openAuto },
+      icon("send"), el("span", { class: "results__word", text: "Auto-send" }), ui.autoBadge);
+
     const sentinel = el("div", { class: "stick-sentinel", "aria-hidden": "true" });
     bar.before(sentinel);
     if ("IntersectionObserver" in window) {
@@ -1820,7 +1834,39 @@
     bar.append(
       el("div", { class: "bar-zone" }, ui.filtersBtn, ui.searchBox),
       el("div", { class: "bar-zone" }, view, ui.seen),
-      el("div", { class: "bar-zone bar-zone--act" }, ui.count, ui.exportBtn, ui.zyBtn, J.densitySwitch()));
+      el("div", { class: "bar-zone bar-zone--act" }, ui.count, ui.exportBtn, ui.autoBtn, ui.zyBtn, J.densitySwitch()));
+  }
+
+  /** The filters that are on, in words: what the chips say, plus the roles and the search text. */
+  function filterWords() {
+    const out = [];
+    if (F.role.size && !ROLES.every((r) => F.role.has(r))) for (const r of ROLES) if (F.role.has(r)) out.push(J.roleName(r));
+    if (F.search.trim()) out.push("“" + F.search.trim() + "”");
+    for (const c of activeChips()) out.push(c.text);
+    return out;
+  }
+
+  /** Jobs of the last 7 days that pass the filters now on, whatever was sent already: how much a saved filter would send. */
+  function lastWeekMatches() {
+    const c = Object.assign(compile(), { newOnly: false, postedAfter: null, zy: "", zyCid: "" });
+    const from = Date.now() - 7 * DAY_MS;
+    let n = 0;
+    for (const r of feed.rows.values()) if (Date.parse(r.first_seen_at) >= from && failBits(r, c) === 0) n += 1;
+    return n;
+  }
+
+  /** The window for automatic sending, with the filters of the feed as they are now. */
+  function openAuto() {
+    if (!Auto) return;
+    Auto.open({
+      filter: readFilters(), words: filterWords(), week: lastWeekMatches(),
+      show: (saved) => {                       // "Show in the feed": the saved filter becomes the feed's filter
+        restoreFilters(saved);
+        syncRailFromState();
+        openActiveSections();
+        onFiltersChanged();
+      },
+    });
   }
 
   function buildActiveRow() {
@@ -1969,6 +2015,7 @@
       const st = await J.visit.init();
       feed.visitSince = st.visitSince;
       await Promise.all([loadFeed(), Z ? Z.init() : null, J.logos.load()]);     // Z.init and logos.load never reject
+      if (Auto && Z && Z.state.enabled) Auto.load();                             // never rejects; paints when it is there
       restoreFilters(st.lastFilters);
     } catch (e) {
       showBootError(e);
@@ -2018,6 +2065,7 @@
     if (narrowQuery.addEventListener) narrowQuery.addEventListener("change", () => { setRailOpen(false, false); paintFiltersBtn(); });
     showSkeleton();
     if (Z) Z.onChange(() => { if (feed.loaded) scheduleRender(); });    // marks on rows, counts, the list of people
+    if (Auto) Auto.onChange(() => { if (feed.loaded) scheduleRender(); });
     if (window.JobsTheme) window.JobsTheme.onChange(() => { if (feed.loaded) scheduleRender(); });   // density changes the rows
 
     ui.moreBtn.addEventListener("click", loadMore);

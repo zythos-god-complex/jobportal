@@ -83,7 +83,7 @@ Every row has a tick box (it shows when you point at the row). The first tick br
 - From the bottom bar: **Export** (the ticked jobs only) or **Send to Zytheq**. **Clear** or Esc removes the ticks.
 
 ## Sending jobs to Zytheq (optional)
-Zytheq is your own job-application helper. The app can put the jobs you tick into Zytheq's Job inbox, for the people you choose. **Nothing is ever sent by itself**, and nothing is applied to from here: applying starts in Zytheq.
+Zytheq is your own job-application helper. The app can put the jobs you tick into Zytheq's Job inbox, for the people you choose. Nothing is sent unless you press Send or turn on Auto-send (below), and nothing is applied to from here: applying starts in Zytheq.
 
 **Set it up once**
 1. Open `.env` (in this folder) in Notepad.
@@ -98,6 +98,17 @@ That address is a password. Keep it in `.env` only: never in a chat, never in an
 3. Press Send. Above 200 jobs it asks a second time. One send takes at most 2,000 jobs.
 
 The same button is on every job's own page.
+
+**Auto-send: new jobs go to a person by themselves**
+1. In the feed, set the filters for that person (role, place, level, experience and so on).
+2. Press **Auto-send** above the list, choose the person, and press **Turn on**. The window says how many jobs of the last 7 days match, so you know what to expect.
+3. From then on every new job that matches goes to that person, also when the page is closed. The app itself has to be running.
+
+- Only jobs found after you turned it on are sent. For the ones already in the feed, tick them and press Send.
+- At most 25 jobs a day go to each saved filter; you can change the number. The rest goes the next day, newest first.
+- A job waits until its description has been read, so the filter works on the real facts (experience, visa and so on).
+- A job that matches two people goes to both. Add the filter "Not sent" to a person's saved filter if they should only get what nobody else got.
+- In the same window: switch a saved filter off, load it into the feed, replace it, or remove it.
 
 **What happens next**
 - Each sent job shows a small status with the person's name in the "Sent to" column: Waiting while it is on its way, Sent once Zytheq has it, Failed if it could not be delivered. Hover it for details.

@@ -80,6 +80,8 @@ step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds
   switched on, 153 of them from the Fortune 500 and S&P 500. The new addresses were seen in search results, **none was tried**.
 - He then reported that many jobs show no experience although the description states it. The reading of years was widened and the jobs
   in the feed are read once more (22.9). **Not seen working yet**: the next log should show a line `experience: N stored descriptions`.
+- He then asked for automatic sending: a saved filter per candidate, whose new matches go to that candidate's Zytheq inbox (20.8,
+  button "Auto-send" in the feed). **Not seen working yet**: the log says `N new jobs queued automatically (saved filter N)`.
 - Nothing was ever run by a chat against the real app. He is the tester.
 
 ## 0.3 His rules, short (full text in 1.2)
@@ -161,6 +163,7 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 | `pipeline/decision.py`, `grouping.py` | show or hide; one row for the same job in several places | 15, 7.11 |
 | `pipeline/ai_worker.py`, `title_worker.py` | the two AI jobs | 16 |
 | `pipeline/zytheq.py` | the outbox and its delivery | 20 |
+| `pipeline/autosend.py`, `feed_filter.py` | saved filters per candidate, sent by themselves; the feed's filter rules in Python | 20.8 |
 | `pipeline/logos.py` | fetches company logos once per company | 18.8 |
 | `pipeline/finder.py` | looks for the career sites of companies without a source, or with a dead one | 11.9 |
 | `pipeline/reports.py` | `coverage.csv` | 21.3 |
@@ -184,6 +187,7 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 | top bar, theme, status pill, toasts, any shared piece | `common.js`; the same header block in all four HTML files | 19.3 |
 | logos | `pipeline/logos.py`, `JobsApp.monogram` | 18.8 |
 | Export, Send, Outbox | `export.js`; `zytheq.js`; delivery in `pipeline/zytheq.py` | 19.6, 20 |
+| Auto-send | `autosend.js`; `pipeline/autosend.py` | 20.8 |
 | "this job should (not) show" | `decision.py`; then rules, titles or locations | 15, then 14, 12, 13 |
 | "a job is missing", "company shows nothing" | the symptom table | 21.5 |
 | "checks are slow", "blocked" | ask for the log and `coverage.csv` | 21.4, 6.3 |
@@ -239,8 +243,8 @@ push, and tell him in a few plain sentences what changed and what he has to do.
 These are his words where they are quoted.
 
 1. **Budget $0. Everything runs on his PC. One user.** No hosting, no paid service, no accounts.
-   One exception he decided himself: jobs he ticks in the feed are sent to his own Zytheq inbox (Part 20).
-   Nothing is ever sent by itself.
+   One exception he decided himself: jobs he ticks in the feed are sent to his own Zytheq inbox (Part 20), and since
+   2026-12-28 also new jobs that match a filter he saved for a person and turned on (20.8). Nothing else is sent by itself.
 2. **Sources.** Only each company's own career site, or the hiring system (ATS) behind it.
    "Do not use LinkedIn, Indeed, or any job board or staffing site."
 3. **Polite fetching.** An honest User-Agent, a pace per site, robots.txt respected, logged out.
@@ -1489,7 +1493,7 @@ When the status is `us`, only the US locations are stored and shown for that job
 No location rule is configurable. The `settings` parameter exists only to keep the signature uniform.
 
 The **feed's** location filter (states, cities) is a different piece of code, in the browser (`places.js`,
-Part 19). It reads the stored location text again and has its own tables.
+Part 19; a copy in Python serves automatic sending, 20.8). It reads the stored location text again and has its own tables.
 
 ---
 
@@ -1778,6 +1782,7 @@ pending migrations at start as well.
 | `0005_zytheq_outbox.sql` | `zytheq_outbox` |
 | `0006_found_sources.sql` | `companies.found_for`, `companies.last_find_at`, `jobs.detail_failures` |
 | `0007_retry_details.sql` | sets `jobs.detail_failures` back to 0, for the corrected Phenom reader |
+| `0008_autosend.sql` | `zytheq_outbox.preset_id`: the saved filter that sent the row (NULL = by hand) |
 
 ## 17.3 Tables
 
@@ -2085,7 +2090,7 @@ parameter may contain slashes). 503 when there is no chain, 404 for an unknown e
 ## 18.6 Zytheq (`routes_zytheq.py`, prefix `/api/zytheq`)
 
 Described in Part 20: `GET /state`, `GET /candidates?refresh=`, `POST /send`, `GET /sent?job=`, `GET /outbox`,
-`POST /retry`.
+`POST /retry`; and for automatic sending (20.8) `GET /presets`, `POST /presets`, `PUT /presets/<id>`, `DELETE /presets/<id>`.
 
 ## 18.7 Request bodies
 
@@ -2122,13 +2127,13 @@ is a file served. Each page is one HTML file that loads `theme.js` in the head, 
 
 | Page | HTML | Scripts after `common.js` | Stylesheet |
 |---|---|---|---|
-| Feed | `index.html` (`data-page="feed"`) | `places.js`, `export.js`, `zytheq.js`, `feed.js` | `feed.css` |
+| Feed | `index.html` (`data-page="feed"`) | `places.js`, `export.js`, `zytheq.js`, `autosend.js`, `feed.js` | `feed.css` |
 | Job | `job.html` | `zytheq.js`, `job.js` | `job.css` |
 | Settings | `settings.html` | `settings.js` | `settings.css` |
 | Health | `health.html` | `health.js` | `health.css` |
 
-Lines: `common.js` 1,464, `feed.js` 2,044, `settings.js` 1,106, `health.js` 852, `job.js` 770, `zytheq.js` 655, `export.js` 361, `places.js`
-193, `theme.js` 92; `style.css` 789, the four page stylesheets 115 to 325 each.
+Lines: `common.js` 1,478, `feed.js` 2,105, `settings.js` 1,106, `health.js` 863, `job.js` 771, `zytheq.js` 656, `export.js` 364,
+`autosend.js` 243, `places.js` 194, `theme.js` 92; `style.css` 789, the four page stylesheets 115 to 325 each.
 
 Other files: `icons.svg` (one sprite, used as `<svg><use href="/static/icons.svg#i-name">`) and `fonts/` (Geist and Geist Mono are
 loaded; the Instrument Serif files are still there but nothing uses them).
@@ -2389,12 +2394,14 @@ sides talk through documents he carries between the chats:
 | `ZYTHEQ-ANSWERS.md` | the Zytheq chat: the four requests are built; volume warning | not in this repository; the content that matters is in 20.6 |
 | `docs/zytheq-ui/` | this chat: a UI and UX plan **for Zytheq**, with the portal's stylesheet and reference screens | in this repository; not used by the portal itself |
 
-He said on 2026-12-09 that the sending works on his PC and that he wants nothing more on the portal side.
+He said on 2026-12-09 that the sending works on his PC and that he wants nothing more on the portal side. On 2026-12-28 he
+asked for the automatic part (20.8).
 
 ## 20.2 The rule
 
-**Nothing is ever sent by itself.** A job leaves the PC only because he ticked it (or pressed the button on
-its page), chose who it is for, and pressed Send. The portal never applies to anything.
+A job leaves the PC only because he ticked it (or pressed the button on its page), chose who it is for, and pressed
+Send, **or** because it matches a filter he saved for a person and turned on (20.8, his wish of 2026-12-28). Nothing is
+sent without one of the two. The portal never applies to anything.
 
 The inbox address holds a key and is a secret. It comes from `.env` (`ZYTHEQ_INBOX_URL`). It is never stored
 in the database, never sent to the browser, never logged (`logging_setup` redacts the whole address and the
@@ -2558,6 +2565,26 @@ Inbox, History, Candidates and Settings, order of work), `night-desk.css` (the p
 copied out, plus parts for Zytheq), `reference.html` (static mock screens switched with `:target`, with
 invented people and companies), `fonts/`, `shots/` (eight pictures). It is hand-over material for the Zytheq
 chat. Nothing in the portal loads it.
+
+## 20.8 Automatic sending (`pipeline/autosend.py`, `pipeline/feed_filter.py`, `autosend.js`)
+
+His words: "preset filters for candidates and if the filter matches then that job automatically goes to that candidate".
+
+- **How he uses it.** He sets the feed's filters, presses **Auto-send**, picks a person, "Turn on". The window lists the saved filters
+  with a switch, the number of jobs a day (25 unless changed, at most 200), "Show in the feed", "Use the filters on now", Remove.
+  A person can have several.
+- **What is saved**: exactly what the feed stores for its own filters (`readFilters`), plus the same in words. One entry in the settings
+  table, `zytheq_presets`. A filter that narrows nothing is refused (`narrows`).
+- **The same rules twice.** The browser is closed most of the time, so the app has to match by itself: `feed_filter.py` is a copy in Python of
+  `failBits`, `levelOf`, `postedTime` and `postingFor` in `feed.js` and of `places.js` (its word tables were copied by script).
+  **Change both sides together**, and a new feed filter needs a line in `clean_filter` and in `RowFilter.passes`.
+- **When a job goes** (`run_presets`, called by `ZytheqWorker._auto` about once a minute, in a thread): first seen after the filter was turned
+  on or changed, and in the last 7 days; description read and AI done (after 6 hours it goes anyway); the filter matches; the person never got
+  it, by hand or automatically, failed sends included; the day's number is not reached. The rest goes the next day, newest first.
+  Then `queue_jobs(..., preset_id=)`, so everything in 20.3 holds.
+- A job that matches two people goes to both. With "Not sent" in a saved filter it goes to the first of them only (order of the list).
+- When Zytheq answers `assigned: false`, the saved filter turns itself off and says why (`stop`).
+- The log names a saved filter by its number, never the person.
 
 ---
 
@@ -3070,6 +3097,8 @@ easier to tell him what to paste.
 | `classify/excerpt.py` | `max_chars` | 2,500 | excerpt sent to the AI |
 | `ai_worker.py` | `BATCH`, `STRIKES_BEFORE_FAILED`, `STRIKE_DEFER_S`, `ROBOTS_RETRY_S` | 20, 3, 300, 600 | |
 | `title_worker.py` | `BATCH`, `MAX_OUTPUT_TOKENS`, `OVER_BUDGET_S` | 50, 3,000, 900 | |
+| `autosend.py` | `PER_DAY_DEFAULT`, `PER_DAY_MAX`, `LOOK_BACK`, `SETTLE_AT_MOST` | 25, 200, 7 d, 6 h | automatic sending (20.8) |
+| `zytheq.py` | `AUTO_EVERY_S`, `AUTO_RECHECK_S` | 20, 600 | how often the saved filters are looked at |
 | `zytheq.py` | `MAX_JOBS_PER_SEND`, `MAX_CANDIDATES_PER_SEND`, `DESCRIPTION_MAX` | 2,000, 10, 30,000 | |
 | | `HOLD_FOR_DESCRIPTION`, `RECHECK_OPEN_AFTER`, `BATCH`, `GAP_S` | 40 min, 1 h, 25, 0.25 | |
 | | `RETRY_S` | 30, 120, 600, 1,800, 3,600, 10,800, 21,600 | |
@@ -3096,6 +3125,7 @@ easier to tell him what to paste.
 | `last_purge_at` | a timestamp | the background step |
 | `rules_version` | a number | `recheck_after_update` (12.2) |
 | `experience_reread` | version, the job id it stopped at, finished | `reread_experience` (12.2) |
+| `zytheq_presets` | the saved filters for automatic sending | `autosend.py` (20.8) |
 | `title_ai_usage` | `{"day": "YYYY-MM-DD", "tokens": n}` | the title worker |
 
 **`ui_state`**: `last_visit_at` (a timestamp; "mark all seen"), `last_filters` (the feed's `F` as a flat

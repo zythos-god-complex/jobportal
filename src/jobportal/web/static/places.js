@@ -4,6 +4,7 @@
 // "San Francisco or New York", "Remote - US", "NYC"), so this is best effort: a location it cannot place goes into
 // the "state not given" bucket instead of being dropped. Nothing here decides whether a job is shown at all; that
 // was decided on the server (US or unclear locations only).
+// The same reading exists in Python for automatic sending (pipeline/feed_filter.py): change both together.
 (function () {
   const STATES = {
     AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",

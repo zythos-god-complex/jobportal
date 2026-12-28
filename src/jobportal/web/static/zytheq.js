@@ -541,7 +541,8 @@
       : el("span", { class: "zy-line__title", text: r.title || "Job" });
     return el("li", { class: ["zy-line", tone && "zy-line--" + tone] },
       el("div", { class: "zy-line__main" }, title,
-        el("span", { class: "zy-line__meta", text: (r.company_name ? r.company_name + " · " : "") + "for " + (r.candidate_name || r.candidate_id) })),
+        el("span", { class: "zy-line__meta", text: (r.company_name ? r.company_name + " · " : "") + "for " + (r.candidate_name || r.candidate_id)
+          + (r.preset_id ? " · automatic" : "") })),
       el("div", { class: "zy-line__note", text: note }));
   }
 

@@ -1,4 +1,5 @@
-"""Zytheq: the jobs the owner chose in the feed go to his Zytheq inbox (pipeline.zytheq does the work).
+"""Zytheq: the jobs the owner chose in the feed go to his Zytheq inbox (pipeline.zytheq does the work), and the
+filters he saved per candidate, whose new matches go there by themselves (pipeline.autosend).
 
 The inbox address (with its key) never passes through here: the browser only names jobs and candidates, and
 gets back counts, states and texts that pipeline.zytheq wrote without the address."""
@@ -12,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from jobportal.pipeline import autosend
 from jobportal.pipeline.zytheq import ENV_NAME, MAX_CANDIDATES_PER_SEND, MAX_JOBS_PER_SEND, ZytheqError, queue_jobs
 from jobportal.store import utcnow
 from jobportal.web.deps import call_maybe_async
@@ -32,6 +34,20 @@ class SendBody(BaseModel):
     job_ids: list[int] = Field(min_length=1, max_length=MAX_JOBS_PER_SEND)       # jobs.id of the chosen postings
     candidates: list[CandidateIn] = Field(min_length=1, max_length=MAX_CANDIDATES_PER_SEND)
     force: bool = False        # also send the ones already sent to that candidate
+
+
+class PresetBody(BaseModel):
+    candidate: CandidateIn
+    filter: dict[str, Any]                                     # the feed's filters as the feed stores them
+    summary: list[str] = Field(default_factory=list, max_length=100)         # the same in words
+    per_day: int = Field(default=autosend.PER_DAY_DEFAULT, ge=1, le=autosend.PER_DAY_MAX)
+
+
+class PresetChange(BaseModel):
+    enabled: bool | None = None
+    per_day: int | None = Field(default=None, ge=1, le=autosend.PER_DAY_MAX)
+    filter: dict[str, Any] | None = None
+    summary: list[str] = Field(default_factory=list, max_length=100)
 
 
 class RetryBody(BaseModel):
@@ -137,3 +153,52 @@ def post_retry(body: RetryBody, request: Request) -> dict[str, Any]:
     if deps.zytheq_wake is not None:
         deps.zytheq_wake()
     return {"requeued": requeued, "counts": deps.repo.outbox_counts()}
+
+
+# --------------------------------------------------------------------------- automatic sending
+
+def _presets(deps: Any) -> dict[str, Any]:
+    return {"presets": autosend.describe(deps.repo, utcnow()),
+            "limits": {"per_day": autosend.PER_DAY_DEFAULT, "per_day_max": autosend.PER_DAY_MAX}}
+
+
+@router.get("/presets")
+def get_presets(request: Request) -> JSONResponse:
+    """The saved filters, each with how many jobs it sent today and in all."""
+    return JSONResponse(_presets(request.app.state.deps), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/presets")
+def post_preset(body: PresetBody, request: Request) -> dict[str, Any]:
+    """Save the filter for a candidate and turn it on. Only jobs found from now on are sent."""
+    deps = request.app.state.deps
+    status = _status(deps)
+    if not status.get("enabled"):
+        raise HTTPException(status_code=503, detail=_not_set_up(status))
+    try:
+        autosend.create(deps.repo, body.candidate.id, body.candidate.name, body.filter, body.summary, body.per_day, utcnow())
+    except autosend.PresetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return _presets(deps)
+
+
+@router.put("/presets/{preset_id}")
+def put_preset(preset_id: int, body: PresetChange, request: Request) -> dict[str, Any]:
+    """Turn a saved filter on or off, change its number of jobs a day, or give it another filter."""
+    deps = request.app.state.deps
+    try:
+        found = autosend.update(deps.repo, preset_id, utcnow(), enabled=body.enabled, per_day=body.per_day,
+                                raw_filter=body.filter, summary=body.summary)
+    except autosend.PresetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not found:
+        raise HTTPException(status_code=404, detail="This saved filter was removed.")
+    return _presets(deps)
+
+
+@router.delete("/presets/{preset_id}")
+def delete_preset(preset_id: int, request: Request) -> dict[str, Any]:
+    """Remove a saved filter. What it sent stays sent."""
+    deps = request.app.state.deps
+    autosend.remove(deps.repo, preset_id, utcnow())
+    return _presets(deps)
