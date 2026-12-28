@@ -33,10 +33,13 @@ Open in Excel, save as **CSV UTF-8** (plain "CSV" also works). Picked up on the 
 If the file cannot be read, the last good list stays in force and Health shows why.
 
 ### Companies without a career site
-About 2,700 rows are switched off, most of them because no job board was found when the list was built. The app looks for them itself, one company at a time, all day beside the normal checks: first companies whose board stopped working, then the Fortune 500 and S&P 500, then the rest that have a website. What it finds and has tested is used from the next check on. Your file is not changed; if you fill in `ats_type` and `ats_id` for that company, your entry wins.
+About 2,700 rows are switched off, most of them because no job board was found when the list was built. The app looks for them itself, one company at a time, all day beside the normal checks: first companies whose board stopped working, then the Fortune 500 and S&P 500, then the rest. For a company without a website it first tries the company's name as an address (.com, .ai, .io) and takes it only if that site carries the company's name. What it finds and has tested is used from the next check on. Your file is not changed; if you fill in `ats_type` and `ats_id` for that company, your entry wins.
 - See what it did: `finder:` lines in `data\logs\jobportal.log`, and the reason column on the Health page (tab "Not set up").
 - **Leave one out:** delete its row, or write `manual:` in its `notes`.
 - **Turn it off:** add the line `find_sources: false` to `config\app.yaml`, then **stop.bat** and **start.bat**.
+
+### Whose turn comes when
+Your own lists are checked every 15 minutes. The board directory and the Workday companies take turns, and a company's turn comes sooner the more jobs in your roles it has posted in the last three weeks: with one such job about three times as often as a company that never posts any, with twelve about eight times. It costs no extra requests.
 
 ### Workday companies are checked about every 30 to 45 minutes
 Workday counts all its customers' pages together and soon answers "too many requests". So the app asks it once every 3 seconds, lets its about 190 companies take turns, and pauses all of them for five minutes when it is told to slow down. Health may show "taking turns" or "checks put off" for them; that is normal.
@@ -159,6 +162,8 @@ The AI step needs a free key. Without one the app still works, using fixed rules
 - **Needs review**: unclear job-board system, an id that stopped working, repeated errors for 2 hours, or a held surge. Often fixed by correcting `ats_type`/`ats_id` in the CSV.
 
 The page also shows the last run, next run and the AI chain (healthy, cooling, or unhealthy with a reason).
+
+**Posted to found** on that page is how long new jobs were online before they were in your feed, over the last week: half of them were found within the large number, nine in ten within the second one. It uses only job boards that give the exact time, and time the app was off counts too. It appears once there are enough new jobs to say.
 
 ## How to read coverage
 Health shows counts by status and by job-board family. To see them without starting the app, open Command Prompt in this folder and run

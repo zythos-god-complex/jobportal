@@ -74,6 +74,8 @@ step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds
 - On 2026-12-28 he sent his second log and coverage file, and the finding side was reworked from them (22.6): 305 more companies
   switched on, a source finder, a slower Workday, fewer titles for the AI, no more shop checkout jobs. **Not seen working yet**:
   the next log should show `finder:` lines, `titles: N waiting titles need no AI`, and far fewer blocked Workday companies.
+- The same night a second round (22.7): ten new readers, Amazon, Microsoft, Netflix, Costco and FedEx switched on, five older readers
+  corrected from a public reference, turns by matching jobs, "Posted to found" on Health. **Not seen working yet** either.
 - Nothing was ever run by a chat against the real app. He is the tester.
 
 ## 0.3 His rules, short (full text in 1.2)
@@ -142,8 +144,8 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 | `logging_setup.py` | rotating log; replaces keys with `[redacted]` | 21.2 |
 | `fetch/client.py` | `PoliteFetcher`: robots.txt, lanes, retries, block detection | 9 |
 | `fetch/limiter.py`, `robots.py`, `challenge.py`, `types.py`, `fake.py` | pace per host; robots parser; "is this a bot check?"; the interface; a stand-in for tests | 9 |
-| `adapters/base.py`, `_common.py` | the adapter contract; helpers for whole-list systems | 10 |
-| `adapters/` `greenhouse` `ashby` `lever` `workday` `phenom` `oracle` `successfactors` `eightfold` `icims` `smartrecruiters` `taleo` `jobvite` `workable` `generic` | one reader per hiring system | 10 |
+| `adapters/base.py`, `_common.py`, `_simple.py` | the adapter contract; helpers; the base of the one-document readers | 10 |
+| `adapters/` `greenhouse` `ashby` `lever` `workday` `phenom` `oracle` `successfactors` `eightfold` `icims` `smartrecruiters` `taleo` `jobvite` `workable` `amazon` `rippling` `gem` `bamboohr` `pinpoint` `recruitee` `breezy` `teamtailor` `jazzhr` `paylocity` `generic` | one reader per hiring system | 10 |
 | `registry/loader.py` | reads `companies.csv` into the database; keeps the last good copy | 11 |
 | `registry/detect.py`, `merge.py`, `names.py`, `evidence.py` | finds a company's hiring system; merges the raw lists (used by the tools) | 11 |
 | `pipeline/scheduler.py` | the 15-minute clock; survives sleep | 4.3 |
@@ -325,11 +327,12 @@ Docker, no framework in the browser.
 
 **The four pages.** Feed (`/`), Job (`/job?id=`), Settings (`/settings`), Health (`/health`).
 
-**Numbers on 2026-12-28.** `config/companies.csv` has 6,861 rows; 4,111 are switched on and have a source;
-2,750 are switched off (no source found, or left out on purpose). Switched on by system: Ashby 1,814,
-Greenhouse 1,776, Workday 192, Lever 163, Phenom 55, Oracle 41, Eightfold 22, SuccessFactors 21, iCIMS 10,
-generic 6, Taleo 5, SmartRecruiters 5, Jobvite 1. Of the 4,111, 2,989 are known only from public directories or by
-name (group `community`); the other 1,122 come from his own lists. The finder (11.9) adds to this in the database only. About 17,000 lines of Python and 7,500
+**Numbers on 2026-12-28.** `config/companies.csv` has 6,861 rows; 4,140 are switched on and have a source;
+2,721 are switched off (no source found, or left out on purpose). Switched on by system: Ashby 1,814,
+Greenhouse 1,776, Workday 193, Lever 163, Phenom 55, Oracle 41, Eightfold 23, SuccessFactors 21, iCIMS 14, Gem 11,
+generic 6, Taleo 5, SmartRecruiters 5, Rippling 3, Workable, Pinpoint and JazzHR 2 each, Amazon, Jobvite, Paylocity and
+Teamtailor 1 each. Of the 4,140, 2,989 are known only from public directories or by
+name (group `community`); the other 1,151 come from his own lists. The finder (11.9) adds to this in the database only. About 17,000 lines of Python and 7,500
 lines of JavaScript.
 
 **State.** It has been running on his PC since 2026-12-08. Nothing has ever been run anywhere else. The fixes
@@ -418,13 +421,13 @@ pyproject.toml uv.lock .python-version .env.example .gitignore
 src/jobportal/
   __main__.py main.py config.py models.py errors.py logging_setup.py
   fetch/      client.py (PoliteFetcher) limiter.py robots.py challenge.py types.py fake.py
-  adapters/   __init__.py base.py _common.py and one file per hiring system (14)
+  adapters/   __init__.py base.py _common.py and _simple.py and one file per hiring system (24)
   registry/   loader.py (reads companies.csv) detect.py merge.py names.py evidence.py
   pipeline/   scheduler.py cycle.py company_check.py background.py decision.py titles.py locations.py
               locations_data.py grouping.py settings_model.py ai_worker.py title_worker.py reports.py zytheq.py
               logos.py finder.py
   classify/   rules.py patterns.py facts.py excerpt.py ai.py ai_prompt.py ai_validate.py title_ai.py
-  store/      db.py repo.py queries.py migrations/0001 ... 0006
+  store/      db.py repo.py queries.py migrations/0001 ... 0007
   web/        app.py deps.py wiring.py schemas.py routes_feed.py routes_settings.py routes_health.py
               routes_zytheq.py routes_logos.py routes_pages.py static/
 tests/                  early unit tests for the fetcher, adapters and filters. Never run. Probably stale.
@@ -693,7 +696,10 @@ Greenhouse boards would park all 64 workers in one lane while every other host s
   is `community` (`_is_extra`) fill what is left, the most overdue first, with at least a quarter of the room.
   The rest are counted in `later` and reported as "taking turns"; they are **not** failures and are not carried
   over. They are simply more overdue next time.
-- **`_turn_score`** = seconds since the last good check, multiplied by `clamp(sqrt(open_jobs / 5), 1, 8)`.
+- **`_turn_score`** = seconds since the last good check, times a weight from 1 to 8: `1 + 2 * sqrt(m) + min(1, open_jobs / 100)`,
+  where `m` is how many of its jobs went into the feed in the last 21 days (`Repository.recent_matches`; a board known for less
+  than 7 days counts as if it had one). The Workday companies are ordered by the same score. Until 2026-12-28 the weight was the size
+  of the board alone.
   A board never read comes first. Large boards therefore come round more often than small ones.
 - **`lane_slots`**: one semaphore per shared host with `max(4, int(LANE_QUEUE_S / pace))` slots
   (`LANE_QUEUE_S` = 10). A worker that would queue behind more than about 10 seconds of traffic on that host
@@ -855,7 +861,7 @@ Helpers: `get_rescreen`, `add_rescreen`, `clear_rescreen` (all take the key as a
 **Title requests on paged sources.** Such a job may have slid off the first page by the next check. `_read_further`
 makes a paged reader go on for `TITLE_LOOK_PAGES` (5) more pages; ids not met by then are let go.
 
-**Reading hints** (`_reading_hints`, passed in `Source.params`). For `DATED_LOOK_FAMILIES` (Workday, Oracle) a first look
+**Reading hints** (`_reading_hints`, passed in `Source.params`). For `DATED_LOOK_FAMILIES` (Workday, Oracle, Phenom, Eightfold, iCIMS, Amazon) a first look
 gets `stop_before`: it reads the newest postings back to a day before the oldest one that could count as new and then goes
 live at once. Whatever lies deeper is dated before the first look and is "old" whenever it is met. For `PATIENT_FAMILIES`
 (Workday) a plain check gets `newest_only` (no slicing by country), and rescreen requests are answered from the last
@@ -941,7 +947,7 @@ reached leads the next cycle. Order (`run_background`):
 | 1 | `detect_missing_ats` | Rows with no `ats_type`: the careers URL, then the website, are matched against every adapter's URL fingerprint (`adapters.detect_family`; pure text, **no network**). Up to 50 rows a cycle; a row not recognised is retried after a week. In practice it finds nothing for today's file, because rows with no source are switched off |
 | 2 | `process_details_backlog` | Up to 500 shown jobs with `details_fetched = 0` (provisional jobs, reopened jobs, jobs a settings change made visible), newest first, grouped by company. Fetches the text, runs the rules, decides again, stores. A job whose own page says "gone" is closed once; if the company's list brings it back, its page is not asked again in this process (`_GONE_ONCE`). A job that fails three times is given up (`jobs.detail_failures`, kept across restarts); "too many requests" does not count |
 | 3 | `continue_baselines` | Paged sources still in their first look, Workday excepted (6.2): up to 40 a cycle, each a full listing from page one (no adapter can resume) |
-| 4 | `run_sweeps` | Live paged sources whose last full listing is older than 24 hours: up to 10 a cycle, full listing. This is what closes their jobs and finds postings the early-stopping checks missed. Workday: 2 a cycle, every 72 hours, only boards of up to 2,000 postings, recorded as swept before it starts |
+| 4 | `run_sweeps` | Live paged sources whose last full listing is older than 24 hours: up to 10 a cycle, full listing. This is what closes their jobs and finds postings the early-stopping checks missed. Workday: 2 a cycle, every 72 hours. Boards at or over `Adapter.list_cap` are left out. Recorded as swept before it starts |
 | 5 | `check_liveness` | Up to 500 shown jobs not re-checked for 6 hours (Workday: 24). Whole-list sources and blocked companies are skipped (marked checked so they do not crowd the queue). `probe_open` asks for the job's details: success = alive, 404/410 = closed now, anything else = no decision |
 | 6 | `reprobe_blocked` | Up to 25 blocked companies whose last probe is older than 24 hours get one ordinary check. A success returns them to `working` |
 | 7 | `purge_closed` | At most once every 20 hours: delete closed `jobs` and `seen_jobs` rows older than the retention (45 days) |
@@ -1112,22 +1118,48 @@ class Adapter:
 | **lever** | site name; `eu:site` | `GET https://api.lever.co/v0/postings/<site>?mode=json` | ETag sent. Description in the list (intro, the requirement lists, closing text). Country, commitment, workplace, team. Date `createdAt` |
 | **jobvite** | company path on `jobs.jobvite.com` | `GET https://jobs.jobvite.com/<company>/jobs` (HTML) | One page lists everything. No dates in the list; the posting page has JSON-LD with the date and description |
 
+**One-document readers on `_simple.SimpleBoardAdapter`** (2026-12-28). A class gives `list_url`, `parse` and `detect`; the base does the
+request, the ETag, the merging of entries with the same id, and the probe. Written from two public references that test the
+endpoints live (github.com/danielhagever/job-board-apis, github.com/job-data-labs/ats-job-board-apis) and Gem's own API description,
+**not seen live by us**. Optional fields are read with care; only a missing id or title is an error.
+
+| System | `ats_id` | Request | Notes |
+|---|---|---|---|
+| **rippling** | board | `GET https://api.rippling.com/platform/api/ats/v1/board/<board>/jobs` | one entry per place, merged by `uuid`; date and text in `.../jobs/<uuid>` |
+| **gem** | board | `GET https://api.gem.com/job_board/v0/<board>/job_posts/` | text and `first_published_at` in the list |
+| **bamboohr** | subdomain | `GET https://<c>.bamboohr.com/careers/list` | no date or text; `/careers/<id>/detail` has both |
+| **pinpoint** | subdomain | `GET https://<c>.pinpointhq.com/postings.json` | text in the list, never a date |
+| **recruitee** | subdomain | `GET https://<c>.recruitee.com/api/offers/` | text and date in the list |
+| **breezy** | subdomain | `GET https://<c>.breezy.hr/json` | date in the list; text from the page's JSON-LD |
+| **teamtailor** | host | `GET https://<host>/jobs.json` | 100 a page with `next_url` (same host only), at most 40 pages; no ETag |
+| **jazzhr** | subdomain | `GET https://app.jazz.co/feeds/export/jobs/<c>` (XML) | text in the feed, never a date; the id is the code in the address |
+| **paylocity** | guid | `GET https://recruiting.paylocity.com/recruiting/jobs/All/<guid>` (page) | `window.pageData`; a page without it means the board is gone |
+| **workable** | account | `GET https://apply.workable.com/api/v1/widget/accounts/<a>?details=true` | text, date and the employer's name in the list |
+
+Looked at and left out: **UKG** (its robots.txt closes the only route that lists a board), **Avature** (every customer's pages differ),
+**ADP** (blocks a visitor for a while after a few quick pages; few of his companies), **BrassRing** (needs a cookie and a token),
+**Dayforce**, **Cornerstone**.
+
 ## 10.3 Paged systems (newest first; a normal check stops at a page where every id is known)
 
 | System | `ats_id` | List request | Cap | Notes |
 |---|---|---|---|---|
-| **workday** | `tenant\|wdN\|site` | `POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs` with `{"appliedFacets":{}, "limit":20, "offset":N, "searchText":""}` | 2,000 results per query | `total` is only on the first page. Above 2,000 the adapter reads **one slice per country** using the country facet of the first answer; if the slices do not add up to the total the list is incomplete. The list date is relative text ("Posted 3 Days Ago"): day precision, and "30+ days" means "at least that old". `job_id` = the requisition id from `bulletFields[0]`, else the last part of the path. A posting without `externalPath` is skipped. `get_details` reads `.../wday/cxs/<tenant>/<site><externalPath>` and returns the real `startDate`, the description, country, time type and remote type |
-| **oracle** (first look by date, 7.7) | `host\|siteNumber` | `GET https://<host>/hcmRestApi/resources/latest/recruitingCEJobRequisitions` (sorted `POSTING_DATES_DESC`, 25 a page) | 400 pages (10,000) | total from `items[0].TotalJobsCount`. Kroger's board reports about 265,000 |
-| **phenom** | `host\|country/lang` | `POST https://<host>/widgets` (`ddoKey: refineSearch`, sorted by `postedDate` descending, 20 a page) | 400 pages or offset 10,000 | Day-only dates. The job page carries JSON-LD; where it does not, the job is read from the page's own data (`phApp.ddo`, `_embedded_details`; written from knowledge of these sites, not yet seen working). Until then about fifteen of these sites gave no readable description |
+| **workday** | `tenant\|wdN\|site` | `POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs` with `{"appliedFacets":{}, "limit":20, "offset":N, "searchText":""}` | 2,000 results per query | `total` is only on the first page, and many sites say exactly 2,000 for any larger number (22.7). From 2,000 on the adapter reads **one slice per country** using the country facet of the first answer; if the slices do not add up to the total the list is incomplete. The list date is relative text ("Posted 3 Days Ago"): day precision, and "30+ days" means "at least that old". `job_id` = the requisition id from `bulletFields[0]`, else the last part of the path. A posting without `externalPath` is skipped. `get_details` reads `.../wday/cxs/<tenant>/<site><externalPath>` and returns the real `startDate`, the description, country, time type and remote type |
+| **oracle** (first look by date, 7.7) | `host\|siteNumber` | `GET https://<host>/hcmRestApi/resources/latest/recruitingCEJobRequisitions` (sorted `POSTING_DATES_DESC`, 100 a page) | offset 10,000 | total from `items[0].TotalJobsCount`. Kroger's board reports about 265,000 |
+| **phenom** | `host\|country/lang` | `POST https://<host>/widgets` (`ddoKey: refineSearch`, sorted by `postedDate` descending, 100 a page) | offset 10,000 | Day-only dates. The job page carries JSON-LD; where it does not, the job is read from the page's own data (`phApp.ddo`, `_embedded_details`). The address uses `jobSeqNo` (22.7). Until then about fifteen of these sites gave no readable description |
 | **successfactors** | `host` (Career Site Builder) or `host\|company` (hosted flow) | `GET https://<host>/search/?sortColumn=referencedate&sortDirection=desc&startrow=N` (HTML, 25 a page, two page templates) | 400 pages | The date is a "reference date" that SAP refreshes about every 29 days, so it is not proof of first publication. The hosted flow on `career<N>.successfactors.com` is disallowed by robots.txt |
-| **icims** | `classic:<host>` or `jibe:<host>` | classic: `GET /jobs/search?ss=1&in_iframe=1&pr=<page>&...` (HTML, 20 a page); jibe: `GET /api/jobs?page=N&limit=20&sortBy=posted_date&descending=true` (JSON, description included) | 300 pages | two different front ends behind one family |
+| **icims** | `classic:<host>` or `jibe:<host>` | classic: `GET /jobs/search?ss=1&in_iframe=1&pr=<page>&...` (HTML, 20 a page); jibe: `GET /api/jobs?page=N&limit=100&sortBy=posted_date&descending=true` (JSON, description included) | 300 pages | two different front ends behind one family |
 | **taleo** | `host\|section` | `GET .../careersection/<section>/jobsearch.ftl` for the portal id, then `POST .../careersection/rest/jobboard/searchjobs` | 200 pages (5,000) | The POST needs the `tz` and `tzname` headers or it answers 500. Day-only dates. The description is percent-encoded inside the job page's script |
 | **smartrecruiters** | company id as in the hosted URL | `GET https://careers.smartrecruiters.com/<Company>/api/more?page=N` (HTML fragments) | 400 pages | The official API host is disallowed for everyone but one named bot, so the hosted pages are read instead. No date in the list |
 | **eightfold** | `host\|domain` | `GET https://<host>/api/pcsx/search?domain=D&start=N&sort_by=timestamp` (10 a page) | 600 pages (6,000) | Nine of the twenty sites answer 403 to his PC and stay blocked |
-| **workable** | account slug | `POST https://apply.workable.com/api/v3/accounts/<account>/jobs` (token paging) | 500 pages | **Never seen live** (the host rate-limited the research probe). No company uses it today |
+| **amazon** | `www.amazon.jobs` | `GET https://www.amazon.jobs/en/search.json?offset=N&result_limit=100&sort=recent&normalized_country_code[]=USA` | offset 10,000 | text in the list; the date is a sentence ("October 26, 2026"); `check_open` asks the job's own page |
 | **generic** | the site's address | robots.txt `Sitemap:` lines, sitemap indexes (at most 15 sitemaps, depth 2, 20,000 candidates), then each job-looking page not seen before, newest `lastmod` first, at most 300 pages a call; reads the page's schema.org `JobPosting` data | | For custom career sites. Marks its jobs `delayed_source` (sitemaps refresh slowly). `job_id` is a hash of the page address. Complete only when one call covered every candidate. Two options (`job_url_pattern`, `sitemap_urls`) are read from `Source.params`, which the pipeline never fills, so they cannot be set today |
 
 No paged adapter can resume: a first look or a sweep that does not finish starts again from page one.
+
+**`Adapter.list_cap`**: the most postings a source lets anybody page through (Workday 2,000, Oracle, Phenom, Amazon and Jibe 10,000,
+Eightfold 6,000). A board that reports that many or more is not swept: its sweep could close nothing. Its shown jobs are closed by
+the 6-hour check of their own pages.
 
 ## 10.4 Adding a system
 
@@ -1299,9 +1331,12 @@ A worker of its own, like the logo worker: one company, 45 seconds pause, all da
 
 - **Whom** (`Repository.companies_to_find`, `next_company`): switched-on companies whose source has been failing for 2 days with
   status `needs_review` (a 404, a dead iCIMS host; again after 10 days), then rows with a website and no source, Fortune 500 and
-  S&P 500 first (again after 45 days). Never blocked companies, and no row whose notes say it was left out on purpose
+  S&P 500 first, then the rows without a website (again after 45 days). Never blocked companies, and no row whose notes say it was left out on purpose
   (`_ON_PURPOSE`: "also listed as", "excluded list", "no US job found", "manual:"). A search that failed for a passing reason
   (429, time-out) is due again after 2 days.
+- **Rows without a website** (the a16z, unicorn and Fast 500 lists): `_guess_website` tries the name as `.com`, `.ai`, `.io` ("Shield AI"
+  first as `shield.ai`), only for names `registry.detect._name_trusted` accepts, and takes the site only when its title or `og:` name
+  holds the company's name and does not look like a parked domain.
 - **How**: `registry.detect.detect_company`, from the home page, then from the known `careers_url`. Only `verified` counts.
 - **Result** (`Repository.adopt_found_source`): the row gets the source and `enabled = 1` **in the database only**, with a fresh
   first look. `companies.found_for` remembers what the CSV said (`none`, or `<ats_type>|<ats_id>` of the dead source). While the CSV
@@ -1727,6 +1762,7 @@ pending migrations at start as well.
 | `0004_title_ai.sql` | `title_verdicts`, `title_pending` |
 | `0005_zytheq_outbox.sql` | `zytheq_outbox` |
 | `0006_found_sources.sql` | `companies.found_for`, `companies.last_find_at`, `jobs.detail_failures` |
+| `0007_retry_details.sql` | sets `jobs.detail_failures` back to 0, for the corrected Phenom reader |
 
 ## 17.3 Tables
 
@@ -2016,6 +2052,7 @@ flat object of scalars or lists of scalars, at most 20,000 bytes.
 | `company_tab`, `company_counts`, `company_total`, `company_offset`, `company_limit`, `company_has_more` | paging. `company_counts` always covers every company: `{problems, working, not_set_up, all}` |
 | `by_source` | per system: `{family, total, working, blocked, needs_review, unsupported, other}`, largest first |
 | `matches_today` | shown open jobs first seen since local midnight |
+| `found_after` | `{jobs, days, half, most}`: minutes from publication to the feed over 7 days, for half and for nine in ten of the new jobs, from systems that give the exact time (`EXACT_TIME_FAMILIES`). `null` below 5 jobs |
 | `registry` | the last load of `companies.csv`: `{ok, loaded_at, rows, fatal, row_problems, errors (first 20)}` |
 | `status` | the same object as `GET /api/status` |
 | `ai_chain` | the live chain rows (Part 16.2), or the stored state when there is no chain |
@@ -2283,7 +2320,7 @@ poller sees a new run state. Each part is drawn by one function through `paint(n
 never resets the tab, search, scroll or focus, and never replays the entrance motion (`S.entered`).
 
 Parts: `renderVerdict` (status row with reasons), the button **Run check now** (`POST /api/run-now`), `renderTiles` (one strip: Companies, First look, Last check
-against the 13-minute limit, In your feed, AI reading), `renderChecks` (`strip` chart of 24 hours coloured by `runTone`, `runsTable`), `renderSources`
+against the 13-minute limit, In your feed, Posted to found, AI reading; six in one row while the first look runs), `renderChecks` (`strip` chart of 24 hours coloured by `runTone`, `runsTable`), `renderSources`
 beside `renderAI` (model, state, calls, tokens, Retest), `renderCompanies` (tabs Problems / Working / Not set up / All, search, sortable, 100 rows at a time).
 
 ## 19.11 Styles: the design system (`style.css`)
@@ -2728,6 +2765,25 @@ Taken from this: he likes density without clutter, colour that carries meaning, 
    way of reading (10.3).
 9. Directory boards came round faster than thought: at most 22 minutes on Greenhouse, 66 on Ashby.
 
+## 22.7 The second round of the same night, and what the reference taught
+
+He asked for the rest of the list he had been given ("do what u like"). A public reference with live-tested endpoints
+(github.com/danielhagever/job-board-apis and its articles, October 2026) turned out to correct five of our readers:
+
+- **Workday**: many sites report a `total` of exactly 2,000 however many jobs they have, and past offset 2,000 give page one again. Our
+  reader took 2,000 for the whole list, which in a sweep would have closed every other job of Walmart or Nvidia. Now 2,000 or more is
+  never complete. On some sites the first bullet is not the requisition number but a word ("Regular Employee"), the same for
+  many jobs; a bullet without a digit is no longer used as the id.
+- **Phenom**: past 10,000 the answer is an empty page with a total of 0, which looked like the end of the list. Pages are now 100 long
+  instead of 20. The page address wants `jobSeqNo`, not the requisition number: most likely why 15 sites gave no description. For
+  jobs stored with the old address the number is looked up once (`_find_page`) and the job's link is corrected.
+- **Oracle**: 100 a page instead of 25; a short page is no longer taken for the end; nothing past 10,000.
+- **Jibe** (iCIMS): 100 a page. **Eightfold**, Phenom, Jibe and Amazon got first looks by date (7.7).
+- Every sweep is now recorded before it starts, so one that is refused or cut off does not come back in the next cycle.
+
+**Not built: searching large boards by role.** New postings are at the top of a list that is sorted by date, so the normal check meets
+them anyway; a search per role would cost more requests than it saves, and what lies deep in such a board is older than the first look.
+
 # Part 23. Known problems, limits and ideas not built
 
 ## 23.1 Not confirmed
@@ -2739,7 +2795,9 @@ Taken from this: he likes density without clutter, colour that carries meaning, 
   cycle times (median 619 s); the Workday one was not enough (22.6).
 - The Zytheq sending is confirmed by him in one sentence ("its working perfect"). The retry ladder, the hold
   for descriptions and the pause on a refused key have not been seen working.
-- The adapters for Workable (never seen live), Jobvite (one company), Taleo (four), SmartRecruiters (five) and
+- None of the ten readers of 10.2 on `_simple` and none of the corrections of 22.7 has been seen working. Microsoft's Eightfold
+  host is known to answer "too many requests" after very few.
+- The adapters for Jobvite (one company), Taleo (four), SmartRecruiters (five) and
   the generic one (six) have had very little real traffic.
 - **The dashboard redesign and the logos.** The pages were opened once in a browser with invented data on 2026-12-13, before his edits, with no
   script errors. The versions after his edits were only syntax-checked. He merged them and has not reported back.
@@ -2931,19 +2989,20 @@ easier to tell him what to paste.
 | | `OWN_HOST_STEP_S` | 0.5 | spacing of companies on hosts of their own |
 | | `EXTRA_GROUP` | `community` | |
 | | `PATIENT_PER_CYCLE`, `PATIENT_TASKS` | 80, 2 | Workday companies per cycle, at a time |
+| | `TURN_LOOKBACK`, `TURN_NEW_BOARD` | 21 d, 7 d | turns by matching jobs (6.3) |
 | | `RULES_VERSION` | 2 | raise it when an update changes how jobs are judged |
 | `finder.py` | `BETWEEN_S`, `IDLE_S`, `MISSING_AGAIN`, `DEAD_AGAIN`, `FAILING_FOR`, `SOON` | 45, 1,800, 45 d, 10 d, 2 d, 2 d | |
 | `company_check.py` | `SURGE_MIN`, `SURGE_SHARE` | 25, 0.40 | surge guard |
 | | `FIRST_LOOK_SLACK` | 10 | unseen postings a partial full pass may have and still end a first look |
 | | `MAX_INLINE_DETAILS` | 40 | detail requests per company per check |
-| | `PATIENT_FAMILIES`, `DATED_LOOK_FAMILIES` | Workday; Workday and Oracle | one slow lane; first look by date |
+| | `PATIENT_FAMILIES`, `DATED_LOOK_FAMILIES` | Workday; 7.7 | one slow lane; first look by date |
 | | `RESCREEN_DAYS`, `TITLE_LOOK_PAGES` | 14, 5 | |
 | | `MAX_TEXT_CHARS` | 120,000 | description cut |
 | | `BACKFILL_PER_CYCLE`, `BACKFILL_MAX_QUEUE`, `BACKFILL_MAX_AGE` | 400, 1,200, 6 h | |
 | | `BACKFILL_SCAN_PAGE`, `BACKFILL_SCAN_MAX`, `BACKFILL_PER_COMPANY` | 2,000, 20,000, 200 | |
 | `background.py` | `DETECTIONS_PER_CYCLE`, `DETAILS_BATCH`, `BASELINES_PER_CYCLE`, `SWEEPS_PER_CYCLE`, `LIVENESS_BATCH`, `REPROBES_PER_CYCLE` | 50, 500, 40, 10, 500, 25 | |
 | | `MAX_DETAIL_FAILURES`, `PURGE_EVERY` | 3, 20 h | |
-| | `PATIENT_SWEEPS_PER_CYCLE`, `PATIENT_SWEEP_EVERY`, `PATIENT_SWEEP_MAX_JOBS`, `PATIENT_LIVENESS_EVERY` | 2, 72 h, 2,000, 24 h | Workday |
+| | `PATIENT_SWEEPS_PER_CYCLE`, `PATIENT_SWEEP_EVERY`, `PATIENT_LIVENESS_EVERY` | 2, 72 h, 24 h | Workday |
 | `repo.py` | `COOLOFF_LADDER_MINUTES` | 15, 30, 60, 120, 240, 360 | |
 | | `FAILURE_REVIEW_AFTER`, `CLOSE_AFTER_MISSES` | 2 h, 2 | |
 | | defaults of `jobs_due_liveness`, `companies_due_sweep`, `reprobe_candidates`, `companies_needing_detection` | 6 h, 24 h, 24 h, 7 days | |

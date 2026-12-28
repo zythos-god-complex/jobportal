@@ -36,8 +36,8 @@ from ._common import (
 )
 from .base import Adapter
 
-PAGE_SIZE = 25
-MAX_PAGES = 400        # 10,000 postings, about 8 minutes: a grocery chain's board can report 25 times that
+PAGE_SIZE = 100        # the endpoint gives up to 200 a page
+RESULT_CAP = 10_000    # nothing is served past the 10,000th posting of a query (a grocery chain's board can report more)
 _REST = "/hcmRestApi/resources/latest"
 
 
@@ -79,6 +79,7 @@ class OracleAdapter(Adapter):
     whole_list = False
     newest_first = True
     has_posted_date = True
+    list_cap = RESULT_CAP
 
     @classmethod
     def detect(cls, url: str) -> str | None:
@@ -118,6 +119,7 @@ class OracleAdapter(Adapter):
             _check_status(resp, "list")
             row = _search_row(resp)
             total, page = row["TotalJobsCount"], [_listing(r, host, site, resp.url) for r in row["requisitionList"]]
+            known = len(jobs)
             for job in page:
                 if job.job_id not in seen_ids:
                     seen_ids.add(job.job_id)
@@ -125,10 +127,11 @@ class OracleAdapter(Adapter):
             offset += len(page)
             if offset >= total:
                 return ListResult(jobs=jobs, complete=True, total_reported=total, requests_made=requests)
-            if not page or len(page) < PAGE_SIZE:
-                # ended before the reported total: incomplete, so the pipeline does not close the rest
+            if not page or len(jobs) == known:
+                # Ended before the reported total: incomplete, so the pipeline does not close the rest. (A page that
+                # is merely short is not the end: some boards leave a posting out here and there.)
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
-            if requests >= MAX_PAGES or (stop_before is not None and all(
+            if offset >= RESULT_CAP or (stop_before is not None and all(
                     j.posted_at is not None and j.posted_at.date() < stop_before for j in page)):
                 return ListResult(jobs=jobs, complete=False, total_reported=total, requests_made=requests)
             if all(is_seen(j.job_id) for j in page):

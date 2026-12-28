@@ -633,7 +633,8 @@ class Repository:
             "UPDATE companies SET csv_key = ?, name = ?, groups = ?, website = ?, "
             "careers_url = CASE WHEN ? != '' THEN ? ELSE careers_url END, notes = ?, enabled = ?, in_csv = 1, "
             "ats_type = ?, ats_id = ?, ats_from_csv = ?, found_for = ?, updated_at = ? WHERE id = ?",
-            (row.key, row.name.strip(), _dumps(row.groups), row.website, "" if found_for else row.careers_url,
+            (row.key, row.name.strip(), _dumps(row.groups), row.website or (rec["website"] if found_for else ""),
+             "" if found_for else row.careers_url,
              row.careers_url, row.notes, int(enabled), ats_type, ats_id, from_csv, found_for, now_s, rec["id"]),
         )
         if changed:
@@ -751,11 +752,11 @@ class Repository:
 
     def companies_to_find(self, now: datetime, *, missing_after: timedelta, dead_after: timedelta,
                           failing_for: timedelta) -> list[CompanyRow]:
-        """Companies whose career site should be looked for: rows with a website but no source, and switched-on
-        rows whose source has not answered properly for `failing_for`. Blocked companies are not among them. Each
-        comes up again only `missing_after` / `dead_after` after the last look."""
+        """Companies whose career site should be looked for: rows with no source, and switched-on rows whose source
+        has not answered properly for `failing_for`. Blocked companies are not among them. Each comes up again only
+        `missing_after` / `dead_after` after the last look."""
         rows = self._rows(
-            "SELECT * FROM companies WHERE in_csv = 1 AND website != '' AND ("
+            "SELECT * FROM companies WHERE in_csv = 1 AND ("
             "(ats_type = '' AND (last_find_at IS NULL OR last_find_at <= :missing)) OR "
             "(ats_type != '' AND enabled = 1 AND status = 'needs_review' AND failing_since IS NOT NULL "
             "AND failing_since <= :failing AND (last_find_at IS NULL OR last_find_at <= :dead))) "
@@ -775,9 +776,10 @@ class Repository:
         return str(row["name"]) if row else None
 
     def adopt_found_source(self, company_id: int, ats_type: str, ats_id: str, careers_url: str,
-                           now: datetime) -> bool:
+                           now: datetime, *, website: str = "") -> bool:
         """Use a source the finder verified: the company is switched on and starts with a fresh first look. What the
-        file says for the row is remembered (found_for), so re-reading the file does not undo it."""
+        file says for the row is remembered (found_for), so re-reading the file does not undo it. `website` fills
+        a row that has none."""
         now_s = ts(now)
         with self.db.write() as c:
             rec = c.execute("SELECT ats_type, ats_id, ats_from_csv, found_for FROM companies WHERE id = ?",
@@ -787,8 +789,9 @@ class Repository:
             in_file = rec["found_for"] or (source_label(rec["ats_type"], rec["ats_id"]) if rec["ats_from_csv"]
                                            else source_label("", ""))
             c.execute("UPDATE companies SET ats_type = ?, ats_id = ?, ats_from_csv = 0, enabled = 1, found_for = ?, "
-                      "careers_url = CASE WHEN ? != '' THEN ? ELSE careers_url END, updated_at = ? WHERE id = ?",
-                      (ats_type, ats_id, in_file, careers_url, careers_url, now_s, company_id))
+                      "careers_url = CASE WHEN ? != '' THEN ? ELSE careers_url END, "
+                      "website = CASE WHEN website = '' THEN ? ELSE website END, updated_at = ? WHERE id = ?",
+                      (ats_type, ats_id, in_file, careers_url, careers_url, website, now_s, company_id))
             self._reset_for_new_source(c, company_id, ats_type, now_s)
         return True
 
@@ -1352,6 +1355,25 @@ class Repository:
     def mark_jobs_checked(self, job_pks: Sequence[int], now: datetime) -> None:
         with self.db.write() as c:
             c.executemany("UPDATE jobs SET last_checked_at = ? WHERE id = ?", [(ts(now), pk) for pk in job_pks])
+
+    def recent_matches(self, since: datetime) -> dict[int, int]:
+        """company id -> how many of its jobs went into the feed since then, as new jobs (closed ones count)."""
+        return {r["company_id"]: int(r["n"]) for r in self._rows(
+            "SELECT company_id, COUNT(*) AS n FROM jobs WHERE backfilled = 0 AND first_seen_at >= ? "
+            "AND (shown = 1 OR us_person_hidden = 1) GROUP BY company_id", (ts(since),))}
+
+    def posting_delays(self, since: datetime, families: Sequence[str]) -> list[float]:
+        """Minutes between a job's own publication time and the moment it went into the feed, shortest first. Only
+        jobs of systems that give the exact time (`families`), found since `since`, that were published after the
+        company's first look; a time of exactly midnight is a day, not a time."""
+        marks = ",".join("?" * len(families))
+        rows = self._rows(
+            "SELECT (julianday(j.first_seen_at) - julianday(j.posted_at)) * 1440.0 AS minutes "
+            "FROM jobs j JOIN companies c ON c.id = j.company_id "
+            f"WHERE j.shown = 1 AND j.backfilled = 0 AND j.first_seen_at >= ? AND c.ats_type IN ({marks}) "
+            "AND j.posted_at IS NOT NULL AND c.baseline_at IS NOT NULL AND j.posted_at > c.baseline_at "
+            "AND j.posted_at NOT LIKE '%T00:00:00Z' AND j.first_seen_at >= j.posted_at", (ts(since), *families))
+        return sorted(float(r["minutes"]) for r in rows)
 
     def count_matches(self) -> int:
         row = self._row("SELECT COUNT(*) FROM jobs WHERE state = 'open' AND shown = 1")
