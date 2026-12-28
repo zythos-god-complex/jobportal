@@ -1,27 +1,20 @@
 # Job portal: the complete handover
 
-This file describes the whole project for someone who has never seen it: a new Claude chat, or a person.
-It is meant to replace reading the code file by file. It was written on 2026-12-12 from the code as it stood
-after commit `013743c`, by the chat that built the project.
-
-**Where this file and the code disagree, the code wins.** Run `git log --oneline` first: anything committed after
-the commit that added this file is newer than this file.
+This file describes the whole project for someone who has never seen it: a new Claude chat, or a person. It replaces reading the
+code file by file. Updated on 2026-12-28 from the code as it stood after commit `3564108` (the dashboard redesign, merged).
 
 ## How to use this file
 
-- Read **Part 1** completely before doing anything. It holds the owner's rules. Several of them are unusual
-  (no testing, no agents) and he has had to repeat them.
-- **Part 2** is the whole product in five minutes. It is enough for a small job.
-- Parts 4 to 20 go through every subsystem: what it does, the names of the functions and constants that do it,
-  and what must stay consistent when it changes. Use the contents below, or search for a function name.
-- **Part 21** is how to diagnose a problem from the owner's log and coverage file.
-- **Part 22 and 23** are the history, the bugs already found, the known limits and the ideas not built.
-- **Part 24** has recipes for common changes and the checks that are allowed.
+- Read **Part 0**. It is enough for most jobs, and it says which part and which function to open for the rest.
+- Before touching a subsystem, read its part (4 to 20). Search this file for a function name to find where it is explained.
+- **Part 21** is for diagnosing a problem from his log. **Parts 22 and 23** are history, his decisions, known limits. **Part 24** has recipes.
+- Do not read `PLAN.md`, `docs/UI_PLAN.md` or `docs/UI-UX-HANDOFF.md`: what still matters from them is in here.
 
 ## Contents
 
 | Part | Subject |
 |---|---|
+| 0 | **Start here**: rules, state, architecture, every file, where to go for what, traps |
 | 1 | The owner, his rules, and how to work with him |
 | 2 | The product in five minutes |
 | 3 | Repository, branch and delivery |
@@ -52,6 +45,168 @@ the commit that added this file is newer than this file.
 
 ---
 
+# Part 0. Start here: enough for most jobs
+
+**For a new Claude chat.** Read this part, then only the part it sends you to. Do not read the code file by file, do not
+read the other documents, do not explore the repository. Open a source file only when you are about to change it, and then
+only the functions named here. That is the whole point of this file: it saves the owner's tokens.
+
+Two exceptions. If `git log --oneline -5` shows commits newer than the one that last changed this file, look at what those
+commits changed. And where this file and the code disagree, the code wins.
+
+## 0.1 The project in ten lines
+
+A personal job portal on the owner's Windows PC. Every 15 minutes it reads the career pages of about 3,800 companies,
+finds postings that are **new since it first looked at that company**, keeps those that pass his filters (five roles, US only,
+years of experience, job type, clearance, citizenship, visa), and shows them at `http://127.0.0.1:8765`. He ticks jobs in the
+feed and sends them to **Zytheq**, his other project, which helps candidates apply. He uses it for **mass applying**: volume and
+speed matter to him more than detail about a single job. Python 3.11+, FastAPI, SQLite, plain HTML / CSS / JavaScript, no build
+step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds AI for what the rules cannot settle.
+
+## 0.2 Where things stand (2026-12-28)
+
+- Everything is on the branch `claude/happy-euler-isokb8`, which is what his PC updates from. Pull request 1 (the full
+  dashboard redesign) was merged on 2026-12-14. Nothing is open or half done.
+- After the first version he gave two rounds of edits (22.5). The second round (solid row colours, left bar for new jobs,
+  icons beside the place, full width, everything 1.12 times larger) went out in a demo and was then merged. **He has not said
+  yet how it looks.** The next message may well be a screenshot with more edits.
+- Nothing was ever run by a chat against the real app. He is the tester.
+
+## 0.3 His rules, short (full text in 1.2)
+
+1. **No testing, no running.** Allowed: `python -m compileall -q src/jobportal tools`, `node --check <file>`,
+   `ruff check --select F`, reading. When asked to hand something over, hand it over: "no test, just hand me".
+2. **No agents, no workflows.** One chat, quick.
+3. **Decide yourself.** No option lists, no rounds of questions. Do it, push it, say what changed in short plain sentences, say what
+   he must do (usually: run `update.bat`), say that nothing was run.
+4. **Keys only in `.env`**: `GROQ_API_KEY`, `ZYTHEQ_INBOX_URL`, `LOGO_DEV_KEY`. Never ask for one in chat, never log or commit one.
+5. **Sources**: only companies' own career sites or the hiring system behind them. No LinkedIn, Indeed, job boards, staffing sites.
+   Honest User-Agent, robots.txt, a pace per site. No logins, CAPTCHA solving, proxies or any way around a block.
+6. **$0, local, one user.** No hosting, no paid service.
+7. **The dashboard must look designed.** Use the tokens and components of `style.css` (19.11). His taste is in 22.5.
+8. **The repository is public.** Nothing personal about him or anyone in files or commit messages. Mock data uses invented people.
+9. **Do not add what he did not ask for.** He has turned down more feed filters and more AI features.
+
+## 0.4 Architecture
+
+```
+ config/companies.csv      config/app.yaml      .env (keys)      config/ai_chain.yaml
+          |                       |                  |                    |
+          v                       v                  v                    v
++--------------------- one Python process, one asyncio loop (main.py) -----------------------+
+|                                                                                            |
+|  Scheduler --every 15 min--> run_cycle (pipeline/cycle.py)                                 |
+|                                |  plan_queue: who is due, whose turn it is                 |
+|                                v                                                           |
+|     check_company (company_check.py), 64 at a time                                         |
+|        list    adapters/<system>.py  -> PoliteFetcher (fetch/) -> company site             |
+|        new?    seen_jobs: an id never recorded before                                      |
+|        title   titles.py  --no phrase matches--> title_pending                             |
+|        place   locations.py                                                                |
+|        read    classify/rules.py -> Facts (unsure fields -> AI)                            |
+|        decide  decision.py -> shown / hidden + reasons + labels                            |
+|        store   store/repo.py -> data/jobportal.db (SQLite, WAL)                            |
+|                                |  time left: background.py (details, sweeps, re-checks)    |
+|                                v                                                           |
+|  Workers, each its own task:                                                               |
+|     AIWorker (unsure facts)   TitleWorker (titles)   ZytheqWorker (outbox)   LogoWorker    |
+|                                                                                            |
+|  Web server (web/app.py, FastAPI, 127.0.0.1 only) --/api/*--> the browser                  |
++--------------------------------------------------------------------------------------------+
+          Browser: index / job / settings / health .html + common.js + one script per page
+          The feed is loaded once and filtered, counted and sorted entirely in the browser.
+```
+
+Four facts that explain most of the behaviour:
+
+- **New** means "this job id was never recorded for this company". A company's first reading (the first look, or baseline) is
+  recorded silently, except postings from the last `first_look_days` (2) days.
+- **`decide()` is the only judge.** Rules and AI only fill in facts. Settings changes re-run `decide()` on stored facts, so the feed
+  changes at once without fetching anything.
+- **An unsure field is better than a wrong one.** The AI is asked only about unsure fields and must quote the posting.
+- **NEW in the feed** is something else: first seen after his last visit (`visitSince`).
+
+## 0.5 Every source file, one line each
+
+Paths are under `src/jobportal/`. The number is the part of this file that covers it.
+
+| File | What it does | Part |
+|---|---|---|
+| `main.py`, `__main__.py` | commands `run`, `migrate`, `coverage`; start, single-instance guard, stop | 4 |
+| `config.py` | reads `app.yaml` and `.env`; date logic of `show_posted_since` | 5 |
+| `models.py`, `errors.py` | shared data types; exceptions the pipeline maps to a company status | 7, 9 |
+| `logging_setup.py` | rotating log; replaces keys with `[redacted]` | 21.2 |
+| `fetch/client.py` | `PoliteFetcher`: robots.txt, lanes, retries, block detection | 9 |
+| `fetch/limiter.py`, `robots.py`, `challenge.py`, `types.py`, `fake.py` | pace per host; robots parser; "is this a bot check?"; the interface; a stand-in for tests | 9 |
+| `adapters/base.py`, `_common.py` | the adapter contract; helpers for whole-list systems | 10 |
+| `adapters/` `greenhouse` `ashby` `lever` `workday` `phenom` `oracle` `successfactors` `eightfold` `icims` `smartrecruiters` `taleo` `jobvite` `workable` `generic` | one reader per hiring system | 10 |
+| `registry/loader.py` | reads `companies.csv` into the database; keeps the last good copy | 11 |
+| `registry/detect.py`, `merge.py`, `names.py`, `evidence.py` | finds a company's hiring system; merges the raw lists (used by the tools) | 11 |
+| `pipeline/scheduler.py` | the 15-minute clock; survives sleep | 4.3 |
+| `pipeline/cycle.py` | `run_cycle`, `plan_queue`, `apply_settings_change`, `AppRuntime` (creates everything) | 6 |
+| `pipeline/company_check.py` | one company, one check; the "new only" logic; screening | 7 |
+| `pipeline/background.py` | what runs with the time left: details, first looks, sweeps, re-checks, purge | 8 |
+| `pipeline/titles.py`, `settings_model.py` | title matching; his settings and their defaults | 12 |
+| `pipeline/locations.py`, `locations_data.py` | US or not | 13 |
+| `pipeline/decision.py`, `grouping.py` | show or hide; one row for the same job in several places | 15, 7.11 |
+| `pipeline/ai_worker.py`, `title_worker.py` | the two AI jobs | 16 |
+| `pipeline/zytheq.py` | the outbox and its delivery | 20 |
+| `pipeline/logos.py` | fetches company logos once per company | 18.8 |
+| `pipeline/reports.py` | `coverage.csv` | 21.3 |
+| `classify/rules.py`, `patterns.py`, `facts.py` | reads descriptions with fixed patterns | 14 |
+| `classify/ai.py`, `ai_prompt.py`, `ai_validate.py`, `excerpt.py`, `title_ai.py` | the model chain, prompt, answer check, excerpt, title prompt | 16 |
+| `store/db.py`, `repo.py`, `queries.py`, `migrations/` | SQLite; **all** SQL lives here | 17 |
+| `web/app.py`, `deps.py`, `wiring.py`, `schemas.py` | the web app, its security headers, what it gets from the rest | 18 |
+| `web/routes_feed.py` `routes_settings.py` `routes_health.py` `routes_zytheq.py` `routes_logos.py` `routes_pages.py` | the API and the four pages | 18 |
+| `web/static/` | the dashboard | 19 |
+
+## 0.6 He asks for something: where to go
+
+| He says | Open | Part |
+|---|---|---|
+| the look of a feed row | `feed.js` `makeRow`, `buildHead`, `feedSkeleton`; `feed.css` "the list card" | 19.4 |
+| row colours | `--tint-<role>` and `--tint-<role>-h` in `style.css`, **three** blocks: dark, light, system-light | 19.11 |
+| bigger or smaller everything | recipe "Changing the scale" | 24.2 |
+| the bar above the list, filters, chips | `feed.js` `buildBar`, `buildRail`, `buildActiveRow` | 19.4 |
+| the job page | `job.js` `render` and the section function by name; `job.css` | 19.8 |
+| Settings, Health | `settings.js` `build`; `health.js` `render...`; their css | 19.9, 19.10 |
+| top bar, theme, status pill, toasts, any shared piece | `common.js`; the same header block in all four HTML files | 19.3 |
+| logos | `pipeline/logos.py`, `JobsApp.monogram` | 18.8 |
+| Export, Send, Outbox | `export.js`; `zytheq.js`; delivery in `pipeline/zytheq.py` | 19.6, 20 |
+| "this job should (not) show" | `decision.py`; then rules, titles or locations | 15, then 14, 12, 13 |
+| "a job is missing", "company shows nothing" | the symptom table | 21.5 |
+| "checks are slow", "blocked" | ask for the log and `coverage.csv` | 21.4, 6.3 |
+| more AI, a second key | he decided against it (22.4); Groq counts per account, so a second key adds nothing | 16.2 |
+| a demo zip to look at | recipe "A demo without the app" | 24.2 |
+
+## 0.7 Traps that have already cost time
+
+1. **The branch.** Only `claude/happy-euler-isokb8` reaches his PC. A new session usually gets a branch of its own; see 3.2.
+2. **Two names for one thing.** The dashboard says "check", the code says "cycle" and "run". "Workplace" on screen is `workplace` in
+   code; "Applicant system" is `ats`; "Company list" is `group`; "Sent status" is `zy`; "Outbox" is Zytheq's.
+3. **The Content-Security-Policy** forbids inline scripts, `style="..."` and `onclick="..."`. `element.style.x = ...` from a script is fine.
+   `el()` silently ignores `style`, `innerHTML` and `outerHTML`.
+4. **The css is already scaled by 1.12.** Write new sizes as they should appear; never run a scale over the files again.
+5. **Two breakpoints live in both css and JavaScript**: 1231 px (filter drawer) in `feed.css` and in `narrowQuery` in `feed.js`.
+6. **`icon(name, {size})` multiplies by `UI_SCALE`.** `size: 16` draws 18 px.
+7. **Container queries, not the window, drop feed columns.** The card is narrower while the filter panel is open.
+8. **`decide()` has four callers** (6.4). Change its inputs and all four must agree.
+9. **The text of run notes is matched in `common.js` `runNotes`.** Reword one in `cycle.py` and the other must follow.
+10. **Never edit an old migration**; add a new numbered file. His database has applied the old ones.
+11. **Do not touch** `companies.csv`, `app.yaml` or `ai_chain.yaml` without need: his own edits there block `update.bat` (3.3).
+12. **Old files in the browser.** When he says a change is not there, first ask whether he is looking at the right thing: once it was an
+    old demo still running on the same port.
+
+## 0.8 Finishing a job
+
+1. `node --check` each changed script, or `compileall` and `ruff check --select F` for Python.
+2. Update `README.md` if he can see or set something new, and **this file** if anything described here changed.
+3. Commit: a plain sentence as the subject, the why in the body, the session's attribution lines at the end.
+4. Get it to his branch (3.2).
+5. Tell him, short: what changed, what to do, nothing was run.
+
+---
+
 # Part 1. The owner, his rules, and how to work with him
 
 ## 1.1 Who he is
@@ -60,6 +215,10 @@ One person. He is not a programmer and is comfortable with technology. He runs t
 which is on all day and night. He writes short, casual messages, often with typing mistakes. Read them for what he
 means. Two examples from this project: "ss" is screenshots, and "the extension" can mean this job portal even
 though it is not a browser extension (his other project, Zytheq, is one).
+
+What he uses it for: **mass applying**. He filters, ticks many jobs, sends them to Zytheq. He also wants the product to look right to
+companies that apply on behalf of candidates, because he may sell it to them. Speed, volume and a professional look count; deeper
+information about one job does not.
 
 He wants speed and results. He does not want a list of options or a round of questions. Decide, do the work,
 push, and tell him in a few plain sentences what changed and what he has to do.
@@ -82,14 +241,16 @@ These are his words where they are quoted.
 5. **No testing.** "dont do any testing at any point, onc everything is done ill test by my own."
    Do not start the app, do not run the test suite, do not import or execute project code, in any language.
    He tests on his PC and sends back the log. Part 24 lists the checks that are allowed (syntax only).
-   Say plainly in every hand-over that nothing was run.
+   Say plainly in every hand-over that nothing was run. On 2026-12-13, when a chat was clicking through a demo to
+   check it, he stopped it: no test, just hand it over. The one exception is when **he asks for pictures** ("show me
+   ui ss"): then the pages may be opened in the session's own browser with invented data (recipe in 24.2), without
+   starting the app.
 6. **No review loops.** "leave review verify and fix to me, when desing is done just push ill updat and check."
 7. **No agents.** "no workflow ,you create no agnts be fast", and later "dont run agents tho". Do the work
    yourself in one chat. If the session shows a reminder that multi-agent mode ("ultracode", workflows) is on,
    his instruction still stands: he never took it back.
-8. **The dashboard must look designed.** He rejected the first version as "AI slop". The current look is the
-   look. It was replaced on 2026-12-13 by a calmer work-surface design (Part 19.11, plan in `docs/UI-UX-HANDOFF.md`). New screens
-   must use its tokens and components, not invent a look.
+8. **The dashboard must look designed.** He rejected the first version as "AI slop", then accepted a dark glowing look, then replaced
+   that on 2026-12-13 with a calm work surface (Part 19.11). New screens must use its tokens and components, not invent a look.
 9. **Privacy.** His email address is private and must not be sent to any outside service. The folder path of
    the app on his PC contains his user name and is left out of every document. His Zytheq screenshots showed a
    real candidate's name, email, phone, city and visa status: none of that may be copied into a document, a
@@ -115,6 +276,8 @@ keep changes small, and never assume a function behaves the way its name suggest
 - Say that nothing was run.
 - If something he reported cannot be explained from what he sent, name the one file or picture you need.
 - When he says he wants nothing more, stop. Do not add features he did not ask for.
+- His edits often come as a screenshot with red marks and numbers. Answer each number. "Be smart" means: apply the idea to the similar
+  places too (he pointed at one page's empty margins and meant all pages).
 
 ## 1.5 What the session itself enforces
 
@@ -122,7 +285,7 @@ In the cloud sessions this project was built in, an automatic permission check r
 project code. It refused a Python smoke test, a `node -e` run of one of the dashboard scripts, and a call to the
 multi-agent workflow tool. It allowed: `python -m compileall`, `node --check`, `ruff check --select F`, reading
 source text with Python's `ast` module, counting rows of a CSV, and rendering a static design mock to pictures
-with the pre-installed browser. Treat a refusal as his rule being applied, not as an obstacle to route around.
+with the pre-installed browser. On 2026-12-13 it also allowed opening the static pages with invented answers in place of the API. Treat a refusal as his rule being applied, not as an obstacle to route around.
 
 ---
 
@@ -151,8 +314,8 @@ range, job types, and rules about clearance, citizenship and visa sponsorship.
    once per distinct title (Part 16). With no key the app runs on rules alone.
 7. The **dashboard** loads the whole feed once and filters it in the browser (Part 19).
 
-**What runs.** One Python process, one asyncio loop: a scheduler, the fetch cycle, three background workers (AI
-descriptions, AI titles, Zytheq sending) and the web server. Data is one SQLite file. There is no build step, no
+**What runs.** One Python process, one asyncio loop: a scheduler, the fetch cycle, four background workers (AI
+descriptions, AI titles, Zytheq sending, company logos) and the web server. Data is one SQLite file. There is no build step, no
 Docker, no framework in the browser.
 
 **The four pages.** Feed (`/`), Job (`/job?id=`), Settings (`/settings`), Health (`/health`).
@@ -161,12 +324,12 @@ Docker, no framework in the browser.
 3,056 are switched off (no source found, or left out on purpose). Switched on by system: Ashby 1,744,
 Greenhouse 1,698, Lever 133, Workday 74, Phenom 55, Oracle 35, SuccessFactors 21, Eightfold 20, iCIMS 10,
 generic 6, SmartRecruiters 5, Taleo 4, Jobvite 1. Of the 3,806, 2,811 are known only from public directories of
-job boards (group `community`); the other 995 come from his own lists. About 16,000 lines of Python and 6,600
+job boards (group `community`); the other 995 come from his own lists. About 17,000 lines of Python and 7,500
 lines of JavaScript.
 
 **State.** It has been running on his PC since 2026-12-08. Nothing has ever been run anywhere else. The fixes
 made after his first day (commit `1b46da9`) were never confirmed by a second log. The Zytheq sending works; he
-said so on 2026-12-09.
+said so on 2026-12-09. The logos (2026-12-13) and the redesigned dashboard (merged 2026-12-14) have not been confirmed by him yet.
 
 ---
 
@@ -174,8 +337,9 @@ said so on 2026-12-09.
 
 ## 3.1 Where the code is
 
-GitHub repository `zythos-god-complex/jobportal`. It has **one branch**, `claude/happy-euler-isokb8`, which is
-also the repository's default branch. There has never been a pull request.
+GitHub repository `zythos-god-complex/jobportal`. The branch that counts is `claude/happy-euler-isokb8`,
+which is also the default branch. Sessions leave branches of their own (`claude/confident-lovelace-jnfu3v`); once merged they do not
+matter. There has been one pull request, number 1, the dashboard redesign, which he merged himself on 2026-12-14.
 
 **The repository is public.** Treat every commit as published: no key, no address with a key, no personal
 detail of his or of anyone else, in any file or commit message.
@@ -194,7 +358,11 @@ Two ways out. Tell him which one you are using:
 - Ask him once: "May I push straight to `claude/happy-euler-isokb8`? That is the branch your PC updates from."
   With his yes in that chat, push there.
 - Or push to the session's branch, open the pull request, and tell him to press **Merge** on GitHub before he
-  runs `update.bat`.
+  runs `update.bat`. This is what was done for pull request 1 and it worked (a draft needs **Ready for review** first).
+
+More than one chat may work on this repository. Before you start, `git fetch` the branch and look at its last commits; on 2026-12-13 one
+chat added the logos while another was rebuilding the dashboard, and the two had to be merged by hand. After a merge, start the next
+piece of work from the fresh `claude/happy-euler-isokb8`.
 
 Do not tell him to change the branch on his PC; that is harder for him than either of the above.
 
@@ -230,8 +398,8 @@ CLAUDE.md               read by Claude Code at the start of a session: his rules
 README.md               what the owner reads: install, start, settings, what each page means
 PLAN.md                 the original plan; section 0 is the real build status and the first-day findings
 docs/HANDOFF.md         this file
-docs/UI-UX-HANDOFF.md  the plan the dashboard's current design was built from (tokens, components, motion, every page)
-docs/UI_PLAN.md         the older plan (superseded by the one above)
+docs/UI-UX-HANDOFF.md   the plan the current dashboard was built from; superseded in places by his edits (Part 19 is what exists)
+docs/UI_PLAN.md         the older plan, superseded
 docs/ZYTHEQ-REPLY.md    the portal's side of the conversation with the chat that builds Zytheq
 docs/zytheq-ui/         a UI plan, stylesheet and reference screens made FOR Zytheq (not used by this app)
 config/app.yaml         port, cycle length, show_posted_since, first_look_days, AI title token cap
@@ -251,10 +419,11 @@ src/jobportal/
   registry/   loader.py (reads companies.csv) detect.py merge.py names.py evidence.py
   pipeline/   scheduler.py cycle.py company_check.py background.py decision.py titles.py locations.py
               locations_data.py grouping.py settings_model.py ai_worker.py title_worker.py reports.py zytheq.py
+              logos.py
   classify/   rules.py patterns.py facts.py excerpt.py ai.py ai_prompt.py ai_validate.py title_ai.py
   store/      db.py repo.py queries.py migrations/0001 ... 0005
   web/        app.py deps.py wiring.py schemas.py routes_feed.py routes_settings.py routes_health.py
-              routes_zytheq.py routes_pages.py static/
+              routes_zytheq.py routes_logos.py routes_pages.py static/
 tests/                  early unit tests for the fetcher, adapters and filters. Never run. Probably stale.
 data/  reports/         created at run time; ignored by git
 ```
@@ -290,8 +459,8 @@ Everything lives in **one asyncio event loop**:
 
 - the **scheduler** (`pipeline/scheduler.py`), which starts a fetch cycle every 15 minutes,
 - the **fetch cycle** itself (`pipeline/cycle.py`), one at a time, guarded by the module-level `_RUN_LOCK`,
-- three **workers**, each its own asyncio task: `AIWorker` (reads descriptions), `TitleWorker` (sorts titles),
-  `ZytheqWorker` (delivers the outbox),
+- four **workers**, each its own asyncio task: `AIWorker` (reads descriptions), `TitleWorker` (sorts titles),
+  `ZytheqWorker` (delivers the outbox), `LogoWorker` (fetches company logos, 18.8),
 - the **web server** (uvicorn serving a FastAPI app) on a socket that was bound before the loop started.
 
 Route handlers written as plain `def` run in the web framework's worker threads. Everything they touch is
@@ -309,7 +478,7 @@ one writer), and it means a long query briefly holds up the web server too.
    `data/logs/startup_error.log` and the process exits with code 2.
 2. `setup_logging`: one rotating file `data/logs/jobportal.log` (5 files of 5 MB) plus the console. Every
    record passes `RedactFilter`, which replaces the values of the key variables (the names listed as `key_env`
-   in `config/ai_chain.yaml`, plus `GROQ_API_KEY` and `ZYTHEQ_INBOX_URL`), the key inside the Zytheq address,
+   in `config/ai_chain.yaml`, plus `GROQ_API_KEY`, `ZYTHEQ_INBOX_URL` and `LOGO_DEV_KEY`), the key inside the Zytheq address,
    anything shaped like a Groq key (`gsk_...`) and bearer tokens with `[redacted]`.
 3. `bind_listener(host, port)` binds `127.0.0.1:8765`. **This is the single-instance guard.** On Windows the
    socket is opened with `SO_EXCLUSIVEADDRUSE` so a second process cannot share the port. If the bind fails:
@@ -322,7 +491,7 @@ one writer), and it means a long query briefly holds up the web server too.
    - A stale `data/stop.request` is removed and `data/jobportal.pid` is written.
    - `AppRuntime.create(cfg)` builds the long-lived objects: the `Repository` on `Database(cfg.db_path)` (this
      applies any migration not yet applied), the `PoliteFetcher`, the AI queue and worker (`build_ai`), the
-     title worker, and the Zytheq worker. It also copies three run-time values onto the repository object,
+     title worker, the Zytheq worker and the logo worker. It also copies three run-time values onto the repository object,
      where every part of the pipeline reads them: `repo.show_posted_since`, `repo.first_look_window` and
      `repo.title_ai` (true while an AI chain exists). Stored title verdicts are loaded into memory with
      `set_title_verdicts`, so they keep working even without an AI key.
@@ -333,7 +502,7 @@ one writer), and it means a long query briefly holds up the web server too.
      that installs no signal handlers of its own (it would otherwise cut the app's own clean-up short), with
      `lifespan="off"`, HTTP/1.1 through `h11`, no websockets, no access log.
    - Tasks are started in this order: the web server, a watcher that looks for `data/stop.request` once a
-     second, the three workers (`runtime.start_ai_worker()` starts all of them despite its name), the
+     second, the workers (`runtime.start_ai_worker()` starts all of them despite its name), the
      scheduler. Unless `--no-browser` was given, the dashboard is opened in the default browser once the
      server answers.
 5. The process then waits for the stop event.
@@ -360,7 +529,7 @@ one writer), and it means a long query briefly holds up the web server too.
 1. the web server stops taking requests (up to 25 seconds, `SHUTDOWN_GRACE_S`),
 2. the scheduler stops; a cycle in progress gets 20 seconds, then it is cancelled (the run row gets the note
    "cancelled"; companies not finished are simply checked again next time),
-3. `runtime.aclose()`: the Zytheq worker, the title worker, the AI worker, the HTTP client, the database,
+3. `runtime.aclose()`: the logo worker, the Zytheq worker, the title worker, the AI worker, the HTTP client, the database,
 4. the socket is closed and the pid file removed.
 
 If the process does not end within 30 seconds, `stop.bat` kills it. A killed process leaves a run row without
@@ -385,7 +554,7 @@ an end; the next start marks it interrupted.
 | `first_look_days` | 2 | a new company's postings from the last N days count as new (Part 7.5); 0 = off, at most 14 |
 | `title_ai_tokens_per_day` | 150000 | daily cap for AI title sorting; 0 = no cap |
 
-Accepted but not written in the file: `companies_csv`, `ai_chain`, `reports_dir`, `logs_dir`, `company_tasks`
+Accepted but not written in the file: `company_logos` (true or false, default true; Part 18.8), `companies_csv`, `ai_chain`, `reports_dir`, `logs_dir`, `company_tasks`
 (companies checked at the same time, default `max_concurrency * 4` = 64), `soft_deadline_s` (600),
 `hard_deadline_s` (780), `grace_s` (45). `load_config` insists on `0 < soft <= hard < cycle length`.
 
@@ -398,6 +567,7 @@ two days after its day, `SHOW_SINCE_GRACE_DAYS`), `DEFAULT_FIRST_LOOK_DAYS` and 
 | Variable | Meaning |
 |---|---|
 | `GROQ_API_KEY` | the free AI key. Without it there is no AI chain and no AI worker; rules only |
+| `LOGO_DEV_KEY` | optional: a Logo.dev **publishable** key (`pk_...`) for better company logos (Part 18.8) |
 | `ZYTHEQ_INBOX_URL` | the whole Zytheq inbox address, key included. Must be `https` and contain `?key=`; otherwise the feature is off and the send window says what is wrong |
 
 `load_env` reads `.env` and lets real environment variables win. The merged mapping lives in `AppConfig.env`,
@@ -437,6 +607,7 @@ Only `name` is required. Part 11 describes how it is read and how it was built.
 | `data/jobportal.db` (+ `-wal`, `-shm`) | the SQLite database |
 | `data/jobportal.pid` | process id, for `stop.bat` |
 | `data/stop.request` | written by `stop.bat` to ask for a clean stop |
+| `data/logos/<company id>.<ext>`, `.none`, `logodev.flag` | company logos; markers for companies without one (Part 18.8) |
 | `data/logs/jobportal.log` (+ `.1` to `.4`) | the log, 25 MB at most |
 | `data/logs/startup_error.log` | errors from before logging exists |
 | `reports/coverage.csv` | one line per company, rewritten at the end of every cycle (UTF-8 with BOM for Excel) |
@@ -936,7 +1107,7 @@ No paged adapter can resume: a first look or a sweep that does not finish starts
    `pipeline/cycle.SHARED_API_HOSTS`.
 5. Add rows to `config/companies.csv` with that `ats_type`.
 6. For registry detection, add a fingerprint to `registry/detect._FP` (Part 11).
-7. Add its display name to `ATS_NAMES` in `web/static/common.js` (the feed's "Source system" filter, the
+7. Add its display name to `ATS_NAMES` in `web/static/common.js` (the feed's "Applicant system" filter, the
    Health page and the Job page all read it from there).
 
 ---
@@ -1654,7 +1825,7 @@ allowed and is used.
 
 `deps.py` defines `Deps`: what the web layer gets from the rest of the app (`repo`, `config` paths,
 `scheduler_status`, `request_run_now`, `ai_chain_status`, `apply_settings_change`, `retest_ai_entry`,
-`zytheq_status`, `zytheq_candidates`, `zytheq_wake`). `wiring.py::build_deps` creates the real ones.
+`zytheq_status`, `zytheq_candidates`, `zytheq_wake`, `logos_dir`). `wiring.py::build_deps` creates the real ones.
 `call_maybe_async(fn, *args)` runs a plain function in a worker thread and awaits an async one.
 A dependency that is `None` means "that part does not exist" (for example `retest_ai_entry is None` = no AI
 chain, which the status reports as `ai_enabled: false`).
@@ -1806,13 +1977,31 @@ Typed bodies use pydantic models (`schemas.UiStateBody`, `schemas.DescriptionsBo
 (`{"detail": [{"msg": ...}]}`); routes that raise `HTTPException` answer `{"detail": "text"}`. The dashboard's
 `api()` helper turns both into a readable message.
 
+## 18.8 Company logos (`pipeline/logos.py`, `routes_logos.py`)
+
+For every switched-on company **with a `website`** in `companies.csv`, `LogoWorker` asks once for the logo of that website's domain and keeps
+the picture in `data/logos/<company id>.<ext>`. Order: Logo.dev (only with `LOGO_DEV_KEY`), Google's icon service, DuckDuckGo's; the next is asked
+only when the one before has nothing usable. They are told the domain, nothing else. One request a second (`GAP_S`), 100 companies a pass
+(`BATCH`), first pass 20 seconds after start, then an hour's rest when nothing is left (`IDLE_S`).
+
+- Refused: under 32 pixels wide, under 100 bytes, over 300,000 bytes. Then an empty marker `<id>.none` is written and the company is asked again after
+  30 days (`RETRY_DAYS`).
+- A service that cannot be reached stops the worker for 15 minutes (`DOWN_PAUSE_S`) and marks nothing.
+- The first time a Logo.dev key is present, all pictures are thrown away once and fetched again (`logodev.flag` remembers that). A refused key is
+  logged and ignored until the next start.
+- `GET /api/logos` gives `{"ids": [...]}` (listed at most once a minute); `GET /api/logo/{id}` gives the picture or 404. The browser never contacts an
+  outside site, so the Content-Security-Policy did not change.
+- In the browser: `JobsApp.logos.load()` once per page, then `JobsApp.monogram(name, {companyId})`. New pictures show after a reload.
+- Most directory companies (`community`) have no `website`, so they keep the letter tile. Logo.dev's free plan asks for a visible link to it; the
+  dashboard shows none.
+
 ---
 
 # Part 19. The dashboard: pages, scripts, styles (`src/jobportal/web/static/`)
 
-Plain HTML, CSS and JavaScript (ES2020). No framework, no bundler, no build step: a file saved is a file
-served. Each page is one HTML file that loads `theme.js` in the head, `style.css` plus one page stylesheet,
-then `common.js` and one page script.
+Rebuilt from scratch on 2026-12-13. Plain HTML, CSS and JavaScript (ES2020). No framework, no bundler, no build step: a file saved
+is a file served. Each page is one HTML file that loads `theme.js` in the head, `style.css` plus one page stylesheet, then
+`common.js` and one page script.
 
 | Page | HTML | Scripts after `common.js` | Stylesheet |
 |---|---|---|---|
@@ -1821,153 +2010,167 @@ then `common.js` and one page script.
 | Settings | `settings.html` | `settings.js` | `settings.css` |
 | Health | `health.html` | `health.js` | `health.css` |
 
-Other files: `icons.svg` (one sprite; icons are used as `<svg><use href="/static/icons.svg#i-name">`),
-`fonts/` (Geist, Geist Mono, Instrument Serif as woff2, with the licence file), `app.js` (an empty leftover:
-one comment line, loaded by nothing).
+Lines: `common.js` 1,464, `feed.js` 2,044, `settings.js` 1,106, `health.js` 852, `job.js` 770, `zytheq.js` 655, `export.js` 361, `places.js`
+193, `theme.js` 92; `style.css` 789, the four page stylesheets 115 to 325 each.
+
+Other files: `icons.svg` (one sprite, used as `<svg><use href="/static/icons.svg#i-name">`) and `fonts/` (Geist and Geist Mono are
+loaded; the Instrument Serif files are still there but nothing uses them).
+
+Icon names: `external chevron-right chevron-left chevron-down chevron-up search clock check check-circle x-circle alert block
+refresh sun moon monitor copy download filter close flag building pin sparkle arrow-left arrow-right arrow-up info lock plus minus
+undo user sliders send tick-box panel-left rows rows-dense inbox more x-small arrow-up-right hybrid id-card`.
 
 ## 19.1 Rules every script keeps
 
-1. **No HTML from data.** Every third-party string (titles, companies, locations, reasons, error texts,
-   people's names) goes in through `el()` / `textContent`. `innerHTML` is not used anywhere. `el()` ignores
-   `style`, `innerHTML` and `outerHTML` attributes on purpose.
-2. **Links** go through `safeUrl` (http and https only) or `extLink` (which adds `target="_blank"` and
-   `rel="noopener noreferrer"`).
-3. **No inline styles or scripts** (the CSP forbids them). Bar widths and similar are set with
-   `element.style.width = ...` from script.
-4. Each script is one immediately-invoked function. Scripts talk to each other only through a few globals:
-   `JobsApp` (and the older bare names `el, clear, safeUrl, extLink, api, pretty, ago, when, fmtDuration,
-   clock, highlightNav`), `JobsTheme`, `JobsPlaces`, `JobsExport`, `JobsZytheq`.
-5. The static files are served with `no-cache`, so after `update.bat` a normal reload shows the new version.
+1. **No HTML from data.** Every third-party string (titles, companies, locations, reasons, error texts, people's names) goes in through
+   `el()` / `textContent`. `innerHTML` is not used anywhere. `el()` ignores `style`, `innerHTML` and `outerHTML` on purpose.
+2. **Links** go through `safeUrl` (http and https only) or `extLink` (which adds `target="_blank"` and `rel="noopener noreferrer"`).
+3. **No inline styles or scripts** (the CSP forbids them). Widths and similar are set with `element.style.width = ...` from script.
+4. Each script is one immediately-invoked function. Scripts talk only through a few globals: `JobsApp` (and the bare names `el, clear,
+   safeUrl, extLink, api, pretty, ago, when, fmtDuration, clock, highlightNav`), `JobsTheme`, `JobsPlaces`, `JobsExport`, `JobsZytheq`.
+5. Static files are served with `no-cache`, so after `update.bat` a normal reload shows the new version.
+6. Script motion (`element.animate`, count-up) checks `JobsApp.reducedMotion()` first.
+
+`el(tag, attrs, ...children)`: `class` takes a string or an array (falsy entries dropped); `text`; `dataset: {...}`; `onclick: fn` and
+other `on...` functions; `true` gives an empty attribute; `false`, `null`, `undefined` are skipped, also as children.
 
 ## 19.2 `theme.js`
 
-Runs before first paint. `window.JobsTheme`: `getTheme / setTheme` (`dark` is the default, `light`,
-`system`), `resolvedTheme`, `getDensity / setDensity` (`comfortable`, `compact`), `onChange(cb)`.
-Stored in `localStorage` as `jobs.theme` and `jobs.density`; applied as `<html data-theme>` and
-`<html data-density="compact">`.
+Runs before first paint. `window.JobsTheme`: `getTheme / setTheme` (`system` is the default and follows Windows; `light`; `dark`),
+`resolvedTheme`, `getDensity / setDensity` (`comfortable`, `compact`), `onChange(cb)`. Stored in `localStorage` as `jobs.theme` (nothing
+stored = system) and `jobs.density`; applied as `<html data-theme>` and `<html data-density="compact">`. Changing the theme crossfades the
+page (`document.startViewTransition`, or the class `theme-switching` where that is missing).
 
 ## 19.3 `common.js`
 
-Three parts:
+- **DOM helpers** (globals): `el`, `clear(node)`, `safeUrl(u)`, `extLink(url, text, opts)`, and `api(path, opts)`. `api` sends an object body as
+  JSON, returns the parsed answer, returns `null` for 304, and throws `Error(message)` with `.status` for an HTTP error (the message is the
+  server's `detail`) or with `.network = true` when the app cannot be reached.
+- **`Fmt`**: every display name and format. Name tables: `ROLE_NAMES`, `GROUP_NAMES` (`community` is "Board directory"), `ATS_NAMES`,
+  `WORKPLACE_NAMES`, `EMPLOYMENT_NAMES`, `LOCATION_STATUS_NAMES`, `AI_STATE_NAMES`, `FACT_NAMES`, `SPONSORSHIP_NAMES`, `CLEARANCE_NAMES`,
+  `FACT_SOURCE_NAMES`, `COMPANY_STATUS_NAMES`, `CHAIN_STATE_NAMES`, `EXPERIENCE_MODE_NAMES`. **A new role, list, hiring system or status needs its
+  name here**, otherwise the raw key shows with its first letter raised. Time helpers: `when`, `whenLong`, `clock`, `ago`, `gutterTime`,
+  `dayHeading`, `dayKey`, `fmtPosted`, `untilText`, `lagText` ("seen 23 min later"), `fmtDuration`, `fmtNumber`, `plural`, `experienceText`.
+- **`JobsApp`** components: `icon` (scaled by `UI_SCALE`), `chip`, `chips.*`, `removableChip`, `monogram(name, {companyId})` (the logo, or a neutral
+  letter tile), `logos.load()` / `logos.has(id)`, `progress`, `splitBar`, `skeleton...`, `segmented`, `densitySwitch`, `tabList`, `popover`, `slide`,
+  `roll`, `toast`, `saveBar`, `warnOnLeave`, `copyText`, `debounce`, `debouncedSaver`; run helpers `runNotes`, `runTone`, `verdictInfo`; `ready(fn)`.
+  - `popover(anchor, build, {role: "menu" | "dialog", label, class, onClose})`: a small panel under a button. Esc, a click outside, a scroll
+    or a resize closes it; menus get arrow keys. Opening the same anchor again closes it.
+  - `slide(container)`: the thumb of a `.seg` or the underline of `.tabs`; it follows `aria-checked / selected / pressed` by itself.
+    `segmented` and `tabList` call it already.
+  - `roll(node, text)`: sets text; changed digits slide in.
+  - `toast(message, {kind: "good" | "problem", ms, action: {label, onClick}})`: bottom right, at most three; problems stay until closed.
 
-- **DOM helpers** (globals): `el(tag, attrs, ...children)`, `clear(node)`, `safeUrl(u)`,
-  `extLink(url, text, opts)`, and `api(path, opts)`. `api` sends an object body as JSON, returns the parsed
-  answer, returns `null` for 304, and throws `Error(message)` with `.status` for an HTTP error (the message is
-  the server's `detail`) or with `.network = true` when the app cannot be reached.
-- **`Fmt`**: every display name and format. The name tables are here: `ROLE_NAMES`, `GROUP_NAMES`
-  (`community` is "Board directory"), `ATS_NAMES`, `WORKPLACE_NAMES`, `EMPLOYMENT_NAMES`,
-  `LOCATION_STATUS_NAMES`, `AI_STATE_NAMES`, `FACT_NAMES`, `SPONSORSHIP_NAMES`, `CLEARANCE_NAMES`,
-  `FACT_SOURCE_NAMES`, `COMPANY_STATUS_NAMES`, `CHAIN_STATE_NAMES`, `EXPERIENCE_MODE_NAMES`. **A new role,
-  group, hiring system or status needs its name added here**, otherwise it is shown as the raw key with the
-  first letter raised. Time helpers: `when`, `whenLong`, `clock`, `ago`, `gutterTime`, `dayHeading`,
-  `fmtPosted`, `untilText`, `lagText`, `fmtDuration`, `fmtNumber`, `plural`, `experienceText`.
-- **`JobsApp`**: components (`icon`, `chip`, `chips.*`, `removableChip`, `monogram`, `progress`, `splitBar`,
-  `skeletonRows` and friends, `segmented`, `densitySwitch`, `tabList`, `toast`, `saveBar`, `warnOnLeave`,
-  `copyText`, `debounce`, `debouncedSaver`), run helpers (`runNotes`, `runTone`, `verdictInfo`), the status
-  poller, the visit tracker, and `ready(fn)`.
+**The app bar** is the same block in all four HTML files (change all four): brand, `nav-feed` with the NEW badge, `nav-settings`, `nav-health` with a
+dot (hidden when all is well), the status pill (`status-pill`, `status-text`, a ring counting down to the next check) and the theme button
+(`theme-btn`). `highlightNav` adds the underline to the current page. Clicking the pill opens a panel (`wireStatusPill`): next check, last check,
+first look, reasons, link to Health.
 
-**The status poller** asks `GET /api/status` every 20 seconds on every page and paints the header: the pill
-("Checked 4 min ago · next in 11 min", "Checking now", "First look: 3,100 of 3,806 companies", "Last check 40
-min ago" when nothing finished for 30 minutes, "Can't reach the app. Is it running? Use start.bat."), the NEW
-badge on "Feed", the dot on "Health", and the tab title. Pages subscribe with `onStatus(cb)` and `onMinute(cb)`; `getStatus()` returns the
-last snapshot; `setNewCount(n)` lets the feed override the badge with its own count.
+**The status poller** asks `GET /api/status` every 20 seconds on every page: the pill text ("Checked 4 min ago · next in 11 min", "Checking now",
+"First look: 3,100 of 3,806 companies", "Last check 40 min ago" when nothing finished for 30 minutes, "Can't reach the app. Is it running? Use
+start.bat."), the NEW badge, the Health dot, the tab title. Pages subscribe with `onStatus(cb)` and `onMinute(cb)`; `getStatus()` returns the last
+snapshot; `setNewCount(n)` lets the feed override the badge.
 
-**The visit tracker** (`JobsApp.visit`) defines NEW. The boundary `visitSince` is kept in `sessionStorage`
-(`visitSince`), so a reload in the same tab keeps the marks and a new tab starts from the stored last visit
-(`GET /api/ui-state`). A row is new when `first_seen_at > visitSince`. "Mark all seen" and closing the feed
-tab (`pagehide`) both store "now" as the last visit (`PUT /api/ui-state {mark_all_seen: true}`).
-`visit.queueFilters(filters)` saves the feed's filters, debounced 800 ms.
+**The visit tracker** (`JobsApp.visit`) defines NEW. The boundary `visitSince` is kept in `sessionStorage`, so a reload in the same tab keeps the
+marks and a new tab starts from the stored last visit (`GET /api/ui-state`). A row is new when `first_seen_at > visitSince`. "Mark all as seen"
+and leaving the feed page (`pagehide`) both store "now" (`PUT /api/ui-state {mark_all_seen: true}`). `visit.queueFilters(filters)` saves the
+feed's filters, debounced 800 ms.
 
-**`runTone(run)`** colours a check on the Health chart: `running`, `problem` (the cycle itself failed, or
-more than `max(5, 2% of companies checked)` failed), `caution` (hit the time limit), `good`.
-**`runNotes(run)`** turns the run's `notes` text into sentences by matching the exact note strings of
-`pipeline/cycle.py`. **If a note's wording changes in `cycle.py`, change the matching pattern here**, or the
-raw text is shown instead.
+**`runTone(run)`** colours a check on the Health chart: `running`, `problem` (the cycle itself failed, or more than `max(5, 2% of companies
+checked)` failed), `caution` (hit the time limit), `good`. **`runNotes(run)`** turns the run's `notes` into sentences by matching the exact strings of
+`pipeline/cycle.py`; change both together.
 
 ## 19.4 `feed.js`
 
-**Data flow.** `GET /api/feed` once, then `GET /api/changes` every 20 seconds (6 seconds after a failure),
-merged by `group_key`. **All filtering, counting and sorting happen in the browser.** Rows are drawn 200 at a
-time (`PAGE_SIZE`), more on scroll. A job that arrives while he has scrolled down is held back behind a
-floating "N new jobs" pill, so the list never moves under the cursor.
-
-**State objects.**
+**Data flow.** `GET /api/feed` once, then `GET /api/changes` every 20 seconds (6 after a failure), merged by `group_key`. **All filtering, counting and
+sorting happen in the browser.** Rows are drawn 200 at a time (`PAGE_SIZE`), more on scroll. A job that arrives while he has scrolled down is
+held behind a floating "N new jobs" pill, so the list never moves under the pointer.
 
 | Object | Holds |
 |---|---|
-| `feed` | `rows` (Map group_key -> row), `stamp`, `run`, `visitSince`, `shown`, `expanded`, `held`, `fresh`, `cursor`, `newOnly`, `picking`, and assorted render caches |
+| `feed` | `rows` (Map group_key -> row), `stamp`, `run`, `visitSince`, `shown`, `expanded`, `held`, `fresh`, `cursor`, `newOnly`, `railOpen` (drawer), `railCollapsed`, `entered`, and render caches (`...Sig`) |
 | `F` | the filters: `role` (Set), `group` (Set), `company`, `workplace`, `jobtype`, `expmin`, `expmax`, `expunstated`, `nosponsor`, `us`, `search`, `place` (Set of place keys), `posted` ("", "1", "3", "7"), `level` (Set), `ats` (Set), `zy` ("", "unsent", "sent", "not:<person id>") |
 | `sel` | Set of the ticked rows' `group_key`s; always a subset of what the filters show; not remembered |
-| `nodes` | Map from list item key to its element, for reconciling the list without redrawing it |
+| `nodes` | Map from list item key (`r:<group_key>`, `d:<day>`, `rule`) to its element |
+| `ui`, `rail` | element references |
 
-**Filtering.** `compile()` turns `F` into a compact form; `failBits(row, c)` returns a bit mask of the filters
-a row fails (0 = shown). Bits: `US 1, ROLE 2, GROUP 4, COMPANY 8, WORKPLACE 16, JOBTYPE 32, EXP 64, SPONSOR
-128, SEARCH 256, NEW 512, PLACE 1024, POSTED 2048, LEVEL 4096, ATS 8192, ZY 16384`. `analyze()` makes one
-pass over the rows and returns the matching list plus, for each facet in the rail, the count it would have
-with every **other** filter applied (that is why a facet's bit is masked out when counting it; counts do not
-jump when he ticks the facet itself).
+**One render** (`render`, through `scheduleRender`): `analyze` -> `pruneSelection` -> `updateRail` (which calls `updateActiveRow` and
+`paintFiltersBtn`) -> `updateBar` -> `renderList` (`buildItems`, `reconcile`) -> `updateDock` -> `updatePill` -> `paintHead`.
+`reconcile` keeps a row's element while its `sig` is unchanged. **If a row should redraw when something new changes, add it to the `sig` in
+`buildItems`.**
 
-**To add a filter:** a field in `F`; a bit in `B`; a line in `resetFilterState`, `readFilters`,
-`restoreFilters` and `compile`; the test in `failBits`; a section in `buildRail`; an entry in `activeFacets`
-(the count on the Filters button); and, if it has counts, a `counts.*` map in `analyze` and an `update...`
-function called from `updateRail`.
+**Filtering.** `compile()` turns `F` into a compact form; `failBits(row, c)` returns a bit mask of the filters a row fails (0 = shown). Bits: `US 1,
+ROLE 2, GROUP 4, COMPANY 8, WORKPLACE 16, JOBTYPE 32, EXP 64, SPONSOR 128, SEARCH 256, NEW 512, PLACE 1024, POSTED 2048, LEVEL 4096, ATS 8192, ZY
+16384`. `analyze()` makes one pass and returns the matching rows plus, per facet, the count with every **other** filter applied, so counts do not
+jump when he ticks the facet itself.
 
-**Derived values, computed in the browser and cached on the row:**
-- `levelOf(row)`: `intern`, `junior`, `mid` (no level word), `senior`, `staff`, `lead`, from the title's words.
-- `postedTime(row)`: the job's own date, else when the app first saw it; a day-only date counts as the end of
-  that day.
-- `JobsPlaces.placesOf(row)` (19.5).
+**To add a filter** (he has said he wants no more): a field in `F`; a bit in `B`; a line in `resetFilterState`, `readFilters`, `restoreFilters`,
+`compile`, `syncRailFromState`; the test in `failBits`; a `section(...)` in `buildRail` and its default in `RAIL_DEFAULT_OPEN`; `activeFacets`, `summaryOf`,
+`activeChips`, `openActiveSections`; and with counts, a map in `analyze` and an update in `updateRail`.
 
-**Sorting.** `sortedRows()` sorts by `first_seen_at`, newest first, then by id. (The server's special order
-for backfilled jobs is therefore not what the page shows.)
+**Derived values, cached on the row:** `levelOf` (`intern`, `junior`, `mid` = "Level not stated", `senior`, `staff`, `lead`, from the title's words);
+`postedTime` (the job's own date, else first seen; a day-only date counts as the end of that day); `JobsPlaces.placesOf`.
+
+**Sorting:** `first_seen_at`, newest first, then id. The server's special order for backfilled jobs is not what the page shows.
 
 **The page, top to bottom.**
-- **Page header**: "Feed" and one sentence (`paintHead`): "6 new since 3:45 am · 23 open matches". The countdown lives in the
-  app bar's status pill.
-- **Toolbar** (`buildBar`, sticky): the filter-panel toggle (`[`), search, All / New, Mark all as seen, the count,
-  **Export**, **Outbox** (once Zytheq is set up), density switch.
-- **Role row** (`buildRoleRow`) and **active-filter chips** (`buildActiveRow`, `activeChips`): what is on, one chip each, Clear all.
-- **Filter panel** (`buildRail`): four groups with collapsible sections (`section`, open state in `localStorage` `jobs.rail`):
-  Job (Location, Workplace, Job type, Level, Experience, Posted within), Eligibility, Company (Company, Company list,
-  Applicant system), Workflow (Sent status). Narrow windows show it as a drawer.
-- **List**: column heads with a select-all box (`buildHead`), day headings with counts, rows (`makeRow`), and a rule line
-  where the NEW rows end. A row: tick box, company logo (`JobsApp.monogram`), title (links to the Job page) with company and
-  place under it, then Type, Experience, Sent to, Seen. Workplace (monitor = remote, building = on-site, a hybrid mark) and Visa
-  (ID card: green sponsors, red does not, grey not stated; a small flag for US persons only or clearance) are icons under the
-  title, left of the place. The row is tinted by its role (`data-role`); NEW rows have a bar on the left edge.
-  Every row has a tick box; the bulk bar (`buildDock`) appears with the first tick. Columns drop by the width of the list card
-  (container queries in `feed.css`).
 
-**Keys** (`onKeydown`; ignored while a `<dialog>` is open or while typing): `/` search, `n` new only,
-`j` / `k` or arrows move the highlight, `Enter` opens the posting, `d` opens the Job page, `x` ticks the
-highlighted row, `Esc` clears search / closes the rail / ends selecting.
+- **Page header** (`paintHead`): "Feed" and one sentence, "6 new since 3:45 am · 23 open matches".
+- **Toolbar** (`buildBar`, sticky): panel toggle, search, All / New, Mark all as seen, count, **Export**, **Outbox** (once Zytheq is set up or was
+  used; badge red for failed, neutral for waiting), density switch.
+- **Role row** (`buildRoleRow`): five toggle chips; none on means all. **Active chips** (`updateActiveRow`): one removable chip per other filter
+  that is on, and Clear all.
+- **Filter panel** (`buildRail`): Job (Location, Workplace, Job type, Level, Experience, Posted within); Eligibility (two ticks, always open);
+  Company (Company, Company list, Applicant system); Workflow (Sent status, only with Zytheq). Sections fold and show their value when closed.
+  `[` hides the panel on wide windows; at 1231 px and narrower it is a drawer (`narrowQuery` in the script, `@media` in `feed.css`).
+- **List card**: heads with a select-all box (`buildHead`), day headings with counts, rows, and a line "9 new above · since ..." where the new
+  rows end.
+- **Bulk bar** (`buildDock`): appears with the first tick: count, Select all N, Clear, Export, Send to Zytheq.
+- **Under the card**: the key list.
 
-**Selecting.** `onPickClick` (Shift+click takes the range), `togglePick`, `selectAllShown`
-(every row the filters show, not only the drawn ones), `pruneSelection` (a row the filters hide loses its
-tick), `selectedRows`, `postingFor(row)` (when the Location filter is on and the row stands for several
-postings, the posting in a filtered place is the one sent), `sendSelected`, `exportSelected`, `clearSelection`.
+**A row** (`makeRow`; the skeleton `feedSkeleton` and `buildHead` must keep the same columns):
 
-**Session storage** (this tab only): `jobs.feedOrder` (the ids of the filtered list, at most 2,000, for the
-Job page's Previous / Next), `jobs.feedView` (`{scrollY, shown, cursor, newOnly}`, written when the feed is
-left), `jobs.feedRestore` (set by the Job page before it goes back, so the feed restores that view).
+```
+| tick | logo  Title of the job  (spinner while the AI reads)  (? role unsure) | Type | Experience | Sent to | Seen | open |
+|      |       Company · [workplace icon][visa icon][flag] Place +2            |
+```
+
+- The whole row is tinted by role: `data-role` on the row gives `--role-tint` and `--role-tint-hover`. There is no role column.
+- NEW = one ember bar on the left edge (`.is-new`). No outline, no orange dots, no orange times.
+- Workplace icon: `monitor` remote, `building` on-site, `hybrid` hybrid; none when unknown. Visa icon `id-card`: green sponsors, red does not,
+  grey not stated. A `flag` in amber: US persons only, or clearance preferred. All three have tooltips.
+- Company-list names (Fortune 500 and so on) are **not** shown in rows; he asked for them to go.
+- The title and a click on the row open the Job page. The arrow at the end, or Enter, opens the company's posting.
+- Columns drop by the card's own width (container queries): Sent to under 1232 px (a dot after the title replaces it), Type under 1008 px, card
+  layout under 806 px. Compact density puts company beside the title and hides the place.
+
+**States** (`describeState`, `buildPanel`): first look in progress (with a bar), no matching jobs yet, nothing new, no jobs match; ten skeleton rows
+while loading; an error panel with Try again; a banner and a faded list while the app cannot be reached.
+
+**Keys** (`onKeydown`; ignored while a `<dialog>` is open or while typing): `/` search, `n` new only, `[` filter panel, `j` / `k` or arrows move, `Enter`
+opens the posting, `d` opens the Job page, `x` ticks, `Esc` clears search / closes the drawer / clears the ticks.
+
+**Selecting.** `onPickClick` (Shift+click takes the range), `togglePick`, `selectAllShown` (every row the filters show, not only the drawn ones),
+`pruneSelection` (a row the filters hide loses its tick), `selectedRows`, `postingFor(row)` (with the Location filter on and several postings
+behind the row, the one in a filtered place is sent), `sendSelected`, `exportSelected`, `clearSelection`.
+
+**Coming back from the Job page.** `jobs.feedOrder` (ids of the filtered list, at most 2,000, for Previous / Next) and `jobs.feedView` (`{scrollY,
+shown, cursor, newOnly}`) are written to `sessionStorage` when the feed is left. The view is restored on a back navigation. (`jobs.feedRestore` is
+also read, but nothing sets it.)
 
 ## 19.5 `places.js`
 
-`window.JobsPlaces = { NONE, placesOf, keysOfLocation, isState, stateCode, label }`. It reads US states and
-cities out of free location text for the Location filter. Keys: `s:CA` for a state, `c:CA:san francisco` for
-a city, `s:--` (`NONE`) for a US location that names no state. It has its own tables (states, well-known
-cities that are often written without their state, short forms, foreign names to skip). It is best effort: what it cannot place goes into
-"US, state not given" rather than being dropped. It decides nothing about whether a job is shown.
+`window.JobsPlaces = { NONE, placesOf, keysOfLocation, isState, stateCode, label }`. It reads US states and cities out of free location text for the
+Location filter. Keys: `s:CA` for a state, `c:CA:san francisco` for a city, `s:--` (`NONE`) for a US location that names no state. It has its own
+tables. It is best effort: what it cannot place goes into "US, state not given". It decides nothing about whether a job is shown.
 
 ## 19.6 `export.js`
 
-`window.JobsExport = { open(rows, ctx) }`. A `<dialog>` where he ticks fields (title, company, location,
-link, role, level, arrangement, job type, experience, visa, posted, first seen, company lists, notes, job
-description) and a format (CSV for Excel with a byte-order mark, text, JSON), then Download or Copy. Two quick
-picks: "Links only" and "Everything, for Excel". Everything is built in the browser from the rows the feed
-holds; only descriptions are fetched (`POST /api/descriptions`, 200 ids a request). A CSV cell is cut at
-32,000 characters. The last choice is kept in `localStorage` (`jobs.export`). `ctx` carries the derived
-values (`levelOf`, the place of each row) and `ctx.what`, the words used in the window ("the 37 ticked jobs").
+`window.JobsExport = { open(rows, ctx) }`. A `<dialog>` with field tiles (title, company, location, link, role, level, workplace (key `arrangement`),
+job type, experience, visa, posted, first seen, company lists, notes, job description) and a format (CSV for Excel with a byte-order mark, text,
+JSON), then Download or Copy. Quick picks: "Links only" and "Everything, for Excel". Everything is built in the browser from the rows the feed
+holds; only descriptions are fetched (`POST /api/descriptions`, 200 ids a request, with a progress line). A CSV cell is cut at 32,000 characters. The last
+choice is kept in `localStorage` (`jobs.export`). `ctx` carries `level(row)` and `what`, the words for the rows ("the jobs you ticked").
 
 ## 19.7 `zytheq.js`
 
@@ -1975,79 +2178,80 @@ Part 20.4.
 
 ## 19.8 `job.js`
 
-`GET /api/job/<id>` and, best effort, `GET /api/settings` (to word the reasons). Sections, in order:
-navigation bar (Back to feed, Previous, Next), head block (title, company, role, the "Open posting" and "Send
-to Zytheq" buttons, who it was sent for), banners (the posting has closed; flagged "US persons only"; the
-full posting has not been read yet), fact cards,
-**"Why you are seeing this"** (one line per check: passed, note, failed, waiting), **"What the posting
-says"** (each fact with the sentence it was read from and whether rules, the job board or the AI read it),
-locations (all postings of the group with their links), a record section (first seen, posted, source system,
-ids), and a key hint.
+`GET /api/job/<id>`; best effort `GET /api/settings` (to word the reasons), Zytheq marks, the logo list. `render` draws, in order:
 
-The page does **not** show the full description; it links to the posting.
+- `topRow`: "Feed" back button; Previous / Next with "4 of 23".
+- `headBlock`: a card with logo, company, its lists, "New"; the title; a line with role, place, posted, "seen ... later"; on the right the actions
+  (`actionNodes`): **Open posting**, **Send to Zytheq** ("Send again" once sent), Copy link. `compactBar` is a slim copy that appears when the card has
+  scrolled away.
+- `banners`: closed; flagged US persons only; not read yet.
+- Left column: `summaryStrip` (Workplace, Job type, Experience, Visa, each with its source), then side by side `screeningSection` (what failed or needs
+  a look first; the passed checks fold into "7 checks passed") and `evidenceSection` (each fact with the sentence it was read from).
+- Right column, sticky: Sent to (`paintZy`), `locationsCard`, `recordCard` (dates, applicant system, ids that copy on click).
 
-Keys: `Esc` or `Backspace` back, left / right arrows previous / next, `Enter` opens the posting.
-"Back to feed" uses `history.back()` when the tab came from the feed (`sessionStorage` `jobsBackToFeed`), so
-the feed returns with the same filters and scroll position.
+Screening and Evidence stand under each other at 1567 px and narrower; the right column moves below at 1231 px and narrower. The page does **not** show
+the full description; it links to the posting. Keys: `Esc` or `Backspace` back, left / right arrows previous / next, `Enter` opens the posting. Back
+uses `history.back()` when the tab came from the feed (`sessionStorage` `jobsBackToFeed`), so filters and scroll position return.
 
 ## 19.9 `settings.js`
 
-Sections: **Roles** (per role, include and exclude phrases as removable chips with an input that accepts
-pasted lists; a note shows conditions that are not editable here), **AI titles** (the stored verdicts with
-search, a role filter, 50 a page, and a control to overrule each one), **Experience** (range, the three
-modes with live examples of what would show), **Job types**, **Visibility** (the two switches), **Files**
-(where `companies.csv`, `ai_chain.yaml` and `app.yaml` are, and how the last load of the company file went).
+A section list on the left (`setupScrollSpy`), sections on the right, in two columns on windows wider than 1455 px:
 
-Changes are collected and saved together with the **save bar** at the bottom (`PUT /api/settings`); leaving
-with unsaved changes asks first. `include_requires` and `exclude_unless` cannot be edited on the page; they
-are sent back exactly as the server last returned them. Server validation messages are shown next to the
-field they belong to where the text allows.
+- **Roles** (`buildRoleTabs`, `buildRole`, `buildGroup`): one tab per role; include and exclude phrases side by side as chips in a box. Enter or comma adds,
+  pasted lines add several, Backspace twice removes the last, a duplicate flashes. Unsaved chips have an ember edge; removed phrases are listed with
+  Undo. Conditions that cannot be edited here are shown as a note.
+- **AI titles** (`buildTitles`, `titleRow`): a table of the stored verdicts, search, role filter, 50 a page. Changing a role saves at once.
+- **Experience** (`buildExperience`, `paintExperience`): the range, three modes, one preview row of examples. `minimumShown` and `rangeShown` repeat the rule
+  of `pipeline/decision.py`; keep them the same.
+- **Job types** (tiles), **Visibility** (two switches), **Files** (paths with copy, how the last load of the company file went).
+
+`draft` is what the page shows, `saved` what the server has; `dirtyParts` drives the dots, `countChanges` the save bar. Everything except AI titles is saved
+together (`doSave`, `PUT /api/settings`); leaving with unsaved changes asks first. `collect()` builds the exact body; `include_requires` and
+`exclude_unless` go back exactly as the server sent them. A 422 message is put next to its field (`applyServerError`).
 
 ## 19.10 `health.js`
 
-One loader fetches `GET /api/health` for the selected tab, search text and sort; it runs at start, every 30
-seconds, when the tab returns to the front, and when the header poller sees a new run state. Each part of
-the page is drawn by one function that is skipped when its input did not change, so a refresh never resets
-the tab, the search text, the scroll position or the focus.
+One loader fetches `GET /api/health` for the selected tab, search text and sort; at start, every 30 seconds, when the tab returns to the front, and when the
+poller sees a new run state. Each part is drawn by one function through `paint(name, key, fn)`, which skips it when its input did not change, so a refresh
+never resets the tab, search, scroll or focus, and never replays the entrance motion (`S.entered`).
 
-Parts: the **verdict** card with its reasons and a "Check now" button (`POST /api/run-now`), **tiles**
-(Companies with a bar split by status, First look, Last check with the time used against the 13-minute limit,
-In your feed, AI reading), **Checks** (a strip
-chart of the last 24 hours coloured by `runTone`, and a table of recent runs with their notes), **Sources**
-(bars per hiring system), **AI** (one line per model: state, reason, today's calls and tokens, a Re-test
-button), and **Companies** (tabs Problems / Working / Not set up / All, search, sortable columns, 100 rows at
-a time).
+Parts: `renderVerdict` (status row with reasons), the button **Run check now** (`POST /api/run-now`), `renderTiles` (one strip: Companies, First look, Last check
+against the 13-minute limit, In your feed, AI reading), `renderChecks` (`strip` chart of 24 hours coloured by `runTone`, `runsTable`), `renderSources`
+beside `renderAI` (model, state, calls, tokens, Retest), `renderCompanies` (tabs Problems / Working / Not set up / All, search, sortable, 100 rows at a time).
 
 ## 19.11 Styles: the design system (`style.css`)
 
-Built from `docs/UI-UX-HANDOFF.md`. The earlier "night desk" look (glow, dot grid, glass panels, gradients, serif italics)
-was removed on purpose: the product is meant to be shown to buyers and has to read as a calm, dense work surface.
+A calm, dense work surface. It replaced the "night desk" look (glow, glass, gradients, serif) because the product should also look right to companies
+that apply on behalf of candidates. `docs/UI-UX-HANDOFF.md` is the plan it was built from; **this part is what is actually there**, including his later edits,
+so the plan does not need to be read.
 
-- **Surfaces**: flat. `--bg`, `--surface`, `--surface-2`, `--surface-3`, hairline `--border` / `--border-strong`, one shadow
-  scale (`--e1` to `--e3`). No gradients, no `backdrop-filter`.
-- **Ink is the primary colour.** Primary buttons, checked boxes, the active tab and the bulk bar are `--text` on `--on-ink`.
-- **Ember (`--accent`) means new or live and nothing else**: the NEW dot and row edge, the new count, a check that is
-  running, a seen-time under an hour, the focus ring. Green, amber and red only mean good, caution and problem. Violet marks AI.
-  Role colours are a 6 px dot only.
-- **Type**: Geist for the interface, Geist Mono for timestamps and ids. Sentence case; no uppercase except the four filter
-  group names. The serif files stay in `static/fonts/` but are not loaded.
-- **Shape and space**: radii 4 / 6 / 8 / 10 / 12; a 4 px spacing scale; `--appbar-h` 52, `--toolbar-h` 48, `--rail-w` 264.
-- **Themes**: the default follows Windows (`data-theme="system"`); `light` and `dark` are complete token sets.
-  `<html data-density="compact">` tightens rows. Changing the theme crossfades the page.
-- **Motion tokens** (`--dur-1..5`, `--ease-out/in/in-out/pop`) and the reduced-motion block are in `style.css`. Only
-  `transform`, `opacity` and `grid-template-rows` animate. Cross-document view transitions (`@view-transition`) make the page
-  change a crossfade and slide the nav underline; the job title glides from the feed row to the Job page header.
-- **Components** in `style.css`: `.btn` (`--primary`, `--quiet`, `--danger`, `--sm`, `--icon`), inputs, checkbox / radio /
-  switch, `.seg` (sliding thumb, made by `JobsApp.slide`), `.tabs` (sliding underline), `.chip`, `.status` (dot and word),
-  `.badge`, `.pop` / `.menu` (`JobsApp.popover`), `[data-tip]` tooltips, `.table`, `.card`, `.sec-head`, `.banner`, `.empty`,
-  `.progress`, `.skeleton`, `.toast`, `.savebar` (also the feed's bulk bar `.dock`), `<dialog class="dlg">`.
-- **Scale**: every px size in the style sheets is 1.12 times the value in `docs/UI-UX-HANDOFF.md` (done once, 2026-12-13; marked at the top
-  of `style.css`; do not scale again). Icons made by `JobsApp.icon` and the icons in the HTML files are scaled by `UI_SCALE` in `common.js`.
-- **Width**: pages use the whole window (`--page-max` and `--content-max` are `none`). Job, Settings and Health arrange their parts in
-  columns on wide windows.
-- **Row colour**: a feed row is tinted by its role with solid colours per theme (`--tint-<role>`, `--tint-<role>-h` in `style.css`),
-  not by blending, so light and dark both read true. New jobs have a bar on the left edge.
-- Page stylesheets hold only layout that belongs to one page.
+- **Colours, with their values** (dark / light): `--bg` #0C0C0E / #F7F7F8, `--surface` #131316 / #FFFFFF, `--surface-2`, `--surface-3` (hover, chips), `--border`,
+  `--border-strong`, `--text` #EDEDF0 / #16161A, `--text-2`, `--text-3` (labels), `--text-4` (decorative), `--on-ink` (text on a `--text` fill).
+  Shadows `--e1` to `--e3`. No gradients, no blur.
+- **Ink is the primary colour**: primary buttons, ticked boxes, the active tab, the bulk bar and toasts are `--text` with `--on-ink`.
+- **Ember** `--accent` #FF8F45 / #C2410C means **new or live** and nothing else: the left bar of new rows, new counts, a running check, unsaved marks, the focus
+  ring. `--good`, `--caution`, `--problem` mean only that. `--ai` (violet) marks AI. Each has a `-soft` fill.
+- **Roles** (`[data-role]` sets `--role-color`, `--role-tint`, `--role-tint-hover`): product purple, analyst teal, AI pink, software blue, security lime. The tints are
+  **solid colours chosen per theme**, not a blend; he found blending looked wrong in one theme or the other. Values, normal / hover:
+
+| Role | Dark | Light |
+|---|---|---|
+| `product_manager` | #2a2147 / #342a5a | #E8E0FC / #DACEF9 |
+| `business_analyst` | #123a36 / #17493f | #D6F3EE / #C3EBE4 |
+| `ai_engineer` | #40213a / #512947 | #FADCEC / #F6C9E1 |
+| `software_engineer` | #172e4a / #1d3a5d | #D9E9FD / #C5DDFB |
+| `cybersecurity` | #313a15 / #3d481b | #E4F0C4 / #D6E7A8 |
+
+- **Every theme colour is defined three times**: the dark base, `[data-theme="light"]`, and the `prefers-color-scheme: light` copy for `system`. Change light in
+  both light blocks.
+- **Scale**: every px size, breakpoints included, was multiplied by 1.12 once. Body text is 15.5 px, `--appbar-h` 58, `--toolbar-h` 54, `--ctl-h` 36, `--rail-w` 296.
+- **Width**: pages use the whole window (`--page-max` and `--content-max` are `none`). He does not want empty margins.
+- **Type**: Geist; Geist Mono for ids and times. Sentence case, no uppercase except the filter group names.
+- **Motion**: `--dur-1` to `--dur-5` (90 to 480 ms), `--ease-out / in / in-out / pop`. Page changes crossfade and the nav underline and job title glide
+  (`@view-transition`). The reduced-motion block is at the end of the file.
+- **Components**: `.btn` (`--primary --quiet --danger --sm --icon`), inputs, checkbox, radio, `.switch`, `.seg`, `.tabs`, `.chip`, `.status` (dot and word), `.badge`, `.pop`,
+  `.menu`, `[data-tip]` (tooltip; `data-tip-pos="up"` or `"left"`), `.table`, `.card`, `.sec-head`, `.banner`, `.empty`, `.progress`, `.skeleton`, `.spinner`, `.toast`, `.savebar`,
+  `<dialog class="dlg">`. Page stylesheets hold only what belongs to one page.
 
 ---
 
@@ -2171,7 +2375,7 @@ and keeps the list for 5 minutes.
 
 ## 20.4 The browser side (`zytheq.js`, used by the feed and the Job page)
 
-`window.JobsZytheq = { init, refresh, onChange, state, visible, entriesFor, sig, describe, chip, people,
+`window.JobsZytheq = { init, refresh, onChange, state, visible, entriesFor, sig, describe, chip, status, people,
 openSend, openOutbox }`.
 
 - `init({job})` loads `/state` and `/sent` and never rejects; without set-up the feed simply has no marks and
@@ -2179,15 +2383,15 @@ openSend, openOutbox }`.
 - Marks are polled: every 3 seconds for two minutes after a send, every 10 seconds while something waits,
   otherwise every 30 seconds.
 - `entriesFor(row)` returns the outbox entries of a feed row (by `jobs.id` and by `group_key`, so the same
-  job in another place carries the mark). `chip(entries)` draws the row chip: grey while waiting, green when
-  sent, red when failed, with the person's name.
+  job in another place carries the mark). `status(entries)` draws the "Sent to" cell: "Waiting", "Sent" or "Failed" with the
+  person's name, or the number of people when there are several. (`chip` is the older form; nothing uses it now.)
 - **Send window** (`openSend(jobs, opts)`): the people list (from `/candidates`, kept in `localStorage`
   `jobs.zytheq.people`; the last ticked people in `jobs.zytheq.chosen`), how many of the chosen jobs each
   person already has, a "Send again the ones already sent" tick (`force`), and Send. Jobs go in requests of
-  500. Above `confirm_above` it asks a second time; above `maxJobs` it refuses.
+  500. Above `confirm_above` (200) the button turns red and asks for a second press within 5 seconds; above `maxJobs` it refuses.
 - **Outbox window** (`openOutbox`): failed (with the reason), waiting, and the latest sent; "Try again".
-- In the feed: the Zytheq filter (`F.zy`), the Zytheq button with a badge for failures, the chips on rows.
-  On the Job page: the "Send to Zytheq" button and who the job was already sent for.
+- In the feed: the Sent status filter (`F.zy`), the **Outbox** button with a badge, the "Sent to" column, Send in the bulk bar.
+  On the Job page: "Send to Zytheq" / "Send again" and the "Sent to" card.
 
 ## 20.5 Traps
 
@@ -2224,7 +2428,7 @@ Also from that document:
 - **Which systems work there.** Start with Greenhouse, Ashby and Lever (one page, no account; about 94% of
   what the portal sends). Workday: expect stops (an account per tenant). Oracle, SuccessFactors, iCIMS, Taleo,
   SmartRecruiters, Workable, Jobvite: unknown. Eightfold and Phenom: expect failures. This is why the feed has
-  the "Source system" filter.
+  the "Applicant system" filter.
 - One job per feed row is what that side wants.
 
 ## 20.7 `docs/zytheq-ui/`
@@ -2289,6 +2493,7 @@ Lines worth knowing:
 | `jobportal.pipeline.ai_worker` | `AI chain disabled: no API key set ...` | no Groq key in `.env` |
 | `jobportal.classify.ai` | `<entry>: cooling until ... (rate limited (429))`, `<entry>: unhealthy: ...`, `<entry>: answer rejected: ...` | the model chain |
 | `jobportal.pipeline.title_worker` | `titles: N sorted by <model> (K are one of your roles, J jobs to screen again), W still waiting` | AI title sorting |
+| `jobportal.pipeline.logos` | `logos: N of M companies got a picture, K still to ask`, `logos: the logo service is not answering ...`, `logos: Logo.dev refused the key ...` | company logos |
 | `jobportal.pipeline.zytheq` | `zytheq: N sent, N to try again, N failed; N still waiting`, `zytheq: Zytheq refused the key ...`, `zytheq: working again` | the outbox |
 
 A traceback in the log is always worth reading in full: with nothing ever run before release, real bugs show
@@ -2330,14 +2535,16 @@ That is him running something on his PC, which is his side of the arrangement. K
 
 | He says | Likely causes, in order |
 |---|---|
-| "Nothing shows" | The first look is still running (Health, tile "First look"; by design nothing old is shown). Filters in the rail (the empty state says how many jobs they hide). The feed's New switch is on |
+| "Nothing shows" | The first look is still running (Health, tile "First look"; by design nothing old is shown). Filters that are on (the chips above the list show them; the empty state says how many jobs they hide). The feed's New switch is on |
 | "Company X shows nothing" | Its row in `coverage.csv`: switched off; `blocked`; `needs_review`; `baselining`; or it simply has no new matching posting. A directory company may wait an hour or more for its turn (Part 6.3) |
 | "This job on their site is not in my feed" | It was already there at the first look and is older than `first_look_days`. Its title matches no role (Settings, AI titles shows what the AI decided). All its locations are outside the US. A rule hid it (experience range, clearance, citizenship, job type). For a paged source it may be found at the next check or sweep |
 | "A job in my feed is gone on their site" | Whole-list sources close a job after two complete lists without it (two checks of that company). Paged sources re-check shown jobs every 6 hours |
 | "Checks take forever / Health says they run out of time" | Cycle lines with about 825 s; the notes of the runs on Health ("carried over", "background work cut off"). Look for one host that is slow or a board that is read in full every time |
 | "Lots of blocked companies" | `status_reason` in `coverage.csv`. By his rule a blocked site is left alone; it gets one retry a day. Workday answering "too many requests" was the first-day case (Part 22) |
 | "AI is not doing anything" | The Health page's AI section; `AI chain disabled` in the log (no key); a model `unhealthy` (401 = wrong key, 404 = model gone); the daily token limits |
-| "Zytheq did not get my jobs" | The Zytheq button in the feed opens the outbox with the reason for each failure; `.env` (Part 20.5) |
+| "I see no logos" | The company has no `website` in `companies.csv`; the worker is still going (one a second); the page needs a reload; `logos:` lines in the log |
+| "Nothing changed after the update" | The work was never merged into his branch (3.2); he looks at an old demo or a cached page (Ctrl+F5) |
+| "Zytheq did not get my jobs" | The Outbox button in the feed shows the reason for each failure; `.env` (Part 20.5) |
 | "The app does not start" | `data\logs\startup_error.log`, then the end of `jobportal.log`. Port in use. A failed migration |
 | "update.bat says the update failed" | He edited a tracked file that the new commits also change (Part 3.3) |
 | "My company file is ignored" | Health shows the load error; usually the file is still open in Excel, or the header row lost the `name` column |
@@ -2361,7 +2568,12 @@ That is him running something on his PC, which is his side of the arrangement. K
 | 2026-12-08 | `first_look_days`; the Location, Posted within and Level filters; Export | `e30ebaa`, `1fe0f3d`, `e1d28e2` |
 | 2026-12-08 late | Fixes for what his first day's log and coverage file showed (22.2) | `1b46da9` |
 | 2026-12-09 | The first `docs/HANDOFF.md`; sending to Zytheq; the Zytheq UI plan | `6838b42`, `c78c57b`, `013743c` |
-| 2026-12-12 | This file | |
+| 2026-12-12 | The second, complete version of this file; `CLAUDE.md` | `66d4883` |
+| 2026-12-13 | Company logos, by another chat | `1be0f5a`, `288fd94` |
+| 2026-12-13 | The dashboard redesign, page by page, from a written plan he brought (`docs/UI-UX-HANDOFF.md`) | `b6b564b` ... `8473096` |
+| 2026-12-13 | Screenshots, then a demo with invented data; two rounds of his edits (22.5) | `bcd3393`, `dd817d2` |
+| 2026-12-14 | He merged pull request 1 | `3564108` |
+| 2026-12-28 | This version of the file | |
 
 ## 22.2 What the first real day showed (fixed in `1b46da9`, never confirmed by a second log)
 
@@ -2408,6 +2620,23 @@ no readable description.
   the feed after each check); he dropped it.
 - **Connecting his PC's folder to the session** so the chat could run the first checks there (in the original
   plan). It never happened; he tests himself.
+- **A second Groq key as an "AI brain"** (reading pay, one-line summaries, best-first order, skills tags). He asked what it could do and
+  decided against it: "i dont think its worth it as we just do mass applying". Only faster AI reading would interest him, and that is
+  another provider in `ai_chain.yaml`, not another key of the same account.
+
+## 22.5 What he decided about the look (2026-12-13)
+
+In his own order, each one built:
+
+1. First the plan: calm, dense, professional; ink buttons; ember only for new and live; filters in groups; rows that open the Job page.
+2. After the first demo: too much empty space, let the listings go wide; no Role column, **tint the whole posting by role** instead; logo at the
+   left; title, and under it company and place; **no Fortune 500 or other list names in rows**; workplace and visa as icons, visa as an ID card
+   in green, red or grey; one outline around all new jobs.
+3. After the second demo: role colours **stronger** and **not a transparency blend**, so they are right in dark and light; the outline replaced by **one
+   bar at the very left**; the two icons **beside the place, under the title**, not in columns of their own; no empty margins on **any** page, with the
+   parts rearranged to use the room; **everything a bit bigger** (1.12 was chosen; he was told he can name another number).
+
+Taken from this: he likes density without clutter, colour that carries meaning, icons over repeated words, and full use of the window.
 
 ---
 
@@ -2422,6 +2651,8 @@ no readable description.
   for descriptions and the pause on a refused key have not been seen working.
 - The adapters for Workable (never seen live), Jobvite (one company), Taleo (four), SmartRecruiters (five) and
   the generic one (six) have had very little real traffic.
+- **The dashboard redesign and the logos.** The pages were opened once in a browser with invented data on 2026-12-13, before his edits, with no
+  script errors. The versions after his edits were only syntax-checked. He merged them and has not reported back.
 - `tests/` holds early unit tests for the fetcher, adapters and filters. They were never run and the code
   has changed since; treat them as stale.
 
@@ -2456,9 +2687,17 @@ no readable description.
 17. A possible decompression problem: during detection one Taleo host failed with a zlib "incorrect header
     check". Never investigated.
 18. Two slow sites (120 seconds and more) time out in detection and stay without a source.
-19. `web/static/app.js` is an empty leftover. `tools/__init__.py` exists only so the tools can be run as
+19. `tools/__init__.py` exists only so the tools can be run as
     modules.
 20. Workday's limit of 2,000 results per query (`RESULT_CAP`) is "reported, unverified" in the code.
+21. **Logo.dev's free plan asks for a visible "Logos provided by Logo.dev" link.** The dashboard shows none. It matters only if he uses that
+    key and shows the product to others.
+22. **Motion in the plan that was not built**: the staggered fade at "Mark all as seen", the slide direction of Previous / Next, new rows expanding into
+    place, chips animating in Settings, windows animating when they close. Also not built: the optional "peek" panel (a job shown beside the
+    feed). He has not asked for any of it.
+23. **Leftovers that do nothing**: in `feed.js` `eligibilityItems`, `ROLE_SHORT`, the reading of `jobs.feedRestore`; in `common.js` `chips.visa`, `chips.flags`,
+    `chips.newMark` and `chips.aiChecking`; in
+    `zytheq.js` `chip`; a copy of nine icons inside the comment at the top of `icons.svg`; the Instrument Serif files.
 
 ## 23.3 Ideas he has seen and not asked for
 
@@ -2512,8 +2751,9 @@ flows through `feed_row_json` by itself. (He has said he wants no more filters.)
 keeps what he saved.
 
 **A new role.** `ROLE_ORDER` and `default_roles` in `settings_model.py`; `ROLE_CODES` and `ROLE_HINTS` in
-`classify/title_ai.py`; `ROLE_LABELS` in `pipeline/zytheq.py`; `ROLE_NAMES` in `common.js`; `ROLES` and
-`ROLE_SHORT` in `feed.js`; a `--role-<key>` colour in `style.css` (dark and light). Stored settings without
+`classify/title_ai.py`; `ROLE_LABELS` in `pipeline/zytheq.py`; `ROLE_NAMES` in `common.js`; `ROLES` in `feed.js`;
+in `style.css` `--role-<key>`, `--tint-<key>` and `--tint-<key>-h` in **all three** theme blocks and a
+`[data-role="<key>"]` line. Stored settings without
 the new role are filled from the defaults by `FilterSettings.from_json`.
 
 **A new rule in the decision.** `pipeline/decision.py`. If it needs a new fact: `FACT_FIELDS` and `Facts` in
@@ -2545,6 +2785,27 @@ call `repo` directly; `async def` runs on the loop and must not block (use `asyn
 **A new piece of dashboard.** Use `el()` and the existing component classes and tokens (Part 19.11). No inline
 styles, no HTML strings, no outside fonts or scripts. Check the dark and the light theme and the compact
 density by reading the CSS; he will look at it.
+
+**Changing the scale.** The css was multiplied by 1.12 by a one-off script (all px values above 2, breakpoints included, in the five css files). To
+go to another size F, multiply by `F / 1.12`, not by F: values under 20 rounded to 0.5, larger ones to whole pixels, 1 and 2 px left alone, comments left
+alone. Then `UI_SCALE` in `common.js`, the 1231 in `narrowQuery` (`feed.js`) to match `feed.css`, and `.pill__ring` in `style.css`. Update the comment on the first
+line of `style.css` and the numbers in Parts 0 and 19.
+
+**A column or a piece of a feed row.** `makeRow`, `buildHead` and `feedSkeleton` in `feed.js`; in `feed.css` the `--c-...` widths, the `grid-template-columns`, the
+`grid-column` numbers and the three container queries. If it depends on something new, add that to the `sig` in `buildItems`.
+
+**A demo without the app** (he likes to see and mark up a zip before merging). The real files with a stand-in for the API:
+
+1. Copy `web/static` to `<demo>/static` and move the four HTML files to `<demo>/`, so `/static/...`, `/job.html` and `/` all resolve.
+2. Add `<demo>/demo/demo-api.js`, loaded **before** `theme.js` in each page. It replaces `window.fetch` for `/api/*` with invented answers in the shapes of
+   Part 18 and 20 (feed, changes, status, ui-state, job, settings, titles, health, run-now, descriptions, logos, zytheq/state, sent, candidates, send,
+   outbox, retry). In `send`, `candidates` is a list of `{id, name}` objects, not ids. Keep edits in `sessionStorage`.
+3. Logos are `<img>` requests, which `fetch` does not see: in the demo's copy of `common.js` point `/api/logo/<id>` at files in the demo.
+4. A small Python server that sends `Cache-Control: no-store`, a **new port for every version**, the version in the folder name and in a visible note, and
+   `start-demo.bat`. Without this he once looked at the previous version and thought nothing had changed.
+5. Invented companies and people only. Do not commit the demo. Hand it over without testing it, unless he asks.
+
+**Pictures for him.** Playwright is installed in the cloud session: serve the static files and the invented answers through `page.route`, no app, no server.
 
 **Pacing.** A host's gap: `fetch/limiter.DEFAULT_PROFILES`. How much of a cycle a shared host may use:
 `cycle.LANE_BUDGET_S`. Cycle limits: `soft_deadline_s`, `hard_deadline_s`, `grace_s` (app.yaml, optional).
@@ -2608,8 +2869,9 @@ easier to tell him what to paste.
 | | `RETRY_S` | 30, 120, 600, 1,800, 3,600, 10,800, 21,600 | |
 | | `PAUSE_UNREACHABLE_S`, `PAUSE_REFUSED_S`, `CANDIDATES_TTL_S` | 30, 900, 300 | |
 | `routes_zytheq.py` | `CONFIRM_ABOVE` | 200 | |
+| `logos.py` | `GAP_S`, `BATCH`, `IDLE_S`, `DOWN_PAUSE_S`, `RETRY_DAYS`, `MIN_WIDTH` | 1.0, 100, 3,600, 900, 30, 32 | |
 | `feed.js` | `PAGE_SIZE`, `POLL_MS`, `POLL_RETRY_MS` | 200, 20,000, 6,000 | |
-| `common.js` | `STATUS_MS` | 20,000 | |
+| `common.js` | `STATUS_MS`, `UI_SCALE` | 20,000, 1.12 | |
 | `health.js` | `REFRESH_MS`, `PAGE_SIZE` | 30,000, 100 | |
 
 # Appendix B. Keys in the `settings` and `ui_state` tables, and in the browser
@@ -2631,10 +2893,9 @@ easier to tell him what to paste.
 **`ui_state`**: `last_visit_at` (a timestamp; "mark all seen"), `last_filters` (the feed's `F` as a flat
 object).
 
-**Browser, `localStorage`**: `jobs.theme`, `jobs.density`, `jobs.export`, `jobs.zytheq.people`,
-`jobs.zytheq.chosen`.
-**Browser, `sessionStorage`**: `visitSince`, `jobs.feedOrder`, `jobs.feedView`, `jobs.feedRestore`,
-`jobsBackToFeed`.
+**Browser, `localStorage`**: `jobs.theme`, `jobs.density`, `jobs.rail` (which filter sections are open), `jobs.railCollapsed`, `jobs.export`,
+`jobs.zytheq.people`, `jobs.zytheq.chosen`.
+**Browser, `sessionStorage`**: `visitSince`, `jobs.feedOrder`, `jobs.feedView`, `jobsBackToFeed`, `jobs.settings.role`.
 
 # Appendix C. Words used in this project
 
@@ -2664,4 +2925,7 @@ object).
 | shown / hidden | the decision's result; the feed only ever gets shown jobs (plus those hidden only for "US persons only") |
 | held | a surge that was recorded without showing; or a feed arrival kept behind the "N new jobs" pill; or an outbox row waiting for its description |
 | outbox | jobs waiting to go to Zytheq |
-| night desk | the dashboard's look |
+| night desk | the dashboard's look until 2026-12-13; gone. `docs/zytheq-ui/` still uses it, for Zytheq |
+| rail, drawer | the feed's filter panel; the same panel sliding over the page on narrow windows |
+| dock, bulk bar | the bar at the bottom of the feed while jobs are ticked |
+| tint | the solid row colour of a role |
