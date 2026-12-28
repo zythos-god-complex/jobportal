@@ -366,6 +366,7 @@ class FeedFilters:
     include_us_person: bool = False            # also list jobs hidden only for "US persons only"
     search: str = ""                           # words; each must match title, company or location
     updated_since: datetime | None = None      # only groups with a member changed after this
+    first_seen_after: datetime | None = None   # only postings the app first saw at or after this
     limit: int | None = None
     offset: int = 0
 
@@ -489,6 +490,7 @@ class OutboxRow:
     created_at: str
     updated_at: str
     sent_at: str | None
+    preset_id: int | None = None     # the saved filter that sent it (pipeline.autosend); None = sent by hand
     payload: dict[str, Any] | None = None    # the request body; only loaded when asked for
 
     def to_dict(self) -> dict[str, Any]:
@@ -500,7 +502,7 @@ class OutboxRow:
 
 
 _OUTBOX_COLS = ("id, job_key, job_pk, company_name, title, url, candidate_id, candidate_name, status, attempts, "
-                "next_try_at, hold_until, last_error, assigned, duplicate, created_at, updated_at, sent_at")
+                "next_try_at, hold_until, last_error, assigned, duplicate, created_at, updated_at, sent_at, preset_id")
 OUTBOX_STATUSES = ("waiting", "sent", "failed")
 
 
@@ -1599,6 +1601,9 @@ class Repository:
             clauses.append(f"({unstated}(j.min_years BETWEEN :exp_lo AND :exp_hi))")
         if f.hide_no_sponsorship:
             clauses.append("(j.sponsorship IS NULL OR j.sponsorship != 'not_offered')")
+        if f.first_seen_after is not None:
+            params["seen_after"] = ts(f.first_seen_after)
+            clauses.append("j.first_seen_at >= :seen_after")
         for i, word in enumerate(f.search.split()):
             params[f"s{i}"] = _like(word)
             clauses.append(f"(j.title LIKE :s{i} ESCAPE '\\' OR c.name LIKE :s{i} ESCAPE '\\' "
@@ -1664,11 +1669,11 @@ class Repository:
             attempts=r["attempts"], next_try_at=parse_ts(r["next_try_at"]), hold_until=parse_ts(r["hold_until"]),
             last_error=r["last_error"], assigned=None if r["assigned"] is None else bool(r["assigned"]),
             duplicate=None if r["duplicate"] is None else bool(r["duplicate"]), created_at=r["created_at"],
-            updated_at=r["updated_at"], sent_at=r["sent_at"], payload=payload)
+            updated_at=r["updated_at"], sent_at=r["sent_at"], preset_id=r["preset_id"], payload=payload)
 
     def outbox_put(self, *, job_key: str, job_pk: int, company_name: str, title: str, url: str, candidate_id: str,
                    candidate_name: str, payload: Mapping[str, Any], hold_until: datetime | None, now: datetime,
-                   force: bool = False) -> str:
+                   force: bool = False, preset_id: int | None = None) -> str:
         """Queue one job for one candidate. Returns "queued" (a new row), "requeued" (a failed row, or with force
         any row, set back to waiting with the fresh body) or "already" (waiting or sent: left as it is)."""
         now_s = ts(now)
@@ -1679,9 +1684,10 @@ class Repository:
             if row is None:
                 c.execute(
                     "INSERT INTO zytheq_outbox (job_key, job_pk, company_name, title, url, candidate_id, "
-                    "candidate_name, payload, hold_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "candidate_name, payload, hold_until, created_at, updated_at, preset_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (job_key, job_pk, company_name, title, url, candidate_id, candidate_name, blob,
-                     ts_opt(hold_until), now_s, now_s))
+                     ts_opt(hold_until), now_s, now_s, preset_id))
                 return "queued"
             if row["status"] != "failed" and not force:
                 return "already"
@@ -1768,6 +1774,20 @@ class Repository:
         out = {status: 0 for status in OUTBOX_STATUSES}
         for r in self._rows("SELECT status, COUNT(*) AS n FROM zytheq_outbox GROUP BY status"):
             out[r["status"]] = int(r["n"])
+        return out
+
+    def outbox_preset_counts(self, today: datetime) -> dict[int, tuple[int, int]]:
+        """What each saved filter (pipeline.autosend) put into the outbox: id -> (since `today`, in all)."""
+        rows = self._rows("SELECT preset_id, COUNT(*) AS n, SUM(created_at >= ?) AS t FROM zytheq_outbox "
+                          "WHERE preset_id IS NOT NULL GROUP BY preset_id", (ts(today),))
+        return {int(r["preset_id"]): (int(r["t"] or 0), int(r["n"])) for r in rows}
+
+    def jobs_unread(self, job_pks: Sequence[int]) -> set[int]:
+        """Of the given jobs, those whose description has not been read yet."""
+        out: set[int] = set()
+        for chunk in _chunks([int(p) for p in job_pks]):
+            out |= {int(r["id"]) for r in self._rows(
+                f"SELECT id FROM jobs WHERE details_fetched = 0 AND id IN ({','.join('?' * len(chunk))})", list(chunk))}
         return out
 
     def outbox_stamp(self) -> str:

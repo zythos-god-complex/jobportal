@@ -1,9 +1,10 @@
 """Sending chosen jobs to Zytheq, the owner's job-application helper (an outside service of his own).
 
-Nothing here acts by itself. A job is sent only because the owner ticked it in the feed (or pressed the button on
-its page) and chose which candidate it is for. The dashboard hands that choice to queue_jobs(), which builds the
-request body at that moment and stores it in the outbox table. ZytheqWorker, a small asyncio task of its own,
-delivers the rows one at a time and records what the inbox answered:
+A job is sent because the owner ticked it in the feed (or pressed the button on its page) and chose which candidate
+it is for, or because it matches a filter he saved for a candidate and turned on (pipeline.autosend). Both ways end
+in queue_jobs(), which builds the request body at that moment and stores it in the outbox table. ZytheqWorker, a
+small asyncio task of its own, runs the saved filters, delivers the rows one at a time and records what the inbox
+answered:
 
     2xx                      saved (also when the inbox says it already had the job)       -> sent
     400, 413, 422            the inbox will never take this body                            -> failed
@@ -51,6 +52,8 @@ RETRY_S = (30, 120, 600, 1800, 3600, 3 * 3600, 6 * 3600)   # wait after try 1, 2
 PAUSE_UNREACHABLE_S = 30.0
 PAUSE_REFUSED_S = 900.0
 CANDIDATES_TTL_S = 300.0
+AUTO_EVERY_S = 20.0                 # the saved filters are looked at no more often than this ...
+AUTO_RECHECK_S = 600.0              # ... and at least this often, also when no job changed (a new day, the 6 hours are up)
 MAX_CANDIDATES_LISTED = 200
 
 ROLE_LABELS = {
@@ -198,12 +201,13 @@ class QueueResult:
 
 
 def queue_jobs(repo: Repository, job_ids: Sequence[int], candidates: Sequence[tuple[str, str]], now: datetime, *,
-               force: bool = False) -> QueueResult:
+               force: bool = False, preset_id: int | None = None) -> QueueResult:
     """Put the chosen postings (jobs.id) into the outbox for the chosen candidates ((id, name) pairs).
 
     A job that is already waiting or sent for a candidate is left alone, also when it was sent as the same job
     in another place (unless force). Bodies are built first, from reads only; the rows are then written in one
-    short transaction. Synchronous; the dashboard calls it from a worker thread."""
+    short transaction. Synchronous; the dashboard calls it from a worker thread. `preset_id`: the saved filter that
+    chose them (pipeline.autosend)."""
     out = QueueResult()
     people: dict[str, str] = {}
     for cid, name in candidates:
@@ -245,7 +249,7 @@ def queue_jobs(repo: Repository, job_ids: Sequence[int], candidates: Sequence[tu
     with repo.transaction():
         repo.outbox_delete(drop)
         for item in pending:
-            what = repo.outbox_put(now=now, force=force, **item)
+            what = repo.outbox_put(now=now, force=force, preset_id=preset_id, **item)
             if what == "already":
                 out.already += 1
                 continue
@@ -286,6 +290,9 @@ class ZytheqWorker:
         self._purged_on = ""
         self._people: list[dict[str, str]] = []
         self._people_at: datetime | None = None
+        self._auto_at: datetime | None = None       # the last look at the saved filters
+        self._auto_stamp = ""
+        self._auto_run: asyncio.Future[int] | None = None
         self.problem = ""               # shown on the dashboard while the inbox cannot be used
 
     # -- life cycle
@@ -300,6 +307,8 @@ class ZytheqWorker:
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
+        if self._auto_run is not None:          # it runs in a thread and still uses the database
+            await asyncio.gather(self._auto_run, return_exceptions=True)
         if self._owns_client:
             await self._client.aclose()
 
@@ -316,6 +325,7 @@ class ZytheqWorker:
     async def run(self) -> None:
         while not self._stop.is_set():
             self._wake.clear()
+            await self._auto()
             try:
                 pause = await self.once()
             except asyncio.CancelledError:
@@ -330,6 +340,30 @@ class ZytheqWorker:
                 await asyncio.wait_for(self._wake.wait(), timeout=pause)
             except asyncio.TimeoutError:
                 pass
+
+    # -- the saved filters (pipeline.autosend)
+
+    async def _auto(self) -> None:
+        """Put new jobs that match a saved filter into the outbox, when there may be any."""
+        from jobportal.pipeline import autosend      # autosend uses queue_jobs from this module
+
+        now = utcnow()
+        since = None if self._auto_at is None else (now - self._auto_at).total_seconds()
+        if since is not None and since < AUTO_EVERY_S:
+            return
+        try:
+            stamp = autosend.stamp(self.repo)
+            if stamp == self._auto_stamp and since is not None and since < AUTO_RECHECK_S:
+                return
+            self._auto_at, self._auto_stamp = now, stamp
+            if not stamp:
+                return
+            self._auto_run = asyncio.ensure_future(asyncio.to_thread(autosend.run_presets, self.repo, now))
+            await asyncio.shield(self._auto_run)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("zytheq: the saved filters could not be run")
 
     # -- one pass over the outbox
 
@@ -460,8 +494,15 @@ class ZytheqWorker:
             if answer.get("ok") is False:
                 return self._again(row, now, f"Zytheq answered HTTP {status} without taking the job.")
             self._working()
-            self.repo.outbox_sent(row.id, now, assigned=_flag(answer.get("assigned")),
-                                  duplicate=_flag(answer.get("duplicate")))
+            assigned = _flag(answer.get("assigned"))
+            self.repo.outbox_sent(row.id, now, assigned=assigned, duplicate=_flag(answer.get("duplicate")))
+            if assigned is False and row.preset_id is not None:
+                try:
+                    from jobportal.pipeline import autosend
+
+                    autosend.stop(self.repo, row.preset_id, "Turned off: Zytheq does not know this person any more.", now)
+                except Exception:       # the job is delivered: nothing after that may make it look unsent
+                    log.exception("zytheq: saved filter %d could not be turned off", row.preset_id)
             return "sent"
         if status in (400, 413, 422):
             reason = {400: "the request was not understood", 413: "the request was too large",
