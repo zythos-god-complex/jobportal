@@ -56,7 +56,7 @@ commits changed. And where this file and the code disagree, the code wins.
 
 ## 0.1 The project in ten lines
 
-A personal job portal on the owner's Windows PC. Every 15 minutes it reads the career pages of about 4,100 companies,
+A personal job portal on the owner's Windows PC. Every 15 minutes it reads the career pages of about 4,300 companies,
 finds postings that are **new since it first looked at that company**, keeps those that pass his filters (five roles, US only,
 years of experience, job type, clearance, citizenship, visa), and shows them at `http://127.0.0.1:8765`. He ticks jobs in the
 feed and sends them to **Zytheq**, his other project, which helps candidates apply. He uses it for **mass applying**: volume and
@@ -76,13 +76,15 @@ step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds
   the next log should show `finder:` lines, `titles: N waiting titles need no AI`, and far fewer blocked Workday companies.
 - The same night a second round (22.7): ten new readers, Amazon, Microsoft, Netflix, Costco and FedEx switched on, five older readers
   corrected from a public reference, turns by matching jobs, "Posted to found" on Health. **Not seen working yet** either.
+- Then the blanks of the company file were filled from public lists and web searches (22.8): 1,234 websites, and 202 more companies
+  switched on, 153 of them from the Fortune 500 and S&P 500. The new addresses were seen in search results, **none was tried**.
 - Nothing was ever run by a chat against the real app. He is the tester.
 
 ## 0.3 His rules, short (full text in 1.2)
 
 1. **No testing, no running.** Allowed: `python -m compileall -q src/jobportal tools`, `node --check <file>`,
    `ruff check --select F`, reading. When asked to hand something over, hand it over: "no test, just hand me".
-2. **No agents, no workflows.** One chat, quick.
+2. **No agents, no workflows.** One chat, quick. (He lifted it once, for filling the company file: 22.8.)
 3. **Decide yourself.** No option lists, no rounds of questions. Do it, push it, say what changed in short plain sentences, say what
    he must do (usually: run `update.bat`), say that nothing was run.
 4. **Keys only in `.env`**: `GROQ_API_KEY`, `ZYTHEQ_INBOX_URL`, `LOGO_DEV_KEY`. Never ask for one in chat, never log or commit one.
@@ -298,7 +300,7 @@ with the pre-installed browser. On 2026-12-13 it also allowed opening the static
 
 # Part 2. The product in five minutes
 
-**What it is.** A personal job portal. Every 15 minutes it reads the job boards of about 4,100 companies and
+**What it is.** A personal job portal. Every 15 minutes it reads the job boards of about 4,300 companies and
 shows, in a web page that only his PC can open (`http://127.0.0.1:8765`), the postings that are **new since the
 app first looked at each company** and that pass his filters: five roles, United States only, an experience
 range, job types, and rules about clearance, citizenship and visa sponsorship.
@@ -327,12 +329,12 @@ Docker, no framework in the browser.
 
 **The four pages.** Feed (`/`), Job (`/job?id=`), Settings (`/settings`), Health (`/health`).
 
-**Numbers on 2026-12-28.** `config/companies.csv` has 6,861 rows; 4,140 are switched on and have a source;
-2,721 are switched off (no source found, or left out on purpose). Switched on by system: Ashby 1,814,
-Greenhouse 1,776, Workday 197, Lever 163, Phenom 55, Oracle 41, Eightfold 19, SuccessFactors 21, iCIMS 14, Gem 11,
-generic 6, Taleo 5, SmartRecruiters 5, Rippling 3, Workable, Pinpoint and JazzHR 2 each, Amazon, Jobvite, Paylocity and
-Teamtailor 1 each. Of the 4,140, 2,989 are known only from public directories or by
-name (group `community`); the other 1,151 come from his own lists. The finder (11.9) adds to this in the database only. About 17,000 lines of Python and 7,500
+**Numbers on 2026-12-28.** `config/companies.csv` has 6,861 rows; 4,342 are switched on and have a source;
+2,519 are switched off (no source found, or left out on purpose), 605 of them without a website. Switched on by system: Ashby 1,814,
+Greenhouse 1,800, Workday 261, Lever 180, Phenom 61, SuccessFactors 59, Oracle 51, iCIMS 30, Eightfold 21, SmartRecruiters 17,
+Gem 11, Rippling and Workable 7 each, generic 6, Taleo 5, JazzHR 3, Pinpoint and Teamtailor 2 each, Amazon, Jobvite, Paylocity,
+Breezy and Recruitee 1 each. Of the 687 rows of the Fortune 500 and S&P 500, 527 are on. Of the 4,342, 2,989 are known only from
+public directories or by name (group `community`); the other 1,353 come from his own lists. The finder (11.9) adds to this in the database only. About 17,000 lines of Python and 7,500
 lines of JavaScript.
 
 **State.** It has been running on his PC since 2026-12-08. Nothing has ever been run anywhere else. The fixes
@@ -1148,7 +1150,7 @@ Looked at and left out: **UKG** (its robots.txt closes the only route that lists
 | **oracle** (first look by date, 7.7) | `host\|siteNumber` | `GET https://<host>/hcmRestApi/resources/latest/recruitingCEJobRequisitions` (sorted `POSTING_DATES_DESC`, 100 a page) | offset 10,000 | total from `items[0].TotalJobsCount`. Kroger's board reports about 265,000 |
 | **phenom** | `host\|country/lang` | `POST https://<host>/widgets` (`ddoKey: refineSearch`, sorted by `postedDate` descending, 100 a page) | offset 10,000 | Day-only dates. The job page carries JSON-LD; where it does not, the job is read from the page's own data (`phApp.ddo`, `_embedded_details`). The address uses `jobSeqNo` (22.7). Until then about fifteen of these sites gave no readable description |
 | **successfactors** | `host` (Career Site Builder) or `host\|company` (hosted flow) | `GET https://<host>/search/?sortColumn=referencedate&sortDirection=desc&startrow=N` (HTML, 25 a page, two page templates) | 400 pages | The date is a "reference date" that SAP refreshes about every 29 days, so it is not proof of first publication. The hosted flow on `career<N>.successfactors.com` is disallowed by robots.txt |
-| **icims** | `classic:<host>` or `jibe:<host>` | classic: `GET /jobs/search?ss=1&in_iframe=1&pr=<page>&...` (HTML, 20 a page); jibe: `GET /api/jobs?page=N&limit=100&sortBy=posted_date&descending=true` (JSON, description included) | 300 pages | two different front ends behind one family |
+| **icims** | `classic:<host>`, `jibe:<host>` or `jibe:<host>/<path>` | classic: `GET /jobs/search?ss=1&in_iframe=1&pr=<page>&...` (HTML, 20 a page); jibe: `GET /api/jobs?page=N&limit=100&sortBy=posted_date&descending=true` (JSON, description included) | 300 pages | two different front ends behind one family. The link of a jibe job is the page's own address when the answer gives it, else `/careers-home/jobs/<n>`; `<path>` is for sites that use another one (`/main` for `/main/jobs/<n>`, `/.` for `/jobs/<n>`) |
 | **taleo** | `host\|section` | `GET .../careersection/<section>/jobsearch.ftl` for the portal id, then `POST .../careersection/rest/jobboard/searchjobs` | 200 pages (5,000) | The POST needs the `tz` and `tzname` headers or it answers 500. Day-only dates. The description is percent-encoded inside the job page's script |
 | **smartrecruiters** | company id as in the hosted URL | `GET https://careers.smartrecruiters.com/<Company>/api/more?page=N` (HTML fragments) | 400 pages | The official API host is disallowed for everyone but one named bot, so the hosted pages are read instead. No date in the list |
 | **eightfold** | `host\|domain` | `GET https://<host>/api/pcsx/search?domain=D&start=N&sort_by=timestamp` (10 a page) | 600 pages (6,000) | Nine of the twenty sites answer 403 to his PC and stay blocked |
@@ -1240,7 +1242,7 @@ exactly which pages were read, on which day, and what is missing.
 | `forbes_ai50.csv` | Forbes AI 50, 2026 | 50 | no websites |
 | `deloitte_fast500.csv` | Deloitte Technology Fast 500, 2025 | 500 | no websites |
 | `vc_sequoia.csv` (+ excluded) | sequoiacap.com sitemap pages | 394 / 43 | websites |
-| `vc_a16z.csv` | a16z.com investment list | 1,465 | **names only** |
+| `vc_a16z.csv` | a16z.com investment list | 1,465 | **names only**; most websites were filled in later (22.8) |
 | `vc_accel.csv` (+ excluded) | accel.com sitemap pages | 625 / 163 | mostly with websites |
 | `vc_benchmark.csv` (+ excluded) | Wikipedia (Benchmark publishes no portfolio) | 46 / 17 | partial |
 | `boards_community.csv`, `boards_excluded.csv` | two public directories of Greenhouse, Ashby and Lever boards (StoreSignal "ATS job boards directory", CC BY 4.0; gilmetdinov/ats-job-boards, MIT) | 3,453 / 59 | the board id is known directly, so no detection is needed. Chosen by a one-time check on 2026-12-08: a board is kept when it had US jobs with a matching title. Staffing firms, aggregators, talent boards and demo boards are in the excluded file |
@@ -2788,6 +2790,25 @@ He asked for the rest of the list he had been given ("do what u like"). A public
 
 **Not built: searching large boards by role.** New postings are at the top of a list that is sorted by date, so the normal check meets
 them anyway; a search per role would cost more requests than it saves, and what lies deep in such a board is older than the first look.
+
+## 22.8 Filling the blanks of the company file (2026-12-28)
+
+He asked for the missing entries to be filled and allowed agents and workflows **for this one task**; rule 2 stands again after it.
+Before: 1,817 rows without a website that were not left out on purpose, and 313 Fortune 500 and S&P 500 rows switched off.
+
+- **Websites, 1,234 rows.** 507 from a16z's own portfolio page, 56 from the public Y Combinator list (exact names only), 450 from web
+  searches, 221 well-known companies from general knowledge (`notes` says which). A site from general knowledge was taken only when its
+  domain is among the million most visited; 42 were not and stayed blank. Rows with a website and no source are left to the finder (11.9).
+- **Job boards, 202 rows switched on**: 153 large companies, 49 others. Each address was seen in a search result and checked once more
+  against the raw results by script. A planned second opinion did not happen: the search allowance ran out. **No address was tried**, so
+  some will turn out dead or moved; those show under "Problems" on Health and the finder looks for another source after 2 days.
+- **Left off** although an address was seen: those that had refused the first probe or shown it no jobs (New York Life, eBay, Fluor,
+  Dover, CRH, Skyworks, Digital Realty), and layouts no reader knows (American Airlines, Colgate-Palmolive and Altria use a newer
+  SuccessFactors page, `/job/<title>/<n>-en_US/`; Ball, Teradyne, Owens Corning, Community Health Systems).
+- **126 rows marked `manual:`** as closed, bought by another company, or not a company that hires (from general knowledge), so that the
+  finder does not take a namesake's site for them. 30 rows turned out to be a company that is read already: `also listed as '...'`.
+- Large companies with a hiring system there is no reader for, as the searches showed it: Avature (IBM, Delta, MetLife, CBRE, Jacobs, lululemon),
+  Radancy (UPS, Schwab, Intuit, L3Harris), BrassRing (Archer Daniels Midland), their own (Apple, Alphabet, Meta, Tesla, Goldman Sachs).
 
 # Part 23. Known problems, limits and ideas not built
 

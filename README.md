@@ -33,7 +33,7 @@ Open in Excel, save as **CSV UTF-8** (plain "CSV" also works). Picked up on the 
 If the file cannot be read, the last good list stays in force and Health shows why.
 
 ### Companies without a career site
-About 2,700 rows are switched off, most of them because no job board was found when the list was built. The app looks for them itself, one company at a time, all day beside the normal checks: first companies whose board stopped working, then the Fortune 500 and S&P 500, then the rest. For a company without a website it first tries the company's name as an address (.com, .ai, .io) and takes it only if that site carries the company's name. What it finds and has tested is used from the next check on. Your file is not changed; if you fill in `ats_type` and `ats_id` for that company, your entry wins.
+About 2,500 rows are switched off, most of them because no job board was found when the list was built. The app looks for them itself, one company at a time, all day beside the normal checks: first companies whose board stopped working, then the Fortune 500 and S&P 500, then the rest. For a company without a website it first tries the company's name as an address (.com, .ai, .io) and takes it only if that site carries the company's name. What it finds and has tested is used from the next check on. Your file is not changed; if you fill in `ats_type` and `ats_id` for that company, your entry wins.
 - See what it did: `finder:` lines in `data\logs\jobportal.log`, and the reason column on the Health page (tab "Not set up").
 - **Leave one out:** delete its row, or write `manual:` in its `notes`.
 - **Turn it off:** add the line `find_sources: false` to `config\app.yaml`, then **stop.bat** and **start.bat**.
