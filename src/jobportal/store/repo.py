@@ -1321,6 +1321,15 @@ class Repository:
             params.append(company_id)
         return [JobRow.from_row(r, with_description) for r in self._rows(sql, params)]
 
+    def jobs_without_years(self, limit: int, before_id: int | None = None) -> list[JobRow]:
+        """Shown open jobs with a stored description and no years of experience, newest first, description loaded.
+        `before_id` continues after the last job of the previous part."""
+        rows = self._rows(queries.JOB_SELECT + " WHERE j.state = 'open' AND j.shown = 1 AND j.min_years IS NULL "
+                          "AND j.max_years IS NULL AND j.description_compressed IS NOT NULL "
+                          "AND (:before IS NULL OR j.id < :before) ORDER BY j.id DESC LIMIT :limit",
+                          {"before": before_id, "limit": limit})
+        return [JobRow.from_row(r, True) for r in rows]
+
     def jobs_awaiting_details(self, limit: int = 200, max_failures: int = 3) -> list[JobRow]:
         """Shown (provisional) open jobs whose description has not been fetched yet, newest first. Jobs whose page
         failed `max_failures` times are given up on."""

@@ -94,6 +94,8 @@ def _check_experience(d: Decision, facts: Facts, settings: FilterSettings) -> No
     low, high = facts.min_years, facts.max_years
     if low is None and high is None:
         d.labels.append("experience not stated")
+    elif facts.years_preferred:
+        d.labels.append("experience preferred")     # not a requirement, so never a reason to hide
     elif high is not None:  # bounded range: must overlap the wanted range
         if max(low or 0, lo) > min(high, hi):
             _hide(d, f"experience {low or 0} to {high} years is outside {lo} to {hi}")

@@ -98,7 +98,10 @@
       case "level": return typeof ctx.level === "function" ? ctx.level(r) || "" : "";
       case "arrangement": return r.workplace ? J.workplaceName(r.workplace) : "";
       case "job_type": return r.employment_type ? J.employmentName(r.employment_type) : "";
-      case "experience": return J.experienceText(r.min_years, r.max_years, true);
+      case "experience": {
+        const years = J.experienceText(r.min_years, r.max_years, true);
+        return years && (r.labels || []).includes("experience preferred") ? years + " preferred" : years;
+      }
       case "visa": return r.sponsorship === "offered" ? "Offered" : (r.sponsorship === "not_offered" ? "Not offered" : "");
       case "posted": return postedText(r.posted_at);
       case "first_seen": return localStamp(r.first_seen_at);
