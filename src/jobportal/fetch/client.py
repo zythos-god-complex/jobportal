@@ -184,6 +184,10 @@ class PoliteFetcher:
 
     # ---- public API -------------------------------------------------------------------------------------------
 
+    def busy_for(self, host: str) -> float:
+        """Seconds until a request to this host (or its provider's shared lane) could start."""
+        return self._limiter.busy_for(host)
+
     async def get(self, url: str, **kw: Any) -> HttpResponse:
         return await self.request("GET", url, **kw)
 

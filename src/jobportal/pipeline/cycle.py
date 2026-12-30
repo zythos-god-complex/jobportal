@@ -25,7 +25,7 @@ import asyncio
 import logging
 import math
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -281,6 +281,9 @@ OWN_HOST_STEP_S = 0.5      # companies on hosts of their own enter the queue two
 LANE_QUEUE_S = 10.0
 PATIENT_PER_CYCLE = 80     # companies of the PATIENT_FAMILIES (Workday) checked per cycle: about 5 minutes of their lane
 PATIENT_TASKS = 2          # ... this many at a time: enough to keep that lane busy, few enough never to be refused by it
+LANE_READY_S = 30.0        # a Workday check starts only when their lane is booked no further ahead than this (the limiter's
+                           # own limit is 45 s); after a "too many requests" it stands still for five minutes
+_LOOK_TRIES: Counter[int] = Counter()    # companies.id -> first looks started in this process (Workday), for the order
 
 
 def _pace(host: str) -> float:
@@ -425,13 +428,28 @@ async def _execute(app: CycleApp, result: CycleResult, t0: float, carried_prev: 
     def before_soft_deadline() -> bool:
         return elapsed() < cfg.soft_deadline_s
 
+    async def in_turn(row: CompanyRow, full_listing: bool = False) -> CheckOutcome:
+        """Waits until the shared lane moves. Without this a pause would empty both pools in a moment, every company
+        put off unasked: that is how 122 first looks were started and none finished (coverage file of 2026-12-30)."""
+        busy_for = getattr(fetcher, "busy_for", None)
+        while busy_for is not None and before_soft_deadline():
+            left = busy_for(SHARED_API_HOSTS["workday"])
+            if left <= LANE_READY_S:
+                break
+            await asyncio.sleep(min(left - LANE_READY_S + 1.0, 60.0))
+        if not before_soft_deadline():
+            return CheckOutcome(row.id, "postponed", error="no time left in this cycle")
+        return await check(row, full_listing=full_listing)
+
     async def first_look(row: CompanyRow) -> CheckOutcome:
-        return await check(row, full_listing=True)
+        _LOOK_TRIES[row.id] += 1
+        return await in_turn(row, full_listing=True)
 
     looks = [row for row in repo.baselining_companies() if row.ats_type in PATIENT_FAMILIES
              and (row.cooloff_until is None or row.cooloff_until <= result.started_at)]
+    looks.sort(key=lambda r: _LOOK_TRIES[r.id])     # one that was cut off goes behind those not tried yet
     patient_pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
-        patient, check, concurrency=PATIENT_TASKS, can_start=before_soft_deadline)
+        patient, in_turn, concurrency=PATIENT_TASKS, can_start=before_soft_deadline)
     look_pool: WorkPool[CompanyRow, CheckOutcome] = WorkPool(
         looks, first_look, concurrency=1, can_start=before_soft_deadline)
 

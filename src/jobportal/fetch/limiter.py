@@ -111,6 +111,11 @@ class HostLimiter:
         finally:
             lane.lock.release()
 
+    def busy_for(self, host: str) -> float:
+        """Seconds until a request to this host could start: what is booked ahead, or the rest of a pause."""
+        lane, now = self._lane(host), self._clock()
+        return max(lane.next_at, lane.paused_until, now) - now
+
     def set_crawl_delay(self, host: str, seconds: float) -> None:
         self._lane(host).crawl_delay = seconds
 
