@@ -1,7 +1,7 @@
 # Job portal: the complete handover
 
 This file describes the whole project for someone who has never seen it: a new Claude chat, or a person. It replaces reading the
-code file by file. Updated on 2026-12-28 from the code as it stood after commit `3564108` (the dashboard redesign, merged).
+code file by file. Updated on 2026-12-30 from the code as it stood after commit `8d9096c` (pull request 8, automatic sending, merged).
 
 ## How to use this file
 
@@ -59,36 +59,44 @@ commits changed. And where this file and the code disagree, the code wins.
 A personal job portal on the owner's Windows PC. Every 15 minutes it reads the career pages of about 4,300 companies,
 finds postings that are **new since it first looked at that company**, keeps those that pass his filters (five roles, US only,
 years of experience, job type, clearance, citizenship, visa), and shows them at `http://127.0.0.1:8765`. He ticks jobs in the
-feed and sends them to **Zytheq**, his other project, which helps candidates apply. He uses it for **mass applying**: volume and
+feed and sends them to **Zytheq**, his other project, which helps candidates apply; a filter saved for a candidate can do that by
+itself (20.8). He uses it for **mass applying**: volume and
 speed matter to him more than detail about a single job. Python 3.11+, FastAPI, SQLite, plain HTML / CSS / JavaScript, no build
-step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds AI for what the rules cannot settle.
+step. About 19,400 lines of Python and 7,900 of JavaScript. A free Groq key adds AI for what the rules cannot settle.
 
-## 0.2 Where things stand (2026-12-28)
+## 0.2 Where things stand (2026-12-30)
 
-- Everything is on the branch `claude/happy-euler-isokb8`, which is what his PC updates from. Pull request 1 (the full
-  dashboard redesign) was merged on 2026-12-14, number 2 (this handover, the Posted column in the feed) on 2026-12-28. Nothing is
-  half done.
-- After the first version he gave two rounds of edits (22.5). The second round (solid row colours, left bar for new jobs,
-  icons beside the place, full width, everything 1.12 times larger) went out in a demo and was then merged. **He has not said
-  yet how it looks.** The next message may well be a screenshot with more edits.
-- On 2026-12-28 he sent his second log and coverage file, and the finding side was reworked from them (22.6): 305 more companies
-  switched on, a source finder, a slower Workday, fewer titles for the AI, no more shop checkout jobs. **Not seen working yet**:
-  the next log should show `finder:` lines, `titles: N waiting titles need no AI`, and far fewer blocked Workday companies.
-- The same night a second round (22.7): ten new readers, Amazon, Microsoft, Netflix, Costco and FedEx switched on, five older readers
-  corrected from a public reference, turns by matching jobs, "Posted to found" on Health. **Not seen working yet** either.
-- Then the blanks of the company file were filled from public lists and web searches (22.8): 1,234 websites, and 202 more companies
-  switched on, 153 of them from the Fortune 500 and S&P 500. The new addresses were seen in search results, **none was tried**.
-- He then reported that many jobs show no experience although the description states it. The reading of years was widened and the jobs
-  in the feed are read once more (22.9). **Not seen working yet**: the next log should show a line `experience: N stored descriptions`.
-- He then asked for automatic sending: a saved filter per candidate, whose new matches go to that candidate's Zytheq inbox (20.8,
-  button "Auto-send" in the feed). **Not seen working yet**: the log says `N new jobs queued automatically (saved filter N)`.
-- Nothing was ever run by a chat against the real app. He is the tester.
+Everything is merged into `claude/happy-euler-isokb8`, the branch his PC updates from. No pull request is open and nothing is half done.
+
+**Built on 2026-12-28, all of it still unconfirmed** (nobody has seen it run; he tests on his PC):
+
+| What | Pull request | Details |
+|---|---|---|
+| Finding: 305 more companies on, the source finder, a slower Workday, fewer titles for the AI, no shop checkout jobs | 3 | 22.6, 11.9 |
+| Ten new readers (Amazon, Rippling, Gem, ...), five corrected ones, turns by matching jobs, "Posted to found" on Health | 4 | 22.7, 10 |
+| Applied Materials, Micron, Northrop Grumman and Qualcomm read from their own Workday sites | 5 | 22.4 |
+| The company file filled in: 1,234 websites, 202 more companies on (153 large ones) | 6 | 22.8 |
+| Years of experience that were missed; stored jobs are read once more | 7 | 22.9, 14 |
+| Auto-send: a saved filter per candidate, new matches go to that candidate's Zytheq inbox | 8 | 20.8 |
+
+**What comes next.** He runs `update.bat`, lets it work for about a day and sends `data\logs\jobportal.log` and `reports\coverage.csv`. Look in
+them, in this order:
+
+1. A traceback, or `startup_error.log`: nothing was run before release.
+2. `experience: N stored descriptions read again, ...` once or a few times, and no `reading the experience of job` errors.
+3. The 202 companies of 22.8: which are `needs_review` or `blocked`. Correct or switch off the dead addresses in `companies.csv`.
+4. `finder:` lines, and the number of blocked Workday companies (31 of 74 before).
+5. `titles: N waiting titles need no AI`, once per start.
+6. `zytheq: N new jobs queued automatically (saved filter N)`, once he has turned one on.
+
+**Open since earlier.** The dashboard redesign (merged 2026-12-14) and his second round of edits to it: he has not said how it looks. A
+screenshot of 2026-12-28 showed the feed with its tinted rows working.
 
 ## 0.3 His rules, short (full text in 1.2)
 
 1. **No testing, no running.** Allowed: `python -m compileall -q src/jobportal tools`, `node --check <file>`,
    `ruff check --select F`, reading. When asked to hand something over, hand it over: "no test, just hand me".
-2. **No agents, no workflows.** One chat, quick. (He lifted it once, for filling the company file: 22.8.)
+2. **No agents, no workflows.** One chat, quick. (Lifted once, for filling the company file: 22.8. The rule stands again.)
 3. **Decide yourself.** No option lists, no rounds of questions. Do it, push it, say what changed in short plain sentences, say what
    he must do (usually: run `update.bat`), say that nothing was run.
 4. **Keys only in `.env`**: `GROQ_API_KEY`, `ZYTHEQ_INBOX_URL`, `LOGO_DEV_KEY`. Never ask for one in chat, never log or commit one.
@@ -121,7 +129,8 @@ step. About 17,000 lines of Python and 7,500 of JavaScript. A free Groq key adds
 |                                |  time left: background.py (details, sweeps, re-checks)    |
 |                                v                                                           |
 |  Workers, each its own task:                                                               |
-|     AIWorker (unsure facts)   TitleWorker (titles)   ZytheqWorker (outbox)   LogoWorker    |
+|     AIWorker (unsure facts)   TitleWorker (titles)   LogoWorker   SourceFinder (finder.py) |
+|     ZytheqWorker (outbox; about once a minute the saved filters, autosend.py)              |
 |                                                                                            |
 |  Web server (web/app.py, FastAPI, 127.0.0.1 only) --/api/*--> the browser                  |
 +--------------------------------------------------------------------------------------------+
@@ -188,6 +197,8 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 | logos | `pipeline/logos.py`, `JobsApp.monogram` | 18.8 |
 | Export, Send, Outbox | `export.js`; `zytheq.js`; delivery in `pipeline/zytheq.py` | 19.6, 20 |
 | Auto-send | `autosend.js`; `pipeline/autosend.py` | 20.8 |
+| experience missing or wrong | `rules.py` `_apply_years`, `_years_context`; `YEARS_...` in `patterns.py`; then raise `EXPERIENCE_VERSION` | 14, 12.2 |
+| a company is off, blank, or has a wrong address | its row in `companies.csv`; the finder | 11, 22.8 |
 | "this job should (not) show" | `decision.py`; then rules, titles or locations | 15, then 14, 12, 13 |
 | "a job is missing", "company shows nothing" | the symptom table | 21.5 |
 | "checks are slow", "blocked" | ask for the log and `coverage.csv` | 21.4, 6.3 |
@@ -211,6 +222,11 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 11. **Do not touch** `companies.csv`, `app.yaml` or `ai_chain.yaml` without need: his own edits there block `update.bat` (3.3).
 12. **Old files in the browser.** When he says a change is not there, first ask whether he is looking at the right thing: once it was an
     old demo still running on the same port.
+13. **The feed's filter rules exist twice**: in the browser (`feed.js`, `places.js`) and in `pipeline/feed_filter.py` for automatic sending.
+    Change both, or a saved filter sends other jobs than the feed shows (20.8).
+14. **Better rules do not reach stored jobs by themselves.** Raise `RULES_VERSION` (titles, places, the decision) or `EXPERIENCE_VERSION`
+    (years) so that they are looked at again (12.2).
+15. **What the rules cannot place must be marked unsure**, never stored as "not stated": the AI only sees unsure fields (22.9).
 
 ## 0.8 Finishing a job
 
@@ -226,8 +242,8 @@ Paths are under `src/jobportal/`. The number is the part of this file that cover
 
 ## 1.1 Who he is
 
-One person. He is not a programmer and is comfortable with technology. He runs the app on his own Windows 11 PC,
-which is on all day and night. He writes short, casual messages, often with typing mistakes. Read them for what he
+One person. He is not a programmer and is comfortable with technology. He runs the app on his own Windows 11 PC; jobs are
+only found while it runs there. He writes short, casual messages, often with typing mistakes. Read them for what he
 means. Two examples from this project: "ss" is screenshots, and "the extension" can mean this job portal even
 though it is not a browser extension (his other project, Zytheq, is one).
 
@@ -263,7 +279,8 @@ These are his words where they are quoted.
 6. **No review loops.** "leave review verify and fix to me, when desing is done just push ill updat and check."
 7. **No agents.** "no workflow ,you create no agnts be fast", and later "dont run agents tho". Do the work
    yourself in one chat. If the session shows a reminder that multi-agent mode ("ultracode", workflows) is on,
-   his instruction still stands: he never took it back.
+   his instruction still stands. He lifted it once, on 2026-12-28 and in his own words, for filling the company file (22.8). Such a
+   permission covers that one task.
 8. **The dashboard must look designed.** He rejected the first version as "AI slop", then accepted a dark glowing look, then replaced
    that on 2026-12-13 with a calm work surface (Part 19.11). New screens must use its tokens and components, not invent a look.
 9. **Privacy.** His email address is private and must not be sent to any outside service. The folder path of
@@ -300,7 +317,8 @@ In the cloud sessions this project was built in, an automatic permission check r
 project code. It refused a Python smoke test, a `node -e` run of one of the dashboard scripts, and a call to the
 multi-agent workflow tool. It allowed: `python -m compileall`, `node --check`, `ruff check --select F`, reading
 source text with Python's `ast` module, counting rows of a CSV, and rendering a static design mock to pictures
-with the pre-installed browser. On 2026-12-13 it also allowed opening the static pages with invented answers in place of the API. Treat a refusal as his rule being applied, not as an obstacle to route around.
+with the pre-installed browser. On 2026-12-13 it also allowed opening the static pages with invented answers in place of the API. Workflows of agents ran on 2026-12-28, because he had asked for them. Treat a refusal as his rule being applied, not as an obstacle to
+route around.
 
 ---
 
@@ -329,8 +347,8 @@ range, job types, and rules about clearance, citizenship and visa sponsorship.
    once per distinct title (Part 16). With no key the app runs on rules alone.
 7. The **dashboard** loads the whole feed once and filters it in the browser (Part 19).
 
-**What runs.** One Python process, one asyncio loop: a scheduler, the fetch cycle, four background workers (AI
-descriptions, AI titles, Zytheq sending, company logos) and the web server. Data is one SQLite file. There is no build step, no
+**What runs.** One Python process, one asyncio loop: a scheduler, the fetch cycle, five background workers (AI
+descriptions, AI titles, Zytheq sending with the saved filters, company logos, the source finder) and the web server. Data is one SQLite file. There is no build step, no
 Docker, no framework in the browser.
 
 **The four pages.** Feed (`/`), Job (`/job?id=`), Settings (`/settings`), Health (`/health`).
@@ -340,12 +358,12 @@ Docker, no framework in the browser.
 Greenhouse 1,800, Workday 261, Lever 180, Phenom 61, SuccessFactors 59, Oracle 51, iCIMS 30, Eightfold 21, SmartRecruiters 17,
 Gem 11, Rippling and Workable 7 each, generic 6, Taleo 5, JazzHR 3, Pinpoint and Teamtailor 2 each, Amazon, Jobvite, Paylocity,
 Breezy and Recruitee 1 each. Of the 687 rows of the Fortune 500 and S&P 500, 527 are on. Of the 4,342, 2,989 are known only from
-public directories or by name (group `community`); the other 1,353 come from his own lists. The finder (11.9) adds to this in the database only. About 17,000 lines of Python and 7,500
+public directories or by name (group `community`); the other 1,353 come from his own lists. The finder (11.9) adds to this in the database only. About 19,400 lines of Python and 7,900
 lines of JavaScript.
 
-**State.** It has been running on his PC since 2026-12-08. Nothing has ever been run anywhere else. The fixes
-made after his first day (commit `1b46da9`) were never confirmed by a second log. The Zytheq sending works; he
-said so on 2026-12-09. The logos (2026-12-13) and the redesigned dashboard (merged 2026-12-14) have not been confirmed by him yet.
+**State.** It has been running on his PC since 2026-12-08. Nothing has ever been run anywhere else. His second log (2026-12-28)
+confirmed most fixes of the first day (23.1). Sending to Zytheq by hand works; he said so on 2026-12-09. What was built on 2026-12-28 is
+unconfirmed (0.2).
 
 ---
 
@@ -355,7 +373,7 @@ said so on 2026-12-09. The logos (2026-12-13) and the redesigned dashboard (merg
 
 GitHub repository `zythos-god-complex/jobportal`. The branch that counts is `claude/happy-euler-isokb8`,
 which is also the default branch. Sessions leave branches of their own (`claude/confident-lovelace-jnfu3v`); once merged they do not
-matter. Pull request 1 was the dashboard redesign (2026-12-14).
+matter. Pull request 1 was the dashboard redesign (2026-12-14), 2 to 8 the work of 2026-12-28 (0.2).
 
 **The repository is public.** Treat every commit as published: no key, no address with a key, no personal
 detail of his or of anyone else, in any file or commit message.
@@ -505,7 +523,7 @@ one writer), and it means a long query briefly holds up the web server too.
    - A stale `data/stop.request` is removed and `data/jobportal.pid` is written.
    - `AppRuntime.create(cfg)` builds the long-lived objects: the `Repository` on `Database(cfg.db_path)` (this
      applies any migration not yet applied), the `PoliteFetcher`, the AI queue and worker (`build_ai`), the
-     title worker, the Zytheq worker and the logo worker. It also copies three run-time values onto the repository object,
+     title worker, the Zytheq worker, the logo worker and the source finder. It also copies three run-time values onto the repository object,
      where every part of the pipeline reads them: `repo.show_posted_since`, `repo.first_look_window` and
      `repo.title_ai` (true while an AI chain exists). Stored title verdicts are loaded into memory with
      `set_title_verdicts`, so they keep working even without an AI key.
@@ -1882,7 +1900,7 @@ Methods by area:
 | seen ids | `get_seen_ids`, `get_open_seen_ids`, `count_open_seen`, `has_missed_open`, `record_seen`, `reopen_jobs`, `mark_screened`, `unmatched_titles` |
 | backfill | `backfill_scan`, `backfill_candidates`, `backfill_company_ids`, `unscreened_seen_from` |
 | closing | `apply_closure`, `mark_missing`, `close_jobs`, `purge_closed_older_than` |
-| jobs | `insert_or_update_job`, `set_job_facts`, `set_job_decision`, `request_details`, `get_job`, `get_job_by_source_id`, `open_jobs`, `job_descriptions`, `jobs_awaiting_details`, `ai_queue`, `ai_queue_length`, `jobs_due_liveness`, `mark_jobs_checked`, `count_matches` |
+| jobs | `insert_or_update_job`, `set_job_facts`, `set_job_decision`, `request_details`, `get_job`, `get_job_by_source_id`, `open_jobs`, `job_descriptions`, `jobs_awaiting_details`, `jobs_without_years`, `jobs_unread`, `ai_queue`, `ai_queue_length`, `jobs_due_liveness`, `mark_jobs_checked`, `count_matches` |
 | titles | `title_verdicts`, `put_title_verdicts`, `queue_titles`, `pending_title_cores`, `count_title_pending`, `take_title_pending`, `bump_title_attempts`, `list_title_verdicts`, `title_verdict_counts` |
 | AI | `get_ai_cache`, `put_ai_cache`, `get_chain_states`, `save_chain_state`, `add_chain_usage` |
 | runs | `add_run`, `update_run`, `mark_interrupted_runs`, `last_run`, `running_run`, `recent_runs` |
@@ -1904,9 +1922,9 @@ Things worth knowing about single methods:
 - **`record_attempt_failure`** implements the cool-off ladder and the two-hour rule (Part 7.9).
 - **`feed(filters)`** runs `FEED_SQL`: open jobs that are shown (or hidden only for "US persons only" when
   `include_us_person`), collapsed by `group_key` to the earliest-seen member, newest first. "Newest" is
-  `first_seen_at`, except for backfilled jobs, which sort by their own `posted_at`. `FeedFilters` exists but
-  the dashboard passes only `include_us_person=True` and `updated_since`; all other filtering is in the
-  browser.
+  `first_seen_at`, except for backfilled jobs, which sort by their own `posted_at`. Of `FeedFilters`
+  the dashboard passes only `include_us_person=True` and `updated_since`, and automatic sending `first_seen_after`; all other
+  filtering is in the browser, or for automatic sending in `feed_filter.py`.
 - **`feed_stamp`** returns `{"count", "last_change"}` for cheap polling: the number of visible jobs and the
   greatest `updated_at`.
 - **`company_health`** is the per-company table (companies in the CSV, problems first) with the count of
@@ -2226,7 +2244,7 @@ ROLE 2, GROUP 4, COMPANY 8, WORKPLACE 16, JOBTYPE 32, EXP 64, SPONSOR 128, SEARC
 16384`. `analyze()` makes one pass and returns the matching rows plus, per facet, the count with every **other** filter applied, so counts do not
 jump when he ticks the facet itself.
 
-**To add a filter** (he has said he wants no more): a field in `F`; a bit in `B`; a line in `resetFilterState`, `readFilters`, `restoreFilters`,
+**To add a filter** (he has said he wants no more; the same test is needed in `pipeline/feed_filter.py`, 20.8): a field in `F`; a bit in `B`; a line in `resetFilterState`, `readFilters`, `restoreFilters`,
 `compile`, `syncRailFromState`; the test in `failBits`; a `section(...)` in `buildRail` and its default in `RAIL_DEFAULT_OPEN`; `activeFacets`, `summaryOf`,
 `activeChips`, `openActiveSections`; and with counts, a map in `analyze` and an update in `updateRail`.
 
@@ -2238,8 +2256,9 @@ jump when he ticks the facet itself.
 **The page, top to bottom.**
 
 - **Page header** (`paintHead`): "Feed" and one sentence, "6 new since 3:45 am · 23 open matches".
-- **Toolbar** (`buildBar`, sticky): panel toggle, search, All / New, Mark all as seen, count, **Export**, **Outbox** (once Zytheq is set up or was
-  used; badge red for failed, neutral for waiting), density switch.
+- **Toolbar** (`buildBar`, sticky): panel toggle, search, All / New, Mark all as seen, count, **Export**, **Auto-send** (only when Zytheq is set
+  up; the badge counts the saved filters that are on; `openAuto` hands `readFilters()`, `filterWords()` and `lastWeekMatches()` to `autosend.js`; at
+  1343 px and narrower only its icon), **Outbox** (once Zytheq is set up or was used; badge red for failed, neutral for waiting), density switch.
 - **Role row** (`buildRoleRow`): five toggle chips; none on means all. **Active chips** (`updateActiveRow`): one removable chip per other filter
   that is on, and Clear all.
 - **Filter panel** (`buildRail`): Job (Location, Workplace, Job type, Level, Experience, Posted within); Eligibility (two ticks, always open);
@@ -2263,6 +2282,8 @@ jump when he ticks the facet itself.
   grey not stated. A `flag` in amber: US persons only, or clearance preferred. All three have tooltips.
 - Posted is the job's own date (`J.postedDay`: Today, Yesterday, 8 Dec; the tooltip has the time when the board gives one; a dot when it
   gives no date). Seen is when the app found it.
+- Experience: "5+ yrs"; "5+ yrs preferred" when it is no requirement; a dot when there is none, whose tooltip says "not stated" or
+  "Description not read yet".
 - Company-list names (Fortune 500 and so on) are **not** shown in rows; he asked for them to go.
 - The title and a click on the row open the Job page. The arrow at the end, or Enter, opens the company's posting.
 - Columns drop by the card's own width (container queries): Sent to under 1232 px (a dot after the title replaces it), Type under 1008 px, card
@@ -2642,8 +2663,10 @@ Lines worth knowing:
 | `jobportal.pipeline.title_worker` | `titles: N waiting titles need no AI and were taken off the queue, M left` | once per start |
 | `jobportal.pipeline.finder` | `finder: <Company>: now read from <system> <id> (...)`, `... nothing usable found (<why>)`, `... is already read as <Company>` | the source finder (11.9) |
 | `jobportal.pipeline.cycle` | `new rules: N stored jobs checked again, M changed, K titles left to the AI` | once after an update that changed the rules |
+| `jobportal.pipeline.background` | `experience: N stored descriptions read again, M now have a figure (K of them outside the wanted range), L left to the AI` | after an update of the experience rules, a part per cycle until all are done |
 | `jobportal.pipeline.logos` | `logos: N of M companies got a picture, K still to ask`, `logos: the logo service is not answering ...`, `logos: Logo.dev refused the key ...` | company logos |
 | `jobportal.pipeline.zytheq` | `zytheq: N sent, N to try again, N failed; N still waiting`, `zytheq: Zytheq refused the key ...`, `zytheq: working again` | the outbox |
+| `jobportal.pipeline.autosend` | `zytheq: N new jobs queued automatically (saved filter N)`, `zytheq: saved filter N was turned off: ...` | automatic sending (20.8); the person is never named |
 
 A traceback in the log is always worth reading in full: with nothing ever run before release, real bugs show
 up exactly there.
@@ -2694,6 +2717,9 @@ That is him running something on his PC, which is his side of the arrangement. K
 | "I see no logos" | The company has no `website` in `companies.csv`; the worker is still going (one a second); the page needs a reload; `logos:` lines in the log |
 | "Nothing changed after the update" | The work was never merged into his branch (3.2); he looks at an old demo or a cached page (Ctrl+F5) |
 | "Zytheq did not get my jobs" | The Outbox button in the feed shows the reason for each failure; `.env` (Part 20.5) |
+| "Auto-send sent nothing" | The app was not running; no job found **after** it was turned on matches (the window says how many of the last 7 days would); the description is not read yet (up to 6 hours); the day's number is reached; the job went to that person before; the saved filter turned itself off (the window says why) |
+| "Experience shows a dot, but the posting states it" | Hover: "Description not read yet" is a fetching matter. "Not stated": ask for the link and see how that posting words it (Part 14, Years; 22.9) |
+| "Jobs disappeared after the update" | Years that were missed are now read, so his range hides some (22.9) |
 | "The app does not start" | `data\logs\startup_error.log`, then the end of `jobportal.log`. Port in use. A failed migration |
 | "update.bat says the update failed" | He edited a tracked file that the new commits also change (Part 3.3) |
 | "My company file is ignored" | Health shows the load error; usually the file is still open in Excel, or the header row lost the `name` column |
@@ -2722,7 +2748,13 @@ That is him running something on his PC, which is his side of the arrangement. K
 | 2026-12-13 | The dashboard redesign, page by page, from a written plan he brought (`docs/UI-UX-HANDOFF.md`) | `b6b564b` ... `8473096` |
 | 2026-12-13 | Screenshots, then a demo with invented data; two rounds of his edits (22.5) | `bcd3393`, `dd817d2` |
 | 2026-12-14 | He merged pull request 1 | `3564108` |
-| 2026-12-28 | The finding side reworked from his second log (22.6) | this commit |
+| 2026-12-28 | The Posted column, this file brought up to date (pull request 2); from here on finished work is merged for him | `223f04e`, `c7dae72` |
+| 2026-12-28 | The finding side reworked from his second log (22.6; pull request 3) | `ff0c86a`, `f8431b1` |
+| 2026-12-28 | Second round: ten new readers, five corrected (22.7; pull request 4) | `c815811` |
+| 2026-12-28 | He asked for a way past blocks; four companies moved to their own Workday sites instead (22.4; pull request 5) | `28b5373` |
+| 2026-12-28 | The company file filled in, with agents, on his word (22.8; pull request 6) | `45a865e` |
+| 2026-12-28 | Missing experience (22.9; pull request 7) | `4743687` |
+| 2026-12-28 | Automatic sending (20.8; pull request 8) | `59cd9d5` |
 
 ## 22.2 What the first real day showed (fixed in `1b46da9`, never confirmed by a second log)
 
@@ -2796,7 +2828,7 @@ Taken from this: he likes density without clutter, colour that carries meaning, 
 
 ## 22.6 What his second log and coverage file showed (2026-12-28), and what was done
 
-1. **The app ran for about a fifth of the three weeks.** Nothing in the code can make up for that; he was told.
+1. **Jobs are only found while the app runs.** Nothing in the code can make up for the time it is off; he was told.
 2. **443 of 687 rows of the Fortune 500 and S&P 500 had no source.** A large company that is read brings about 7 matching jobs, a
    directory board 0.5. For 99 companies the notes already held a Workday address from their own careers page: the list was built
    while Workday refused the cloud address. These are switched on, plus 28 more whose address was confirmed by a web search or by an
@@ -2868,6 +2900,10 @@ states nothing or its description has not been read yet. Still true: with severa
 - **Nothing has ever been run outside his PC.** No test, no start, no cycle.
 - **Everything of 22.6.** Look first at: `finder:` lines, blocked Workday companies, whether newly added companies leave
   `baselining`, and whether Phenom jobs (CVS, Humana, Lowe's) now have descriptions.
+- **The 202 addresses of 22.8**, of which none was ever tried, and the job links of the iCIMS career sites with a path of their own
+  (`jibe:<host>/<path>`: State Farm, PepsiCo, Aon, ...).
+- **The reading of years of 22.9.** Watch for the opposite fault too: a company's age or a benefit taken for experience.
+- **Automatic sending (20.8)**: whether a saved filter sends exactly what the feed shows with the same filter.
 - Of the six fixes of `1b46da9` (Part 22.2) the second log confirmed the first looks (13 "first look ends on a partial list" lines) and the
   cycle times (median 619 s); the Workday one was not enough (22.6).
 - The Zytheq sending is confirmed by him in one sentence ("its working perfect"). The retry ladder, the hold
@@ -2923,6 +2959,10 @@ states nothing or its description has not been read yet. Still true: with severa
 23. **Leftovers that do nothing**: in `feed.js` `eligibilityItems`, `ROLE_SHORT`, the reading of `jobs.feedRestore`; in `common.js` `chips.visa`, `chips.flags`,
     `chips.newMark` and `chips.aiChecking`; in
     `zytheq.js` `chip`; a copy of nine icons inside the comment at the top of `icons.svg`; the Instrument Serif files.
+24. **With several figures of experience in one posting the smallest is shown** ("7+ years overall, 2+ with a tool" gives 2+) until the AI settles it.
+25. **Ten iCIMS companies** have failed since 2026-12-17 because their robots.txt answers 504. Nobody knows why; the finder looks for another source.
+26. **No reader** for Avature, Radancy, BrassRing and the companies' own systems (Apple, Alphabet, Meta, Tesla, ...): 160 of the 687 large companies are off,
+    these among them (22.8).
 
 ## 23.3 Ideas he has seen and not asked for
 
@@ -2931,7 +2971,7 @@ postings; level choices in Settings; a banner in the feed when the AI key is mis
 boards that went quiet; starting at boot; the feed on Vercel; halving directory traffic.
 
 Offered by the Zytheq side and not taken up: the key in a header, the "closed" notice, reading status back
-into the feed, remembering which people he picks for which role, and wording the second question above 200
+into the feed, and wording the second question above 200
 jobs around how slowly that side works (Part 20.6).
 
 He wants no more feed filters ("nothing anymor").
@@ -2949,7 +2989,9 @@ ruff check --select F --no-cache <changed .py files>   # unused names, undefined
 ```
 
 Also fine: reading code, searching, parsing source text with `ast`, counting rows in a CSV, rendering a
-**static mock** to a picture to look at a design.
+**static mock** to a picture to look at a design. After changing patterns, check their **syntax**: fold the literals of the module with
+`ast` and hand them to Python's pattern parser (`re._parser.parse`), without importing the module or matching anything. A pattern that
+does not parse would stop the app at its start, and `compileall` does not see it.
 
 Not allowed, whoever suggests it: `pytest`; `python -m jobportal ...`; importing project modules to call
 them; `node -e` or any other run of the dashboard scripts; running `tools/build_registry.py` or
@@ -2967,7 +3009,7 @@ Because of this, do the things a test would have done by reading:
 
 ## 24.2 Recipes
 
-**A new filter in the feed.** `feed.js` only (Part 19.4 lists the seven places). If it needs a field the
+**A new filter in the feed.** `feed.js` (Part 19.4 lists the seven places) and `pipeline/feed_filter.py` (20.8). If it needs a field the
 row does not carry: add it to `FeedRow` and `_feed_row` in `repo.py`, to `FEED_SQL` in `queries.py`, and it
 flows through `feed_row_json` by itself. (He has said he wants no more filters.)
 
@@ -2995,7 +3037,7 @@ read again. So add fields freely; do not remove or rename one.
 
 **A new hiring system.** Part 10.4.
 
-**A schema change.** A new file `store/migrations/0006_<name>.sql` (no `BEGIN` / `COMMIT`); new columns need
+**A schema change.** A new file `store/migrations/0009_<name>.sql` (the next free number) (no `BEGIN` / `COMMIT`); new columns need
 a default; then the SQL in `repo.py` / `queries.py` and the row types. `update.bat` applies it.
 
 **A new setting in `config/app.yaml`.** `AppConfig` and `load_config` in `config.py` with a default, so a
