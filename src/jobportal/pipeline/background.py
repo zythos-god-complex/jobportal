@@ -1,11 +1,11 @@
 """Work done with the time a cycle has left (PLAN.md sections 8 and 9), in this order:
 
 1. finish detail fetches that did not complete when a job was found,
-2. continue silent baselines of paged sources,
-3. closure sweeps of paged sources (a full listing about once a day per company),
-4. liveness checks of jobs in the feed from paged sources (about every 6 hours; the optional adapter hook
+2. the once-daily quiet re-probe of blocked companies,
+3. continue silent baselines of paged sources,
+4. closure sweeps of paged sources (a full listing about once a day per company),
+5. liveness checks of jobs in the feed from paged sources (about every 6 hours; the optional adapter hook
    check_open, else a details request: 404/410 means gone),
-5. the once-daily quiet re-probe of blocked companies,
 6. the retention purge of long-closed jobs.
 
 Every step stops starting new work as soon as ctx.can_start() turns False.
@@ -51,6 +51,7 @@ R = TypeVar("R")
 BASELINES_PER_CYCLE = 40     # only a cap: ctx.can_start() ends the step at the soft deadline anyway
 SWEEPS_PER_CYCLE = 10        # about 100 cycles a day: a few hundred paged companies are each swept daily
 REPROBES_PER_CYCLE = 25
+PATIENT_REPROBES_PER_CYCLE = 8       # ... of which on the slow lane of Workday: the steps after this one wait for them
 LIVENESS_BATCH = 500
 DETAILS_BATCH = 500
 MAX_DETAIL_FAILURES = 3      # after this many failed reads a job's page is not asked again (jobs.detail_failures)
@@ -176,10 +177,10 @@ async def run_background(ctx: BackgroundContext) -> BackgroundStats:
     steps: tuple[tuple[str, Callable[[BackgroundContext], Awaitable[None]]], ...] = (
         ("detect", detect_missing_ats),
         ("details", process_details_backlog),
+        ("reprobe", reprobe_blocked),        # early: as the last step it was not reached for days after a break
         ("baselines", continue_baselines),
         ("sweeps", run_sweeps),
         ("liveness", check_liveness),
-        ("reprobe", reprobe_blocked),
     )
     for name, step in steps:
         if not ctx.can_start():
@@ -350,7 +351,10 @@ async def detect_missing_ats(ctx: BackgroundContext) -> None:
 async def reprobe_blocked(ctx: BackgroundContext) -> None:
     """One quiet attempt per day for each blocked company. A success returns it to working."""
     now = utcnow()
-    rows = ctx.repo.reprobe_candidates(now)[:REPROBES_PER_CYCLE]
+    due = ctx.repo.reprobe_candidates(now)
+    slow = [row for row in due if row.ats_type in PATIENT_FAMILIES][:PATIENT_REPROBES_PER_CYCLE]
+    quick = [row for row in due if row.ats_type not in PATIENT_FAMILIES][:REPROBES_PER_CYCLE - len(slow)]
+    rows = [*quick, *slow]
     for row in rows:
         ctx.repo.mark_probed(row.id, now)
     for outcome in await _check_many(ctx, rows, full_listing=False):

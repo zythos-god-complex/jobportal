@@ -1,7 +1,7 @@
 # Job portal: the complete handover
 
 This file describes the whole project for someone who has never seen it: a new Claude chat, or a person. It replaces reading the
-code file by file. Updated on 2026-12-30 from the code as it stood after commit `8d9096c` (pull request 8, automatic sending, merged).
+code file by file. Updated on 2026-12-30 from the code as it stood after pull request 10 (Workday waits out a pause).
 
 ## How to use this file
 
@@ -68,25 +68,25 @@ step. About 19,400 lines of Python and 7,900 of JavaScript. A free Groq key adds
 
 Everything is merged into `claude/happy-euler-isokb8`, the branch his PC updates from. No pull request is open and nothing is half done.
 
-**Built on 2026-12-28, all of it still unconfirmed** (nobody has seen it run; he tests on his PC):
+**Built on 2026-12-28.** His coverage file of 2026-12-30 confirmed a good part of the finding side (22.10): the new readers, the finder, the
+slower Workday, no more checkout jobs. Experience and Auto-send are still unconfirmed.
 
 | What | Pull request | Details |
 |---|---|---|
 | Finding: 305 more companies on, the source finder, a slower Workday, fewer titles for the AI, no shop checkout jobs | 3 | 22.6, 11.9 |
 | Ten new readers (Amazon, Rippling, Gem, ...), five corrected ones, turns by matching jobs, "Posted to found" on Health | 4 | 22.7, 10 |
-| Applied Materials, Micron, Northrop Grumman and Qualcomm read from their own Workday sites | 5 | 22.4 |
+| Applied Materials, Micron, Northrop Grumman and Qualcomm read from their own Workday sites (Qualcomm back since, 22.10) | 5 | 22.4 |
 | The company file filled in: 1,234 websites, 202 more companies on (153 large ones) | 6 | 22.8 |
 | Years of experience that were missed; stored jobs are read once more | 7 | 22.9, 14 |
 | Auto-send: a saved filter per candidate, new matches go to that candidate's Zytheq inbox | 8 | 20.8 |
 
-**What comes next.** He runs `update.bat`, lets it work for about a day and sends `data\logs\jobportal.log` and `reports\coverage.csv`. Look in
-them, in this order:
+**What comes next.** The log (`data\logs\jobportal.log`) was asked for on 2026-12-30. Look in it, in this order:
 
 1. A traceback, or `startup_error.log`: nothing was run before release.
-2. `experience: N stored descriptions read again, ...` once or a few times, and no `reading the experience of job` errors.
-3. The 202 companies of 22.8: which are `needs_review` or `blocked`. Correct or switch off the dead addresses in `companies.csv`.
-4. `finder:` lines, and the number of blocked Workday companies (31 of 74 before).
-5. `titles: N waiting titles need no AI`, once per start.
+2. `experience: N stored descriptions read again, ...`, and no `reading the experience of job` errors.
+3. iCIMS: when the `ConnectError` began, and what the sites answered before (22.10).
+4. Workday first looks after pull request 10: 122 companies wait for theirs. `N Workday checks put off` should be rare now.
+5. `finder:` lines: why most looks end with nothing usable.
 6. `zytheq: N new jobs queued automatically (saved filter N)`, once he has turned one on.
 
 **Open since earlier.** The dashboard redesign (merged 2026-12-14) and his second round of edits to it: he has not said how it looks. A
@@ -688,7 +688,9 @@ Only `name` is required. Part 11 describes how it is read and how it was built.
 7. `plan_queue(due, now)` splits them into the **main queue** and the **directory queue** (6.3).
    Workday companies are not in either queue. They run in two pools of their own from the start of the cycle
    (`patient_pool`: at most `PATIENT_PER_CYCLE` = 80 live companies, longest unchecked first, 2 at a time; `look_pool`:
-   first looks, one at a time), both until the soft deadline. What does not fit is not carried over.
+   first looks, one at a time), both until the soft deadline. What does not fit is not carried over. Before each company `in_turn` waits
+   while the shared lane is paused or booked more than `LANE_READY_S` (30 s) ahead (`PoliteFetcher.busy_for`). First looks that were cut off go behind
+   those not tried yet (`_LOOK_TRIES`, in memory).
    Companies in the setting `title_rescreen` (the AI just found a title to be a role) skip the turns (`_with_sorted_titles`).
 8. The main queue (`_run_queues`) runs in a `WorkPool` with `cfg.company_tasks` (64) workers. A worker starts a new company
    only while less than `hard_deadline_s` (13 minutes) has passed. The pool is given up
@@ -895,7 +897,8 @@ live at once. Whatever lies deeper is dated before the first look and is "old" w
 `RESCREEN_DAYS` (14) days, after which they are cleared.
 
 **`postponed`.** When the shared Workday lane stands still (9.2) nothing is sent; the check ends as `postponed`, is not
-counted as a failure, and the run note says `N Workday checks put off (too many requests)`.
+counted as a failure, and the run note says `N Workday checks put off (too many requests)`. In a cycle's own Workday pools this is rare:
+`in_turn` (`cycle.py`) waits until the lane moves again before it starts the next company.
 
 ## 7.8 Screening one job (`_screen`)
 
@@ -973,13 +976,13 @@ reached leads the next cycle. Order (`run_background`):
 |---|---|---|
 | 1 | `detect_missing_ats` | Rows with no `ats_type`: the careers URL, then the website, are matched against every adapter's URL fingerprint (`adapters.detect_family`; pure text, **no network**). Up to 50 rows a cycle; a row not recognised is retried after a week. In practice it finds nothing for today's file, because rows with no source are switched off |
 | 2 | `process_details_backlog` | Up to 500 shown jobs with `details_fetched = 0` (provisional jobs, reopened jobs, jobs a settings change made visible), newest first, grouped by company. Fetches the text, runs the rules, decides again, stores. A job whose own page says "gone" is closed once; if the company's list brings it back, its page is not asked again in this process (`_GONE_ONCE`). A job that fails three times is given up (`jobs.detail_failures`, kept across restarts); "too many requests" does not count |
-| 3 | `continue_baselines` | Paged sources still in their first look, Workday excepted (6.2): up to 40 a cycle, each a full listing from page one (no adapter can resume) |
-| 4 | `run_sweeps` | Live paged sources whose last full listing is older than 24 hours: up to 10 a cycle, full listing. This is what closes their jobs and finds postings the early-stopping checks missed. Workday: 2 a cycle, every 72 hours. Boards at or over `Adapter.list_cap` are left out. Recorded as swept before it starts |
-| 5 | `check_liveness` | Up to 500 shown jobs not re-checked for 6 hours (Workday: 24). Whole-list sources and blocked companies are skipped (marked checked so they do not crowd the queue). `probe_open` asks for the job's details: success = alive, 404/410 = closed now, anything else = no decision |
-| 6 | `reprobe_blocked` | Up to 25 blocked companies whose last probe is older than 24 hours get one ordinary check. A success returns them to `working` |
+| 3 | `reprobe_blocked` | Up to 25 blocked companies (at most 8 of them Workday) whose last probe is older than 24 hours get one ordinary check. A success returns them to `working`. Early in the order since 2026-12-30: as the last step it was not reached after a break |
+| 4 | `continue_baselines` | Paged sources still in their first look, Workday excepted (6.2): up to 40 a cycle, each a full listing from page one (no adapter can resume) |
+| 5 | `run_sweeps` | Live paged sources whose last full listing is older than 24 hours: up to 10 a cycle, full listing. This is what closes their jobs and finds postings the early-stopping checks missed. Workday: 2 a cycle, every 72 hours. Boards at or over `Adapter.list_cap` are left out. Recorded as swept before it starts |
+| 6 | `check_liveness` | Up to 500 shown jobs not re-checked for 6 hours (Workday: 24). Whole-list sources and blocked companies are skipped (marked checked so they do not crowd the queue). `probe_open` asks for the job's details: success = alive, 404/410 = closed now, anything else = no decision |
 | 7 | `purge_closed` | At most once every 20 hours: delete closed `jobs` and `seen_jobs` rows older than the retention (45 days) |
 
-Steps 2, 4, 5 and 6 run two pools side by side (`_pools`): the usual one, and one with a single worker for Workday, whose
+Steps 2, 3, 5 and 6 run two pools side by side (`_pools`): the usual one, and one with a single worker for Workday, whose
 companies would otherwise hold all 8 workers waiting for the same lane.
 
 `WorkPool(items, fn, concurrency, can_start)` is the small pool used here and by the cycle: `results`,
@@ -2804,7 +2807,7 @@ no readable description.
 - **Getting past blocks** (2026-12-28): requests that pretend to be a browser, and a tool that solves CAPTCHAs, for the companies that
   answer 403 or a challenge. The chat declined: the app already runs from his own PC, so the site refuses the program and not a cloud
   address, and his own rule 3 (1.2) says the same. What was done instead: look for a second public site of the same company. Applied Materials,
-  Micron, Northrop Grumman and Qualcomm moved from Eightfold to their own Workday sites. Still refused: Citigroup, Lockheed Martin,
+  Micron, Northrop Grumman and Qualcomm moved from Eightfold to their own Workday sites (Qualcomm's showed no jobs and went back: 22.10). Still refused: Citigroup, Lockheed Martin,
   Starbucks (Eightfold), Peter Kiewit (SuccessFactors).
 - **A second Groq key as an "AI brain"** (reading pay, one-line summaries, best-first order, skills tags). He asked what it could do and
   decided against it: "i dont think its worth it as we just do mass applying". Only faster AI reading would interest him, and that is
@@ -2893,6 +2896,33 @@ as "in business"), "join us as an engineer with 5+ years of experience", and eve
 Changed: Part 14 (Years), `years_preferred`, `reread_experience`. A dot in the Experience column now says on hover whether the posting
 states nothing or its description has not been read yet. Still true: with several figures the smallest is shown until the AI settles it.
 
+## 22.10 What the coverage file of 2026-12-30 showed
+
+The first file after the update; the app had been back for under two hours. 4,350 companies on, 4,212 of them working, 4,358 matches.
+
+**Confirmed.** Of the 202 addresses of 22.8, 113 were live (43,940 open jobs), 47 waited for their first look (Workday), 42 did not work. The
+finder had found 17 sources by itself, all plausible (New York Life, Intuit, Dover, Ryder, Williams-Sonoma, ...). Amazon, Microsoft and the
+Phenom sites (CVS, Humana, Lowe's) deliver. Albertsons fell from 647 matches to 96. Workday refusals fell from about ten an hour to about one
+once the slower pace was in.
+
+**Repaired** (pull request 10):
+
+1. **122 Workday first looks were started and none finished.** After one "too many requests" the shared lane stands still for five minutes. Both
+   Workday pools ran through their whole list in that moment and put every company off. Now they wait (`in_turn`, 6.2).
+2. **None of the companies blocked before the break had been asked again**, although nearly all were due: the daily retry was the last background
+   step. It is the third now (Part 8).
+3. **Working but empty.** Netflix and Qualcomm showed 0 open jobs on Workday. Netflix now points to `explore.jobs.netflix.net` (Eightfold, from
+   general knowledge, not tried); Qualcomm is back on its Eightfold site, which refuses. A big company with 0 or 1 open jobs is a wrong source:
+   look for these in every coverage file. Not solved: ServiceNow (1 job on SmartRecruiters; its real site `careers.servicenow.com` has no reader).
+
+**Not repaired:**
+
+- **iCIMS: all 29 companies fail**, for 5 matches in all. The classic portals have answered 504 for robots.txt since 2026-12-17; 13 career sites
+  (AMD, State Farm, PepsiCo, Costco, FedEx, ...) refuse the connection; 7 answer a web page or a bot check instead of data. It looks as if iCIMS does not want
+  this address. Whether such a site opens in his own browser would tell.
+- 49 boards answer 404: 21 of 22.8 and 28 older ones that closed. The finder looks for another source after two days.
+- SuccessFactors sites of the newer kind (American Water, Seagate, TE Connectivity) show no job rows to the reader.
+
 # Part 23. Known problems, limits and ideas not built
 
 ## 23.1 Not confirmed
@@ -2900,7 +2930,7 @@ states nothing or its description has not been read yet. Still true: with severa
 - **Nothing has ever been run outside his PC.** No test, no start, no cycle.
 - **Everything of 22.6.** Look first at: `finder:` lines, blocked Workday companies, whether newly added companies leave
   `baselining`, and whether Phenom jobs (CVS, Humana, Lowe's) now have descriptions.
-- **The 202 addresses of 22.8**, of which none was ever tried, and the job links of the iCIMS career sites with a path of their own
+- **The addresses of 22.8 that wait for Workday** (47), and the job links of the iCIMS career sites with a path of their own
   (`jibe:<host>/<path>`: State Farm, PepsiCo, Aon, ...).
 - **The reading of years of 22.9.** Watch for the opposite fault too: a company's age or a benefit taken for experience.
 - **Automatic sending (20.8)**: whether a saved filter sends exactly what the feed shows with the same filter.
@@ -2960,7 +2990,7 @@ states nothing or its description has not been read yet. Still true: with severa
     `chips.newMark` and `chips.aiChecking`; in
     `zytheq.js` `chip`; a copy of nine icons inside the comment at the top of `icons.svg`; the Instrument Serif files.
 24. **With several figures of experience in one posting the smallest is shown** ("7+ years overall, 2+ with a tool" gives 2+) until the AI settles it.
-25. **Ten iCIMS companies** have failed since 2026-12-17 because their robots.txt answers 504. Nobody knows why; the finder looks for another source.
+25. **All iCIMS companies fail** (22.10). Nobody knows why; the finder looks for another source.
 26. **No reader** for Avature, Radancy, BrassRing and the companies' own systems (Apple, Alphabet, Meta, Tesla, ...): 160 of the 687 large companies are off,
     these among them (22.8).
 
@@ -3109,6 +3139,7 @@ easier to tell him what to paste.
 | | `OWN_HOST_STEP_S` | 0.5 | spacing of companies on hosts of their own |
 | | `EXTRA_GROUP` | `community` | |
 | | `PATIENT_PER_CYCLE`, `PATIENT_TASKS` | 80, 2 | Workday companies per cycle, at a time |
+| | `LANE_READY_S` | 30 | a Workday check starts only when their lane is booked no further ahead |
 | | `TURN_LOOKBACK`, `TURN_NEW_BOARD` | 21 d, 7 d | turns by matching jobs (6.3) |
 | | `RULES_VERSION` | 2 | raise it when an update changes how jobs are judged |
 | `finder.py` | `BETWEEN_S`, `IDLE_S`, `MISSING_AGAIN`, `DEAD_AGAIN`, `FAILING_FOR`, `SOON` | 45, 1,800, 45 d, 10 d, 2 d, 2 d | |
@@ -3121,7 +3152,7 @@ easier to tell him what to paste.
 | | `BACKFILL_PER_CYCLE`, `BACKFILL_MAX_QUEUE`, `BACKFILL_MAX_AGE` | 400, 1,200, 6 h | |
 | | `BACKFILL_SCAN_PAGE`, `BACKFILL_SCAN_MAX`, `BACKFILL_PER_COMPANY` | 2,000, 20,000, 200 | |
 | | `EXPERIENCE_VERSION`, `REREAD_PER_CYCLE` (`background.py`) | 2, 2,000 | raise the first when the reading of years finds more than before |
-| `background.py` | `DETECTIONS_PER_CYCLE`, `DETAILS_BATCH`, `BASELINES_PER_CYCLE`, `SWEEPS_PER_CYCLE`, `LIVENESS_BATCH`, `REPROBES_PER_CYCLE` | 50, 500, 40, 10, 500, 25 | |
+| `background.py` | `DETECTIONS_PER_CYCLE`, `DETAILS_BATCH`, `BASELINES_PER_CYCLE`, `SWEEPS_PER_CYCLE`, `LIVENESS_BATCH`, `REPROBES_PER_CYCLE`, `PATIENT_REPROBES_PER_CYCLE` | 50, 500, 40, 10, 500, 25, 8 | |
 | | `MAX_DETAIL_FAILURES`, `PURGE_EVERY` | 3, 20 h | |
 | | `PATIENT_SWEEPS_PER_CYCLE`, `PATIENT_SWEEP_EVERY`, `PATIENT_LIVENESS_EVERY` | 2, 72 h, 24 h | Workday |
 | `repo.py` | `COOLOFF_LADDER_MINUTES` | 15, 30, 60, 120, 240, 360 | |
